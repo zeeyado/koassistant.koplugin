@@ -306,7 +306,7 @@ TestRunner:test("a setting onto Quick Actions: gear, kind, the list with a tick,
     TestRunner:assertEqual(told, 1)
 end)
 
-TestRunner:test("any other setting: the pages of the Settings menu with their headings, and back to the row one came from", function()
+TestRunner:test("any other setting: the pages of the Settings menu in their order, and back to the row one came from", function()
     local p = world(arranged(QS, "model"))
     PanelEditor.pick(p, QS, "setting", function() end)
     page().page = 2
@@ -319,22 +319,31 @@ TestRunner:test("any other setting: the pages of the Settings menu with their he
     page().page = 2
     tap("Menus & Buttons")
     TestRunner:assertEqual(page().title, "Menus & Buttons")
-    TestRunner:assertTrue(names():find("^%[Highlight menu%] | " .. BLANK .. "Show quick actions | ") ~= nil, names())
-    TestRunner:assertTrue(names():find("[Dictionary popup] | " .. BLANK .. "Show AI buttons | " .. BLANK .. "(KOA) Mark (Dictionary popup)", 1, true) ~= nil, names())
-    -- a tick on the second page of a level leaves the reader there
-    page().page = 2
-    tap("Show Group button")
-    TestRunner:assertEqual(page().page, 2)
-    TestRunner:assertEqual(row("Show Group button").text, TICK .. "Show Group button")
-    TestRunner:assertEqual(tiles(p, QS), "model setting:show_group_in_input")
+    TestRunner:assertTrue(names():find("^Highlight Menu | Dictionary Window | Chat/Action Window | ") ~= nil, names())
+    tap("Chat/Action Window")
+    TestRunner:assertEqual(page().title, "Chat/Action Window")
+    TestRunner:assertTrue(names():find(BLANK .. "Show Group button", 1, true) ~= nil, names())
+    page().onReturn()
+    TestRunner:assertEqual(page().title, "Menus & Buttons")
     page().onReturn()
     TestRunner:assertEqual(page().title .. " " .. page().page, "Any Other Setting 2", "where it was left")
+    -- a tick on the second page of a level leaves the reader there
+    page().page = 1
+    tap("Answer Windows")
+    page().page = 2
+    tap("Latest Reply on New Page")
+    TestRunner:assertEqual(page().page, 2)
+    TestRunner:assertEqual(row("Latest Reply on New Page").text, TICK .. "Latest Reply on New Page")
+    TestRunner:assertEqual(tiles(p, QS), "model setting:chat_exchange_page_breaks")
+    page().onReturn()
+    TestRunner:assertEqual(page().title .. " " .. page().page, "Any Other Setting 1")
+    page().page = 2
     page().onReturn()
     TestRunner:assertEqual(page().title .. " " .. page().page, "Settings for Quick Settings 2")
     TestRunner:assertEqual(#page().paths, 0)
     -- one of ours that is a row of the menu too is one tile, whichever list it is picked in
     tap("Any Other Setting…")
-    tap("AI Language Settings")
+    tap("Language")
     local seen = names()
     TestRunner:assertTrue(seen:find("Answer in", 1, true) ~= nil, seen)
 end)

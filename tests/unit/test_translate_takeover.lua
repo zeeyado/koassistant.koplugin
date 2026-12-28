@@ -352,7 +352,7 @@ end)
 -- too: test_action_buttons.lua)
 
 -- The wiring a cut cannot show
-TestRunner:test("the wrappers are installed at the plugin's start and at reader-ready; the row is in Translate Settings", function()
+TestRunner:test("the wrappers are installed at the plugin's start and at reader-ready; the row is on the page Translate", function()
     local _s, installs = main_src:gsub("self:syncTranslateTakeover%(%)", "")
     TestRunner:assertEqual(installs, 2, "installed where the other wrappers of the highlight module are")
     -- the highlight menu's buttons and the take-over share the one capture
@@ -361,19 +361,15 @@ TestRunner:test("the wrappers are installed at the plugin's start and at reader-
         "a button of the highlight menu runs through runOnSelection")
     TestRunner:assertTrue(slots:find("fetchSelectionContextWindow", 1, true) == nil, "and captures nothing by itself")
     local SettingsSchema = require("koassistant.ui.settings_schema")
-    local row
-    for _i, item in ipairs(SettingsSchema.items) do
-        if item.id == "translate_settings" then
-            for _j, sub in ipairs(item.items) do
-                if sub.id == "translate_takeover_koreader" then row = sub end
-            end
-        end
+    local page, row = SettingsSchema:getItemById("translate_settings"), nil
+    for _j, sub in ipairs(page.items) do
+        if sub.id == "translate_takeover_koreader" then row = sub end
     end
-    TestRunner:assertTrue(row ~= nil, "Translate Settings has the row")
+    TestRunner:assertTrue(row ~= nil, "Translate has the row")
     TestRunner:assertEqual(row.type, "toggle")
     TestRunner:assertEqual(row.path, "features.translate_takeover_koreader")
     TestRunner:assertEqual(row.default, false, "off unless the reader turns it on")
-    TestRunner:assertEqual(row.quick, 2, "on the Translate tile's panel too, with its switches")
+    TestRunner:assertEqual(page.quick[2][1], row.id, "on the Translate tile's panel too, with its switches")
     TestRunner:assertTrue(row.help_text:find("Google Translate", 1, true) ~= nil, "the help text says who translates")
     TestRunner:assertTrue(row.help_text:find("\u{2014}", 1, true) == nil, "no em dash")
 end)

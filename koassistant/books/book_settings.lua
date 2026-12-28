@@ -824,7 +824,7 @@ function BookSettings.getBackground(doc_settings)
 end
 
 -- Per-book image style (#132): how this book's pictures look, in place of the
--- global Style (Settings → Advanced → Image Generation → Style) for every
+-- global Style (the Images settings' Style) for every
 -- picture of the book, new or drawn again. One string: a listed style by its
 -- value ("woodcut"), or the reader's own words ("a 1970s science-fiction
 -- paperback painting"). Unset, the book follows its group's, then the global
@@ -839,7 +839,7 @@ BookSettings.KEY_IMAGE_LAYOUT = "koassistant_book_image_layout"
 
 -- Per-book Select from Page on Long-Press (B1039): whether a long press on this
 -- book's pages picks from the picture of the page (koassistant/ui/page_hold.lua), in
--- place of the choice for all books (features.page_hold, Highlight Settings). The
+-- place of the choice for all books (features.page_hold). The
 -- value of one of PageHold.CHOICES. Unset, the book follows that choice.
 BookSettings.KEY_PAGE_HOLD = "koassistant_book_page_hold"
 
@@ -3114,7 +3114,7 @@ function BookSettings.showEffortPicker(opts)
 end
 
 --- Who translates (For this book ↔ Global): the AI model, or KOReader's
--- translator with no AI (B785). Reached from Book Settings ▸ Languages.
+-- translator with no AI (B785). Reached from Book Settings ▸ Language.
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showTranslateEnginePicker(opts)
     BookSettings.showLayeredPicker({
@@ -3329,7 +3329,7 @@ function BookSettings.bookSpecs()
                 backgroundRow(ctx),
                 specRow(ctx, _("Spoiler Protection"), BookSettings.spoilerSpec(),
                     ctx.doc_settings and BookSettings.spoilerRowText(ctx.doc_settings, ctx.features)),
-                {{ text = _("This Book's Languages…"), callback = function()
+                {{ text = _("Language for This Book…"), callback = function()
                     ctx.closeDialog()
                     BookSettings.showLanguageConfig({
                         plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
@@ -3361,7 +3361,7 @@ local function contextTile()
         name = _("Context"),
         about = _("How much text around the passage goes along."),
         layered = function() return BookSettings.highlightContextSpec() end,
-        settings = "highlight_settings",
+        settings = "surrounding_context",
     }
 end
 
@@ -5017,7 +5017,7 @@ function BookSettings.show(opts)
     }), BookSettings.showIdentityConfig))
     addButton(subScreenRow(_("Quiz settings"), groupCount({ BookSettings.KEY_QUIZ }),
         BookSettings.showQuizConfig))
-    addButton(subScreenRow(_("Languages"), groupCount({
+    addButton(subScreenRow(_("Language"), groupCount({
         BookSettings.KEY_RESPONSE_LANG, BookSettings.KEY_TRANSLATION_LANG,
         BookSettings.KEY_DICTIONARY_LANG, BookSettings.KEY_TEXT_LANG,
         BookSettings.KEY_TRANSLATE_ENGINE,
@@ -6380,8 +6380,8 @@ function BookSettings.showLanguageConfig(opts)
             end }})
     end
 
-    dialog = ButtonDialog:new{ title = BookSettings.byPlace(opts.scope, _("Languages (this book)"),
-            _("Languages (this group)"), _("Languages (this folder)")), buttons = buttons,
+    dialog = ButtonDialog:new{ title = BookSettings.byPlace(opts.scope, _("Language (this book)"),
+            _("Language (this group)"), _("Language (this folder)")), buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
     UIManager:show(dialog)
 end

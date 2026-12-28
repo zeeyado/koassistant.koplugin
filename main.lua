@@ -1762,7 +1762,7 @@ function AskGPT:updateConfigFromSettings(opts)
     table.insert(config_parts, "markdown=off")
   end
 
-  -- Window size (Display Settings) lives in the shared UI constants so the
+  -- Window size (the setting) lives in the shared UI constants so the
   -- viewer, quiz viewer and streaming dialogs all read one truth without
   -- plumbing features through constructors that never carried it. Pushed here
   -- like the tier overrides above, so it survives a restart and reaches the
@@ -2596,7 +2596,7 @@ function AskGPT:parseModelList(req, code, body, read)
     local n = tonumber(code)
     if n == 401 or n == 403 then
       if req.key_sent then
-        msg = msg .. "\n" .. _("The provider did not accept your API key. Check it in Settings → API Keys & Auth.")
+        msg = msg .. "\n" .. T(_("The provider did not accept your API key. Check it in %1."), SettingsSchema.pathOf("api_keys"))
         local features = self.settings:readSetting("features") or {}
         local region = require("koassistant.request.model_constraints").regionTip(req.provider, {
           features = features,
@@ -2604,7 +2604,7 @@ function AskGPT:parseModelList(req, code, body, read)
         })
         if region then msg = msg .. "\n\n" .. region end
       else
-        msg = msg .. "\n" .. _("This provider needs an API key. Add one in Settings → API Keys & Auth.")
+        msg = msg .. "\n" .. T(_("This provider needs an API key. Add one in %1."), SettingsSchema.pathOf("api_keys"))
       end
     end
     return nil, msg
@@ -2890,8 +2890,8 @@ function AskGPT:testProvider(provider_id)
   local needs_key = provider_id ~= "ollama" and not (cp and cp.api_key_required == false)
   if needs_key and not key then
     UIManager:show(InfoMessage:new{
-      text = T(_("No API key configured for %1.\n\nAdd one in Settings → API Keys & Auth, then test again."),
-        provider.name or provider_id),
+      text = T(_("No API key configured for %1.\n\nAdd one in %2, then test again."),
+        provider.name or provider_id, SettingsSchema.pathOf("api_keys")),
     })
     return
   end
@@ -3082,7 +3082,7 @@ function AskGPT:getProviderDisplayName(provider_id)
   return provider_id:gsub("^%l", string.upper)
 end
 
--- Settings action row (Quick Answer Preset → Model override): opens the shared
+-- Settings action row (Quick Answer → Model override): opens the shared
 -- mode picker from koassistant_dialogs; refreshes the menu row on close.
 function AskGPT:showQuickPresetModelMode(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetModelMode({
@@ -3095,7 +3095,7 @@ function AskGPT:showQuickPresetModelMode(touchmenu_instance)
   })
 end
 
--- Settings action row (Quick Answer Preset → Behavior): same shape as the
+-- Settings action row (Quick Answer → Behavior): same shape as the
 -- model-mode row above.
 function AskGPT:showQuickPresetBehavior(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetBehavior({
@@ -3108,7 +3108,7 @@ function AskGPT:showQuickPresetBehavior(touchmenu_instance)
   })
 end
 
--- Settings action row (Quick Answer Preset → Brevity nudge): same shape.
+-- Settings action row (Quick Answer → Brevity nudge): same shape.
 function AskGPT:showQuickPresetNudge(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetNudge({
     plugin = self,
@@ -3565,7 +3565,7 @@ function AskGPT:buildProviderMenu(simplified, show_all, hub)
   end
 
   -- "Show all" escape hatch so the filtered list never hides the existence of
-  -- more providers (keys are added in Settings → API Keys & Auth)
+  -- more providers (keys are added in the API Keys & Auth row)
   if hidden_count > 0 then
     table.insert(items, {
       text = T(_("Show all providers (%1 more)…"), hidden_count),
@@ -4477,7 +4477,7 @@ function AskGPT:buildModelMenu(simplified, provider_override)
     end
 
     -- Provider-specific settings (regional endpoints, Z.AI search engine),
-    -- MIRRORED from Settings ▸ Advanced ▸ Provider Settings — same features
+    -- MIRRORED from the Provider Settings page — same features
     -- keys, two doors to one setting (maintainer 2026-08-14; option lists must
     -- stay in sync with the schema rows, cross-noted there). Row labels
     -- refresh via text_func; sub_item_table_func stays side-effect-free
@@ -4843,7 +4843,8 @@ function AskGPT:buildTierMenu(provider)
         keep_menu_open = true,
         callback = function()
           UIManager:show(InfoMessage:new{
-            text = T(_("Global tier pins override this ladder for: %1.\n\nEdit them under Settings → Advanced → Tier Models (Global)."), pinned_list),
+            text = T(_("Global tier pins override this ladder for: %1.\n\nEdit them under %2."), pinned_list,
+              SettingsSchema.pathOf("global_tier_pins")),
           })
         end,
       })
@@ -6399,7 +6400,7 @@ function AskGPT:buildMinimalPopupActionsMenu()
   return self:_actionListMenu("minimal_popup_actions")
 end
 
--- Saved Answers & Anki, Export All Books' Saved Answers for Anki (B788): one
+-- The settings row Export All Books' Saved Answers for Anki (B788): one
 -- file for every book of KOReader's history, through the Book Hub's own
 -- export (the same folder, the same notices)
 function AskGPT:exportAllForAnki()
@@ -6533,7 +6534,7 @@ end
 -- taken back when the note is gone). Then the popup: a note the plugin saved
 -- an answer in, whatever action it came from, opens in the plugin's own
 -- popup, as it is now, the reader's own changes included
--- (HighlightNote.piecesOf, popupParts; Saved Answers & Anki, Show Saved
+-- (HighlightNote.piecesOf, popupParts; the setting Show Saved
 -- Answers in the Minimal Popup). A tap in it opens the note's menu: the
 -- buttons of KOReader's note window (through the note's one writer), that
 -- window itself, and under its title where the answers came from.
@@ -6700,7 +6701,7 @@ function AskGPT:featurePanelRows(screen_id, file)
   elseif (screen_id == "translate_settings" or screen_id == "dictionary_settings")
       and self.ui and self.ui.document then
     return function(redraw, close)
-      return { { group = 1, { text = _("This Book's Languages…"), callback = function()
+      return { { group = 1, { text = _("Language for This Book…"), callback = function()
         close()
         require("koassistant.books.book_settings").showLanguageConfig({
           plugin = self_ref, ui = self_ref.ui,
@@ -6982,7 +6983,7 @@ function AskGPT:showManageModelsDialog()
 end
 
 -- showTranslationDialog() removed - translation language is now configured
--- via Settings → Translation Language (settings_schema.lua)
+-- via the setting Translation Language (settings_schema.lua)
 
 -- Dictionary popup hook - adds AI Dictionary button to KOReader's native dictionary popup
 -- This event is fired by KOReader when the dictionary popup is about to display
@@ -7694,14 +7695,14 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
   end
 end
 
--- Generated-images browser (Settings → Advanced → Image Generation)
+-- Generated-images browser (a row of the Images settings)
 function AskGPT:showImageBrowser()
   local ImageBrowser = require("koassistant.images.image_browser")
   ImageBrowser.show()
 end
 
 -- The exact prompt sent to the image API, rendered through the live builder
--- with the current framing toggles (Settings → Advanced → Image Generation)
+-- with the current framing toggles (a row of the Images settings)
 function AskGPT:showImageGenPromptTemplate()
   local ImageGenerator = require("koassistant.images.image_generator")
   local TextViewer = require("ui/widget/textviewer")
@@ -8444,7 +8445,7 @@ function AskGPT:showBookGroupsManager()
   GroupsUI.showManager({ plugin = self, ui = self.ui })
 end
 
---- The folders that hold settings of their own (Settings → Reading & Library, B108)
+--- The folders that hold settings of their own (Reading & Library, B108)
 function AskGPT:showFolderSettings(touchmenu_instance)
   require("koassistant.books.folder_settings_ui").showList({
     plugin = self, ui = self.ui,
@@ -8455,7 +8456,7 @@ function AskGPT:showFolderSettings(touchmenu_instance)
 end
 
 --- What a tap on Explain in Context and its like takes of the text, action by
---- action (Settings → Text Search; koassistant/ui/kept_source.lua, B202)
+--- action (the Text Search settings; koassistant/ui/kept_source.lua, B202)
 function AskGPT:showActionSources()
   require("koassistant.ui.kept_source").showList({ plugin = self, ui = self.ui, target_override = "global" })
 end
@@ -17760,7 +17761,7 @@ function AskGPT:_showXrayBuildWindow()
       local live = XrayAuto.ladderBuild()
       if live and live.task then live.task:sentAway() end
     end,
-    -- The button's long-press is the X-Ray's row of Settings → Background
+    -- The button's long-press is the X-Ray's row of the page Background
     -- Tasks, which an automatic build does not follow: none there
     background_kind = not build.silent and "xray" or nil,
   })
@@ -17934,7 +17935,7 @@ function AskGPT:_resumeSleptXrayUpdate()
 end
 
 --- An X-Ray run the reader started behind the page ended well: its task
---- tells them, by the X-Ray's row of Settings → Background Tasks (one line by
+--- tells them, by the X-Ray's row of the page Background Tasks (one line by
 --- default, or the question), and keeps the X-Ray under Background tasks
 --- until it is opened.
 --- @param build table the run that ended: the build, or a single update's
@@ -19140,70 +19141,15 @@ function AskGPT:newPicture(file, on_viewer_close)
     { document_path = file, on_viewer_close = on_viewer_close })
 end
 
---- Open KOAssistant settings via menu traversal
---- Opens the main menu at the Tools tab and selects KOAssistant
--- @param open_id string|nil a screen's id in the schema ("translate_settings"),
---   at whatever depth: the window opens on that screen (a quick panel's All
---   Settings… row, B807). Anything else (a gesture's event passes nothing)
---   opens it at the top.
+--- Open the plugin's own Settings window (koassistant/ui/settings_window.lua).
+-- @param open_id string|nil what it opens on, by its id in the schema: a page or a list
+--   ("translate_settings"), at whatever depth (a window's All Settings… row, B807).
+--   Anything else (a gesture's event passes nothing) opens it at the top.
 -- @param on_close function|nil runs once the window is closed (a picker's All
 --   Settings… row: what stands under it shows the values as they are then)
 function AskGPT:onKOAssistantSettings(open_id, on_close)
-  -- Standalone settings menu built directly from our schema. The previous
-  -- implementation crawled KOReader's main menu (hardcoded tab index + 0.2s timer +
-  -- text match on private internals), which silently no-opped with user menu_order
-  -- override files, on slow devices, and after KOReader menu refactors.
   self:ensureInitialized()
-  local TouchMenu = require("ui/widget/touchmenu")
-  local CenterContainer = require("ui/widget/container/centercontainer")
-  -- the rows to tap on the way to the screen that is asked for, the outermost first
-  local function wayTo(screen)
-    for _idx, item in ipairs(type(open_id) == "string" and screen.items or {}) do
-      if item.id == open_id then return { item } end
-      local way = type(item.items) == "table" and wayTo(item)
-      if way then
-        table.insert(way, 1, item)
-        return way
-      end
-    end
-  end
-  local way = wayTo(SettingsSchema) or {}
-  -- (generateMenuFromSchema's own loop, with the first of them kept)
-  local items, open_item = {}, nil
-  for _idx, item in ipairs(SettingsSchema.items) do
-    local menu_item = SettingsManager:createMenuItem(self, item, SettingsSchema)
-    if menu_item then
-      table.insert(items, menu_item)
-      if item == way[1] then open_item = menu_item end
-    end
-  end
-  items.icon = "appbar.settings"  -- TouchMenu builds its icon bar from each tab's .icon
-  local menu_container = CenterContainer:new{
-    covers_header = true,
-    ignore = "height",
-    dimen = Screen:getSize(),
-  }
-  local main_menu = TouchMenu:new{
-    width = Screen:getWidth(),
-    tab_item_table = { items },
-    show_parent = menu_container,
-  }
-  main_menu.close_callback = function()
-    UIManager:close(menu_container)
-    if type(on_close) == "function" then on_close() end
-  end
-  menu_container[1] = main_menu
-  UIManager:show(menu_container)
-  -- on the asked screen: the row tapped as a reader taps it, and the ones
-  -- inside its screen the same way
-  if main_menu.onMenuSelect then
-    local step = 1
-    while open_item do
-      main_menu:onMenuSelect(open_item)
-      step = step + 1
-      open_item = way[step] and SettingsManager:createMenuItem(self, way[step], SettingsSchema)
-    end
-  end
+  require("koassistant.ui.settings_window").show(self, open_id, on_close)
   return true
 end
 
@@ -22539,6 +22485,57 @@ function AskGPT:buildDictionaryBypassActionMenu()
   return menu_items
 end
 
+--- A bypass as the Settings menu shows it (B1077): one row that says Off, or the action
+--- that runs.
+-- @param kind string "dictionary" (a long press on a word) | "highlight" (selected text)
+function AskGPT:bypassLabel(kind)
+  local f = self.settings:readSetting("features") or {}
+  local value = _("Off")
+  if f[kind .. "_bypass_enabled"] == true then
+    local id = f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
+    -- (the reader's own actions by name too, B610)
+    value = ActionService.bypassActionName(self, "highlight", id) or T(_("%1 (no longer exists)"), id)
+  end
+  return T(kind == "dictionary" and _("Dictionary Bypass: %1") or _("Highlight Bypass: %1"), value)
+end
+
+-- That row's list: Off, then every action. A pick turns the bypass on with it; Off leaves
+-- the action where it is, for the day a gesture or a panel turns the bypass on again.
+function AskGPT:_bypassItems(kind)
+  local enabled_key, action_key = kind .. "_bypass_enabled", kind .. "_bypass_action"
+  local function isOn()
+    return (self.settings:readSetting("features") or {})[enabled_key] == true
+  end
+  local function put(action_id)
+    local was_on, f = isOn(), self.settings:readSetting("features") or {}
+    f[enabled_key] = action_id ~= nil
+    if action_id then f[action_key] = action_id end
+    self.settings:saveSetting("features", f)
+    self.settings:flush()
+    self:updateConfigFromSettings()
+    if kind == "dictionary" then self:syncDictionaryBypass() else self:syncHighlightBypass() end
+    -- turned on while KOReader's Long-press action is "Do nothing": say so (B792, B799)
+    if action_id and not was_on then self:warnIfLongPressBlocks(kind) end
+  end
+  local items = { {
+    text = _("Off"), radio = true, separator = true,
+    checked_func = function() return not isOn() end,
+    callback = function() put(nil) end,
+  } }
+  local actions = kind == "dictionary" and self:buildDictionaryBypassActionMenu() or self:buildHighlightBypassActionMenu()
+  for _idx, action in ipairs(actions) do
+    items[#items + 1] = {
+      text = action.text, radio = true,
+      checked_func = function() return isOn() and action.checked_func() end,
+      callback = function() put(action.action_id) end,
+    }
+  end
+  return items
+end
+
+function AskGPT:dictionaryBypassItems() return self:_bypassItems("dictionary") end
+function AskGPT:highlightBypassItems() return self:_bypassItems("highlight") end
+
 -- Execute a quick action directly without showing intermediate dialog
 -- @param action: The action to execute
 -- @param highlighted_text: The selected text
@@ -23023,27 +23020,27 @@ function AskGPT:showSetupWizardDev()
   require("koassistant.ui.setup_wizard").showDevMenu(self)
 end
 
--- Settings ▸ Reading & Library ▸ X-Ray: the global default rows (B584,
+-- The X-Ray settings, New X-Rays: the global default rows (B584,
 -- #123). The schema names these methods; they left this file in the Setup
 -- Wizard commit (b7f657e6) and the rows tapped to nothing in v0.24.0 and
 -- v0.24.1, since the settings manager only logs a missing callback.
 -- tests/unit/test_named_targets.lua now checks every schema callback exists.
 -- Each opens the shared per-book picker on its Global tab.
 
---- "Preset for New X-Rays" (B383): sets the three global dials below it
+--- "Preset" (B383): sets the three global dials below it
 function AskGPT:showXrayDefaultPresetPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayPresetPicker({ plugin = self, ui = self.ui, target_override = "global" })
 end
 
---- "Categories for New X-Rays": the global working set (multiple choice;
+--- "Categories": the global working set (multiple choice;
 --- the categories picker reads opts.target, not target_override)
 function AskGPT:showXrayDefaultCategoriesPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayCategoriesPicker({ target = "global", plugin = self })
 end
 
---- "Depth of New X-Rays": the global depth rung (depth axis 2026-08-25)
+--- "Depth": the global depth rung (depth axis 2026-08-25)
 function AskGPT:showXrayDefaultDepthPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global" })
@@ -23055,13 +23052,13 @@ function AskGPT:showXrayDefaultCarriedPicker()
   BookSettings.showXrayCarriedPicker({ plugin = self, ui = self.ui, target_override = "global" })
 end
 
--- Settings ▸ Display Settings ▸ Rendering ▸ "Right-to-left text font" (B558):
+-- The setting "Right-to-left text font" (B558):
 -- the rows of its sub-menu, built when it opens (the installed fonts)
 function AskGPT:rtlFontMenuItems()
   return require("koassistant.ui.script_fonts").menuItems(self)
 end
 
--- Settings ▸ Display Settings ▸ Emoji ▸ "Emoji Font" (B397): the bundled
+-- The setting "Emoji Font" (B397): the bundled
 -- Noto Emoji font installed into KOReader, the wizard's installer reused
 function AskGPT:showEmojiFontSetup()
   require("koassistant.ui.setup_wizard").showFontRow(self)
@@ -23193,8 +23190,8 @@ local function privacyPresetSummary(self, before, after, preset)
   if preset ~= "default" and type(trusted) == "table" and #trusted > 0 then
     local names = {}
     for _idx, id in ipairs(trusted) do names[#names + 1] = self:getProviderDisplayName(id) end
-    lines[#lines + 1] = T(_("Trusted providers (%1) keep their own values: Settings → Privacy & Data → What trusted providers may use."),
-      table.concat(names, ", "))
+    lines[#lines + 1] = T(_("Trusted providers (%1) keep their own values: %2."),
+      table.concat(names, ", "), SettingsSchema.pathOf("trusted_column"))
   end
   lines[#lines + 1] = _("Books with their own values keep them (Book Settings → Privacy & Data).")
   if preset == "minimal" then
@@ -23388,7 +23385,7 @@ function AskGPT:showTrustedProvidersDialog(touchmenu_instance, ticked)
   })
 
   self._trusted_providers_dialog = ButtonDialog:new{
-    title = _("Select providers to trust\n\nA trusted provider follows its own column of values (What trusted providers may use), Allow for everything unless you change it; a book's Never still wins."),
+    title = _("Select providers to trust\n\nA trusted provider has values of its own for each kind of data (Privacy & Data, Trusted Providers): Allow for everything unless you change it. A book's Never still wins."),
     buttons = buttons,
   }
   if ticked then self._trusted_providers_dialog:setScrolledOffset(ticked.offset) end
@@ -24266,7 +24263,7 @@ end
     Wizard (rerunSetupWizard). The language step below is shared.
 --]]
 
--- Settings → Gestures
+-- The settings row Gestures…
 function AskGPT:showGesturesScreen()
   require("koassistant.ui.gesture_targets").showPage(self)
 end
@@ -24333,7 +24330,7 @@ function AskGPT:checkLanguagePrompt()
 
   local text = T(_("KOAssistant detected your language as %1."), detected_display) .. "\n\n" ..
     T(_("Use %1 for AI responses, translations, and dictionary?"), detected_display) .. "\n\n" ..
-    _("You can change this anytime in Settings → AI Language Settings.")
+    T(_("You can change this anytime in %1."), SettingsSchema.pathOf("ai_language_settings"))
 
   local prompt_advancing = false
   UIManager:show(ConfirmBox:new{

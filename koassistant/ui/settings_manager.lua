@@ -5,11 +5,99 @@ local T = require("ffi/util").template
 
 local SettingsManager = {}
 
--- Generate menu items from settings schema (flat items structure)
-function SettingsManager:generateMenuFromSchema(plugin, schema)
+--- What a setting is on: the stored value, the schema's default where none is stored
+function SettingsManager:valueOf(plugin, item)
+    local value = self:getSettingValue(plugin, item.path or item.id)
+    if value == nil then return item.default end
+    return value
+end
+
+-- Words that may depend on the settings
+local function words(text, plugin)
+    if type(text) == "function" then return text(plugin) end
+    return text
+end
+
+--- The option a row's list is on, nil when what is stored is none of them. A row that
+--- stands for several settings (`of`) is on the first option whose `set` they all are.
+function SettingsManager:currentOption(plugin, item, schema)
+    for _idx, option in ipairs(item.options) do
+        local on = true
+        if item.of then
+            for id, value in pairs(option.set) do
+                on = on and self:valueOf(plugin, schema:getItemById(id)) == value
+            end
+        else
+            on = option.value == self:valueOf(plugin, item)
+        end
+        if on then return option end
+    end
+end
+
+-- Puts a row on one of its options. Who has to know (on_change(value, plugin, the value
+-- before)) is told once everything is stored: at every pick by a setting with a list of
+-- its own, for a row of several settings by those that changed
+local function pickOption(self, plugin, item, option, schema)
+    local tell = {}
+    local function put(row, value)
+        local before = self:valueOf(plugin, row)
+        self:setSettingValue(plugin, row.path or row.id, value)
+        if row.on_change then tell[#tell + 1] = function() row.on_change(value, plugin, before) end end
+    end
+    if item.of then
+        for _idx, id in ipairs(item.of) do
+            local row, value = schema:getItemById(id), option.set[id]
+            if value ~= nil and value ~= self:valueOf(plugin, row) then put(row, value) end
+        end
+    else
+        put(item, option.value)
+    end
+    plugin:updateConfigFromSettings()
+    for _idx, told in ipairs(tell) do told() end
+end
+
+-- A list's own rows: one to tick for each option
+local function optionItems(self, plugin, item, schema)
+    local items = {}
+    for _idx, option in ipairs(item.options or {}) do
+        local label = option.label or option.text
+        items[#items + 1] = {
+            text = type(label) ~= "function" and label or nil,
+            text_func = type(label) == "function" and function() return label(plugin) end or nil,
+            radio = true,
+            checked_func = function() return self:currentOption(plugin, item, schema) == option end,
+            callback = function() pickOption(self, plugin, item, option, schema) end,
+            keep_menu_open = true,
+        }
+    end
+    return items
+end
+
+-- What opens a box of its own over the list it stands in
+local OPENS_BOX = { spinner = true, number = true, text = true, action = true }
+
+--- The rows at the end of a list that belong to one of its choices (`foot`): how many
+--- days "After 7 days" are
+function SettingsManager:addFoot(plugin, item, items, schema)
+    for i, row in ipairs(item.foot_rows or {}) do
+        local menu_item = self:createMenuItem(plugin, row, schema)
+        if menu_item then
+            if i == 1 and items[#items] then items[#items].separator = true end
+            -- (a list shown as a popup makes room for the box, and is back after it)
+            menu_item.opens_dialog = OPENS_BOX[row.type]
+            items[#items + 1] = menu_item
+        end
+    end
+    return items
+end
+
+-- Generate menu items from the settings schema
+-- @param items the rows to show: schema.items (all of the menu, the default) or
+--   schema.settings (without what a tap opens)
+function SettingsManager:generateMenuFromSchema(plugin, schema, items)
     local menu_items = {}
 
-    for _idx, item in ipairs(schema.items) do
+    for _idx, item in ipairs(items or schema.items) do
         local menu_item = self:createMenuItem(plugin, item, schema)
         if menu_item then
             table.insert(menu_items, menu_item)
@@ -29,32 +117,8 @@ function SettingsManager:createMenuItem(plugin, item, schema)
         end
     end
 
-    -- Handle special item types
-    if item.type == "separator" then
-        return {
-            text = "────────────────────",
-            enabled = false,
-            callback = function() end,  -- Empty callback to prevent any action
-        }
-    elseif item.type == "header" then
-        return {
-            text = item.text,
-            enabled = false,
-            bold = true,
-            separator = item.separator,  -- (a line that ends its group)
-            callback = function() end,  -- Empty callback to prevent any action
-        }
-    elseif item.type == "info" then
-        -- Non-interactive info text (e.g., model names below a toggle)
-        return {
-            text = item.text,
-            enabled = false,
-            separator = item.separator,
-            callback = function() end,  -- Empty callback to prevent any action
-        }
-    end
-    
-    local menu_item = {}
+    -- (KOReader's own field: a menu finds the row again by it when its list is left)
+    local menu_item = { menu_item_id = item.id }
 
     -- Support for dynamic text labels via text_func
     if item.text_func then
@@ -65,10 +129,8 @@ function SettingsManager:createMenuItem(plugin, item, schema)
         menu_item.text = item.text or item.id
     end
 
-    -- Support for separator line after this item (separator_func(plugin):
-    -- decided when the menu is built, for a row that ends its group only
-    -- while the row after it is hidden)
-    if item.separator or (item.separator_func and item.separator_func(plugin)) then
+    -- Support for separator line after this item
+    if item.separator then
         menu_item.separator = true
     end
 
@@ -91,18 +153,8 @@ function SettingsManager:createMenuItem(plugin, item, schema)
 
             -- Helper to check a single dependency condition
             local function checkCondition(dep)
-                local dep_path = SettingsSchema:getItemPath(dep.id)
-                local dependency_value = self:getSettingValue(plugin, dep_path)
-
-                -- If dependency value is nil, use the default from schema
-                if dependency_value == nil then
-                    local dep_item = SettingsSchema:getItemById(dep.id)
-                    if dep_item then
-                        dependency_value = dep_item.default
-                    end
-                end
-
-                return dependency_value == dep.value
+                local dep_item = SettingsSchema:getItemById(dep.id) or { id = dep.id }
+                return self:valueOf(plugin, dep_item) == dep.value
             end
 
             -- Check if it's an array of conditions (all must be true)
@@ -125,130 +177,52 @@ function SettingsManager:createMenuItem(plugin, item, schema)
         return true
     end
 
-    -- Support for help_text (string or function(plugin))
+    -- Support for help_text (string or function(plugin): asked again at a long press, since
+    -- what it says may have changed while the menu stood there)
     if item.help_text then
+        menu_item.help_text = words(item.help_text, plugin)
         if type(item.help_text) == "function" then
-            menu_item.help_text = item.help_text(plugin)
-        else
-            menu_item.help_text = item.help_text
+            menu_item.help_text_func = function() return item.help_text(plugin) end
         end
     end
     
     if item.type == "toggle" then
-        menu_item.checked_func = function()
-            local value = self:getSettingValue(plugin, item.path or item.id)
-            -- If value is nil, use the default from the schema
-            if value == nil then
-                return item.default == true
-            end
-            return value == true
+        -- (`turned`: the row says the opposite of what is stored)
+        local function on()
+            return (self:valueOf(plugin, item) == true) ~= (item.turned == true)
         end
+        menu_item.checked_func = on
         menu_item.callback = function(touchmenu_instance)
-            local current = self:getSettingValue(plugin, item.path or item.id)
-            -- If value is nil, use the default from the schema
-            if current == nil then
-                current = item.default == true
-            end
-            self:setSettingValue(plugin, item.path or item.id, not current)
+            local value = on() == (item.turned == true)
+            self:setSettingValue(plugin, item.path or item.id, value)
             plugin:updateConfigFromSettings()
 
             -- Call on_change callback if provided
             if item.on_change then
-                item.on_change(not current, plugin)
+                item.on_change(value, plugin)
             end
 
             -- If this toggle affects dependencies, refresh the menu
-            if item.refresh_menu or item.id == "auto_save_all_chats" then
+            if item.refresh_menu then
                 if touchmenu_instance then
                     touchmenu_instance:updateItems()
                 end
             end
         end
         menu_item.keep_menu_open = true
-        
-    elseif item.type == "radio" then
-        -- Radio buttons need special handling
-        -- Support text_func for dynamic labels on the parent item
-        if item.text_func then
-            menu_item.text_func = function()
-                return item.text_func(plugin)
-            end
-        end
-        local function radioItems(options)
-            local items = {}
-            for _idx, option in ipairs(options or {}) do
-                table.insert(items, {
-                    text = option.text,
-                    radio = true,
-                    checked_func = function()
-                        local value = self:getSettingValue(plugin, item.path or item.id)
-                        -- If value is nil, use the default from the schema
-                        if value == nil then
-                            value = item.default
-                        end
-                        return value == option.value
-                    end,
-                    callback = function()
-                        local old_value = self:getSettingValue(plugin, item.path or item.id)
-                        if old_value == nil then old_value = item.default end
-                        self:setSettingValue(plugin, item.path or item.id, option.value)
-                        plugin:updateConfigFromSettings()
-                        -- on_change as the dropdown branch calls it (B585: the
-                        -- X-Ray marking rows redraw the marks through it)
-                        if item.on_change then
-                            item.on_change(option.value, plugin, old_value)
-                        end
-                    end,
-                    keep_menu_open = true,
-                })
-            end
-            return items
-        end
-        menu_item.sub_item_table = radioItems(item.options)
 
-    elseif item.type == "dropdown" then
-        -- Dropdown (similar to radio but uses 'label' field and shows current value in text)
-        -- Generate text_func to show current selection
-        menu_item.text_func = function()
-            local value = self:getSettingValue(plugin, item.path or item.id)
-            if value == nil then
-                value = item.default
+    elseif item.type == "radio" or item.type == "dropdown" then
+        -- One of several values. A dropdown says its name and its value by itself; a radio
+        -- row has a text_func for that, or shows its name alone
+        if item.type == "dropdown" then
+            menu_item.text_func = function()
+                local option = self:currentOption(plugin, item, schema)
+                local value = option and words(option.short or option.label, plugin)
+                    or tostring(self:valueOf(plugin, item) or "?")
+                return T(_("%1: %2"), item.text, value)
             end
-            -- Find the label for current value
-            local current_label = value
-            for _idx, option in ipairs(item.options) do
-                if option.value == value then
-                    current_label = option.label
-                    break
-                end
-            end
-            return T(_("%1: %2"), item.text, current_label)
         end
-        menu_item.sub_item_table = {}
-        for _idx, option in ipairs(item.options) do
-            table.insert(menu_item.sub_item_table, {
-                text = option.label,
-                radio = true,
-                checked_func = function()
-                    local value = self:getSettingValue(plugin, item.path or item.id)
-                    if value == nil then
-                        value = item.default
-                    end
-                    return value == option.value
-                end,
-                callback = function()
-                    local old_value = self:getSettingValue(plugin, item.path or item.id)
-                    if old_value == nil then old_value = item.default end
-                    self:setSettingValue(plugin, item.path or item.id, option.value)
-                    plugin:updateConfigFromSettings()
-                    -- Call on_change callback if provided (receives old_value as 3rd arg)
-                    if item.on_change then
-                        item.on_change(option.value, plugin, old_value)
-                    end
-                end,
-                keep_menu_open = true,
-            })
-        end
+        menu_item.sub_item_table = self:addFoot(plugin, item, optionItems(self, plugin, item, schema), schema)
 
     elseif item.type == "number" then
         menu_item.callback = function()
@@ -426,6 +400,13 @@ function SettingsManager:createMenuItem(plugin, item, schema)
                     return {}
                 end
             end
+        elseif item.list_of then
+            -- The list of another row; which one, the settings decide
+            menu_item.sub_item_table_func = function()
+                local other = schema:getItemById(item.list_of(plugin) or "")
+                local shown = other and self:createMenuItem(plugin, other, schema)
+                return shown and (shown.sub_item_table or shown.sub_item_table_func()) or {}
+            end
         elseif item.dynamic then
             -- Dynamic submenu (like provider config)
             menu_item.sub_item_table_func = function()
@@ -433,13 +414,21 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             end
         elseif item.items then
             -- Static submenu with predefined items
-            menu_item.sub_item_table = {}
-            for _idx, subitem in ipairs(item.items) do
-                local submenu_item = self:createMenuItem(plugin, subitem, schema)
-                if submenu_item then
-                    table.insert(menu_item.sub_item_table, submenu_item)
-                end
-            end
+            menu_item.sub_item_table = self:generateMenuFromSchema(plugin, schema, item.items)
+        end
+    end
+
+    -- What a list is called, for the window that says so on top of it (settings_window.lua;
+    -- asked there alone: some names are worked out)
+    local function title() return require("koassistant.ui.settings_schema").nameOf(item, plugin) end
+    if menu_item.sub_item_table then
+        menu_item.sub_item_table.page_title = title
+    elseif menu_item.sub_item_table_func then
+        local build = menu_item.sub_item_table_func
+        menu_item.sub_item_table_func = function()
+            local items = build()
+            items.page_title = title
+            return items
         end
     end
 

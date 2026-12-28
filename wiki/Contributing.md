@@ -7,7 +7,7 @@ KOAssistant is developed in the open, and most of what makes it better arrives f
 - **[Issues](https://github.com/zeeyado/koassistant.koplugin/issues)** are for bug reports with reproducible steps, specific feature requests with a clear use case, and problems that need fixing. A screenshot of an error message is gold.
 - **[Discussions](https://github.com/zeeyado/koassistant.koplugin/discussions)** are for questions and tips, prompt improvements and better results, findings from custom setups, and ideas for gestures, quick panels and workflows.
 
-A report about a provider is most useful with the provider's name, the model, and the exact error text. A report about a device is most useful with the device, the KOReader version and the plugin version (Settings → About KOAssistant).
+A report about a provider is most useful with the provider's name, the model, and the exact error text. A report about a device is most useful with the device, the KOReader version and the plugin version (Settings → About & Updates → About KOAssistant).
 
 ## Pull requests
 
@@ -20,7 +20,7 @@ The pages you are reading are the `wiki/` folder of the [repository](https://git
 1. Open the page's file under [`wiki/`](https://github.com/zeeyado/koassistant.koplugin/tree/main/wiki) on GitHub and press the pencil icon. GitHub forks the repository and prepares the pull request for you; no git knowledge needed. If that is more than you want to do, open an issue quoting the sentence that is wrong.
 2. Submit the pull request. It is reviewed like a code change and lands on the live wiki with the next release.
 
-Three rules keep the pages navigable (the test suite checks them): links between pages are written `[text](Page-Name)` or `[text](Page-Name#section-anchor)`, never with `.md`; images are absolute URLs; menu paths are written in full, from the top of the KOAssistant menu (`Settings → Reading & Library → X-Ray`, never a shorthand that skips a level), and KOReader's own menus as "KOReader's gear menu → …". Each topic has one owner page, listed in the sidebar; another page that touches it links there instead of repeating it.
+Three rules keep the pages navigable (the test suite checks them): links between pages are written `[text](Page-Name)` or `[text](Page-Name#section-anchor)`, never with `.md`; images are absolute URLs; menu paths are written in full, from the top of the KOAssistant menu (`Settings → X-Ray`, never a shorthand that skips a level), and KOReader's own menus as "KOReader's gear menu → …". Each topic has one owner page, listed in the sidebar; another page that touches it links there instead of repeating it.
 
 **Pages in other languages** are welcome. Name them with a language suffix (`Getting-Started-FR`, `Using-X-Ray-AR`) and add a line at the top saying what they translate. A page translated with AI assistance is useful too; say so at the top, so native speakers know they can improve the phrasing. A guide that has no English equivalent can start in your language.
 
@@ -38,11 +38,11 @@ All languages are pre-translated by AI and marked "needs editing" on Weblate, so
 3. Pick a language and start reviewing or translating.
 4. Translations sync to the repository on their own and ship with the next release.
 
-To add a new language, open an issue or request it on Weblate. The plugin is under active development, so some strings change between versions; contributions are kept and maintained. If you would rather see the original interface, **Settings → Display Settings → Plugin UI Language** switches it to English. The languages the AI answers in are a separate matter: see [Languages](Languages).
+To add a new language, open an issue or request it on Weblate. The plugin is under active development, so some strings change between versions; contributions are kept and maintained. If you would rather see the original interface, **Settings → Language → Plugin UI Language** switches it to English. The languages the AI answers in are a separate matter: see [Languages](Languages).
 
 ## Helping a provider become tested
 
-Providers marked *Docs-based* in the provider table were implemented from their documentation; the maintainer holds no key for them, so regressions can go unnoticed. You can promote one: run **Test provider...** in its model menu (**Settings → Model**; [what it tries](Providers-and-Models#fetching-and-testing-models)) and open an issue with its report and what else you noticed, or donate a limited-spend, revocable API key to the contact email on the maintainer's GitHub profile. A few cents of quota is enough to join the automated probe battery, and the key can be revoked at any time. See [Providers and Models](Providers-and-Models).
+Providers marked *Docs-based* in the provider table were implemented from their documentation; the maintainer holds no key for them, so regressions can go unnoticed. You can promote one: run **Test provider...** in its model menu (**Settings → Model & Keys → Model**; [what it tries](Providers-and-Models#fetching-and-testing-models)) and open an issue with its report and what else you noticed, or donate a limited-spend, revocable API key to the contact email on the maintainer's GitHub profile. A few cents of quota is enough to join the automated probe battery, and the key can be revoked at any time. See [Providers and Models](Providers-and-Models).
 
 ## Related
 

@@ -118,7 +118,7 @@ local function changed()
   end
 end
 
---- Resolve the user dials (schema: Reading & Library → X-Ray) into gate values.
+--- Resolve the user dials (the X-Ray settings) into gate values.
 --- Pure; fallbacks MUST match the schema defaults (5% / 25% / 15 min). An inverted
 --- window (max < min) clamps to max = min rather than silently never firing.
 --- @param features table settings features (may be nil)

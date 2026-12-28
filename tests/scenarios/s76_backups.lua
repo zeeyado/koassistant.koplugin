@@ -258,8 +258,7 @@ function steps.A1()
     write(S.HOME .. "/koassistant_notebooks/Gone.md", "---\ntitle: \"Gone\"\nbook_path: \"/nowhere/Gone.epub\"\n---\n\n# Notebook: Gone\n\n---\n\nKept.\n")
 
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset" })
-    S.check(table.concat(S.menuRows(), "|"):find("Create Backup|Restore from Backup|View Backups|Backups are stored in: koassistant_backups/|"
-        .. "Sync Between Devices|", 1, true) == 1, "the menu's first rows")
+    S.check(table.concat(S.menuRows(), "|"):find("Create Backup|Restore from Backup|View Backups|Sync Between Devices|", 1, true) == 1, "the menu's first rows")
     open("Restore from Backup")
     S.check(said():find("No backups found.", 1, true) and said():find(BACKUPS, 1, true), "with no backup, where one of another device goes")
     open("Create Backup")

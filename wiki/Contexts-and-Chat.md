@@ -28,7 +28,7 @@ Select text in a document and tap **Chat/Action** in the highlight menu. The [in
 Two faster routes skip the dialog:
 
 - **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **In menus → Highlight menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
-- **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: Settings → Highlight Settings → Enable Highlight Bypass, and the Bypass Action row below it (Translate by default). See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
+- **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: **Settings → Text Selection → Highlight Bypass**, where you pick the action. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 
 ### Highlight actions
 
@@ -68,11 +68,11 @@ Two faster routes skip the dialog:
 
 ### Surrounding context
 
-Surrounding context sends a bounded window of text around your selection with highlight questions and actions, so the AI reads your words in their place: a few selected words often cannot be explained alone ("he", "the latter", a word with two senses). Choose it in Settings → Highlight Settings → Surrounding Context: **Sentence** (the default: the sentence the selection stands in and the one before it), **Paragraph(s)**, **Characters**, or **None** (the selection alone), hard-capped at 2000 characters. Paragraph mode trims to a sentence boundary rather than mid-word.
+Surrounding context sends a bounded window of text around your selection with highlight questions and actions, so the AI reads your words in their place: a few selected words often cannot be explained alone ("he", "the latter", a word with two senses). Choose it in Settings → How the AI Answers → Surrounding Context: **Sentence** (the default: the sentence the selection stands in and the one before it), **Paragraph(s)**, **Characters**, or **None** (the selection alone), hard-capped at 2000 characters. Paragraph mode trims to a sentence boundary rather than mid-word.
 
 It goes with a question you type about a selection and with the actions that answer about it: Explain, ELI5, Quick Explain, Simplify, Elaborate, Summarize, Fact Check, Counterpoint, Connect, Connect (With Notes), Current Context, Grammar, and your own actions unless you set them otherwise. Not affected: dictionary lookups, which have their own **Context Mode** ([Dictionary and Translation](Dictionary-and-Translation)), Translate, which has its own **Include Surrounding Context** switch (off), and actions with their own scope selection. (A word you pick from the picture of a page takes the lines it stands in along for Translate too: [Select from Page](Select-from-Page#what-is-sent).) Whether this text may go at all is the **Text around what you tap** value (Settings → Privacy & Data; Allow by default): on Ask the request asks first, and under Never the window is left out.
 
-The rows below it in Highlight Settings tune the window:
+The other rows of that page tune the window:
 
 - **Context Paragraphs:** paragraphs on each side in Paragraph(s) mode, 1 to 5 (default 1, the paragraph that holds the highlight).
 - **Context Characters:** characters before and after the highlight in Characters mode, 20 to 1000 (default 100).
@@ -81,7 +81,7 @@ The rows below it in Highlight Settings tune the window:
 
 The mode can be set per book ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The amount, the direction and the spoiler limit are global, and the **Ctx** chip changes all of them for one chat ([Session controls](#session-controls-chips)); it can also attach a range of book text.
 
-**In a window:** words you select inside a window (a footnote popup, a looked-up entry, an answer, an X-Ray entry) have the window's own text around them, not the page's. There **Settings → Menus & Buttons → Text Sent Along from a Window** takes this setting's place, with the whole text of a short window as its default, and each action takes what it takes here: [what an action is given in a window](Chat-Windows#what-an-action-is-given-in-a-window).
+**In a window:** words you select inside a window (a footnote popup, a looked-up entry, an answer, an X-Ray entry) have the window's own text around them, not the page's. There **Settings → Text Selection → Text Selection in Windows → Text Sent Along from a Window** takes this setting's place, with the whole text of a short window as its default, and each action takes what it takes here: [what an action is given in a window](Chat-Windows#what-an-action-is-given-in-a-window).
 
 ## Source selection
 
@@ -141,7 +141,7 @@ When you pick the same thing every time for an action on selected text (Explain 
 
 - **Each action has its own.** Explain in Context can search the text at once while Analyze in Context still asks. Actions without this popup are not affected.
 - **To change it,** long-press the action. **Source: … ▾** says what a tap takes; **Ask every time** there brings the popup back. **Scope and source…** opens the popup for this one run and changes nothing.
-- **All of them on one list:** **Settings → Advanced → Text Search → Source for Each Action…**. A book has the same list in Book Settings → Chat behavior, and so do a [group](Book-Groups-and-Series#group-settings) and a [folder](Book-Settings-and-Book-Hub#folder-settings). A book's own value comes first, then its group's, then its folder's, then the one for all books.
+- **All of them on one list:** **Settings → How the AI Answers → Text Search → Source for Each Action…**. A book has the same list in Book Settings → Chat behavior, and so do a [group](Book-Groups-and-Series#group-settings) and a [folder](Book-Settings-and-Book-Hub#folder-settings). A book's own value comes first, then its group's, then its folder's, then the one for all books.
 - **How far it reads:** up to your position while [spoiler protection](Spoiler-Protection) is on, the whole text otherwise. If you picked the other of the two, that is kept as well; a full document is then asked about once, when you keep it. A section is for one run only: with one picked the row is gray.
 - **Quick and the Text chip don't change it.** What you kept is what a tap takes.
 - **When it can't run** (the model can't search, book text is on Never, there is no summary yet), the popup opens and a gray line says so. Nothing else is sent in its place.
@@ -154,7 +154,7 @@ The [Scope chip](#session-controls-chips) sends a part of the text once, with on
 
 - **Current chapter** (the one you are in), **Up to current position** or **Full document**. As shipped it is **Nothing**. With [spoiler protection](Spoiler-Protection) on, each of them ends at your page.
 - **For one book:** a long press on **Scope** in its chat window (on selected text a long press on **Ctx** has the row), or Book Settings → Chat behavior.
-- **For all books:** the **Global** tab there, or **Settings → Advanced → Text Search → Send with Every Request**. A [group](Book-Groups-and-Series#group-settings) and a [folder](Book-Settings-and-Book-Hub#folder-settings) can have their own.
+- **For all books:** the **Global** tab there, or **Settings → How the AI Answers → Text Search → Send with Every Request**. A [group](Book-Groups-and-Series#group-settings) and a [folder](Book-Settings-and-Book-Hub#folder-settings) can have their own.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/send_with_every_request.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/send_with_every_request.png" width="360" alt="A long press on Scope: for this book the current chapter goes along with every message and every action on a passage"></a><br>
 <sub>KOAssistant 0.27.0</sub>
@@ -274,7 +274,7 @@ Under the text field come, in order:
 
 1. **The chips and Send**, sharing the first row. The [session chips](#session-controls-chips) control this chat; the row's font shrinks as it fills. Which ones show, and the order, Send's place included, is yours ([Your own toolbar](#your-own-toolbar)).
 2. **The action buttons**, two per row, chosen per context ([Actions in the input dialog](#actions-in-the-input-dialog)). The library dialog groups them in two zones ([Library mode](#library-mode)).
-3. **Two utility buttons** when they apply: **View Artifacts** (books with saved artifacts) and **Group** (books in a group; it opens the group's members). Both can be turned off in Settings → Menus & Buttons → Input dialogs (Show View Artifacts button, Show Group button).
+3. **Two utility buttons** when they apply: **View Artifacts** (books with saved artifacts) and **Group** (books in a group; it opens the group's members). Both can be turned off in Settings → Menus & Buttons → Chat/Action Window (**Show View Artifacts button**, **Show Group button**).
 
 **Send** sends what you typed as a freeform chat, without an action template. On a highlight, Send with nothing typed discusses the selected text, and in a book chat it sends the book's details on their own; in general and library chats it asks you to type something first. Long-press **Send** to send with another model or without reasoning (your model buttons, **No reasoning** and **More models…**); the pick stays for the rest of that chat. With nothing typed that could go, the window only says so.
 
@@ -314,7 +314,7 @@ To change which actions appear:
 
 - **In the dialog:** gear icon → **Choose and Sort Actions…**.
 - **In the Action Manager** (Settings → Actions & Prompts → Manage Actions): hold an action → **In menus**, with a tick for each input dialog that can have it.
-- **For any context:** Settings → Menus & Buttons → Input Dialog Actions, then pick Book, Closed Book, Highlight, X-Ray Chat, Library or General.
+- **For any context:** Settings → Menus & Buttons → Chat/Action Window → Input Dialog Actions, then pick Book, Closed Book, Highlight, X-Ray Chat, Library or General.
 
 The general input dialog starts with Generate Image alone and shows the actions you add. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tick **General Chat/Action** under **In menus**.
 
@@ -337,7 +337,7 @@ The first row of buttons under the text field holds the **chips** and **Send**. 
 | **Attach** 📎 | Every chat, X-Ray chat included | Stage extra material for this chat | **Attach Something…**, and what is staged already |
 | **Spoiler** 🛡️ | Book and highlight chats | Spoiler protection on or off for this chat | On or Off, for this book or global |
 
-The icons show with Settings → Display Settings → Emoji → Emoji Menu Icons; without them the chips spell it out ("Web ON", "Text OFF", "Quick ON"), all but Spoiler, which shows a plain shield with ON or OFF. With **Emoji Action Indicators** on, the action buttons follow the Web and Quick chips at once: with one of them on, an action that takes it carries the chip's mark, and one that does not has no mark for it ([the marks](Privacy-and-Data#seeing-what-an-action-uses)). The Text chip changes no button: it is for what you type.
+The icons show with Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons; without them the chips spell it out ("Web ON", "Text OFF", "Quick ON"), all but Spoiler, which shows a plain shield with ON or OFF. With **Emoji Action Indicators** on, the action buttons follow the Web and Quick chips at once: with one of them on, an action that takes it carries the chip's mark, and one that does not has no mark for it ([the marks](Privacy-and-Data#seeing-what-an-action-uses)). The Text chip changes no button: it is for what you type.
 
 - **Domain** shows the active domain's name (with none set: "🏛️ None", or "Domain" without emoji icons) and opens the Domain & Type screen ([domains](Prompts-Behaviors-and-Domains)) with its For this book / Global target, Follow group for a grouped book, Global alone in general and library chats. The same screen has the text's **Type** ([Types of Text](Types-of-Text)); while the text is treated as research (a paper, or one with a DOI), the chip shows 🔬 instead of 🏛️ (or "(research)" before the name).
 - **Web** reads ON or OFF, or **N/A** when your provider or model can't search (a tap then explains and names the providers that can). The tap is a session toggle: it applies to freeform Send and to actions launched from this dialog, but doesn't change your saved web search default, and actions that always or never search keep that. Long-press for its default, for this book or for all books, and the Search Depth. See [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
@@ -356,7 +356,7 @@ Tapping the **⚡ Quick** chip applies a configurable bundle to the chat: a brev
 
 **The asterisk.** While Quick is on, a chip it has changed reads **OFF\*** ("🌐 OFF\*", or "Web OFF\*" without emoji icons): it is off for what you type and for the actions that take Quick. Every other action goes by the chip's own value, so with your Web chip on, Connect still searches the web. A long press on such a chip says the same in a sentence. No asterisk means that Quick is not the reason: the chip was off anyway, or you tapped it yourself while Quick was on. Your own tap on Web or Text is pinned, and the preset no longer overrides it for this chat. Turn Quick off, and every chip is back to its own value, also in a chat that began with Quick on. (Domain reads "None\*" or "Domain\*" while **Skip Domain Lens**, below, leaves your domain out.)
 
-Set up the bundle in Settings → Chat & Export Settings → Quick Answer Preset (also from the chip's long press → **What It Turns Off…**):
+Set up the bundle in Settings → How the AI Answers → Quick Answer (also from the chip's long press → **What It Turns Off…**):
 
 - **Quick Answer On by Default:** start new chats with the chip already on (default off). It also runs the five actions that take Quick (Explain, Quick Explain, ELI5, Elaborate, Explain in Context) as Quick from the highlight menu, gestures and the panels. The Quick Answer tile of Quick Settings is the same switch, and so is a button you can add to the highlight menu ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)). Still overridable per chat, and per book from Book Settings or the chip's long-press.
 - **Brevity nudge:** how strongly it asks for brevity: **Standard** (a short, direct reply with no preamble; the default), **Ultra-brief** (a hard ceiling of three short sentences), or **Off**.
@@ -370,7 +370,7 @@ How Quick and reasoning interact is described in [Reasoning, Web Search and Text
 
 ### Your own toolbar
 
-The gear icon → **Toolbar Buttons…**, or **Settings → Menus & Buttons → Toolbar Buttons**, opens the list of the buttons in that row: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tap one to show or hide it; long-press one that is shown to move it. From the row itself it is one step: long-press a button there, then **Move** or **Remove from Toolbar**.
+The gear icon → **Toolbar Buttons…**, or **Settings → Menus & Buttons → Chat/Action Window → Toolbar Buttons**, opens the list of the buttons in that row: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tap one to show or hide it; long-press one that is shown to move it. From the row itself it is one step: long-press a button there, then **Move** or **Remove from Toolbar**.
 
 - **Send** can stand anywhere in the row, at the left for one, but it always stays: without it nothing you type could be sent.
 - **One setup for every input dialog.** A chip that has no place in the dialog you came from says so in the list ("not in this window"), and a dialog leaves out the ones it has no use for by itself: Text and Scope need a chat about the open book, Spoiler a book or highlight chat.
@@ -408,7 +408,7 @@ To change the note before it is saved, long-press **Save to Note** and pick **Ed
 **Key features:**
 
 - **Native integration:** uses KOReader's standard highlight and note system. Tap the highlight later and the note shows again ([below](#tapping-a-highlight-that-has-a-saved-answer)); it is in KOReader's own lists and exports like any note of yours.
-- **Configurable content:** Whole chat (the default), Last response only, Whole chat + metadata, Everything (debug), or Ask every time. Set it in Settings → Chat & Export Settings → Content Format → Note Content, or long-press the button: its first rows pick the format for one save, **Always: …** for every save from now on ([This time, or always](Chat-Windows#this-time-or-always)). Whole chat is every message you typed and every answer, under a first line with the action and the model. When you ran an action and typed nothing yourself, the question is the action: the note starts with one line that names it, such as `Explain:`, and the answer comes under it. Last response only is always the answer alone.
+- **Configurable content:** Whole chat (the default), Last response only, Whole chat + metadata, Everything (debug), or Ask every time. Set it in Settings → Saving & Exporting → Content Format → Note Content, or long-press the button: its first rows pick the format for one save, **Always: …** for every save from now on ([This time, or always](Chat-Windows#this-time-or-always)). Whole chat is every message you typed and every answer, under a first line with the action and the model. When you ran an action and typed nothing yourself, the question is the action: the note starts with one line that names it, such as `Explain:`, and the answer comes under it. Last response only is always the answer alone.
 - **One tap, or edit first:** a tap saves at once; a long-press offers **Edit before saving…**. What you leave unchanged in the editor is the saved answer, as after a tap; what you add or change there is your own note.
 - **Creates a permanent highlight:** the selected text becomes a saved highlight with the note attached. In reflowable books KOReader extends that highlight to take in the punctuation around a whole sentence, as its own Add note does; for the answer of a [dictionary action](Dictionary-and-Translation#dictionary-actions) it stays on the word.
 - **A passage that is already highlighted keeps its one highlight:** the note is added to it. If it already has a note, the new text goes under it after a blank line. Saving the same answer twice changes nothing.
@@ -416,18 +416,18 @@ To change the note before it is saved, long-press **Save to Note** and pick **Ed
 - **Works with translations:** good for keeping translations alongside the original text.
 - **For Anki:** a book's saved translations and definitions can be written as a file Anki imports, a card per highlight ([Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)).
 - **Not mistaken for your own notes:** when an action sends your notes to the AI (Analyze Notes, Connect), an answer saved this way is marked as a saved answer, not as something you wrote ([the kinds of data](Privacy-and-Data#the-kinds-of-data)).
-- **In every view:** the chat window and Translate View have **Save to Note**; the compact and dictionary windows have a **+Note** button. [Dictionary actions](Dictionary-and-Translation#dictionary-actions) and Translate View have their own Note Content settings (Settings → Dictionary Settings → Note Content, Settings → Translate Settings → Note Content), which default to the answer alone.
+- **In every view:** the chat window and Translate View have **Save to Note**; the compact and dictionary windows have a **+Note** button. [Dictionary actions](Dictionary-and-Translation#dictionary-actions) and Translate View have their own Note Content settings (Settings → Dictionary → Notes & Saving → Note Content, Settings → Translate → Notes & Saving → Note Content), which default to the answer alone.
 
 ### Tapping a highlight that has a saved answer
 
 - **In KOAssistant's popup:** a tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the [Minimal Popup](Chat-Windows#minimal-popup), beside the passage, with its formatting (bold words, lists). This goes for every saved answer, whatever action it came from, also when the Minimal Popup is off for new answers. The popup is as tall as the note, up to about four fifths of the screen; a longer note scrolls in it.
 - **The note's menu:** a small menu sign (three bars) sits in the popup's bottom corner, where a new answer has its **+**. Tap it, or anywhere in the popup: **Edit note**, **Highlight menu**, **Open in KOReader's note window**, **Delete note** and **Delete highlight**, which do what the buttons of KOReader's own note window do. For a highlighted word there is also **Open KOReader's dictionary**, which looks the word up in KOReader's own dictionary and leaves the note showing underneath. Above them the menu says where each answer came from: the action, the model and the day it was saved (the model for answers saved with this version or later). Under them stand the popup's own switches (its shape and its font size) and the doors to the settings, as in the menu of every popup ([Minimal Popup](Chat-Windows#minimal-popup)).
-- **In KOReader's note window:** your own notes open there, as always, and so does a saved answer once you turn **Settings → Saved Answers & Anki → Show Saved Answers in the Minimal Popup** off. There an answer saved from a chat window or a dictionary window is shown with its formatting, in the larger of KOReader's two note windows; a saved translation is plain text and opens in the small one.
+- **In KOReader's note window:** your own notes open there, as always, and so does a saved answer once you turn **Settings → Saving & Exporting → Show Saved Answers in the Minimal Popup** off. There an answer saved from a chat window or a dictionary window is shown with its formatting, in the larger of KOReader's two note windows; a saved translation is plain text and opens in the small one.
 - **After you edit the note** (with KOReader's **Edit note**, or in the editor of **Edit before saving…**) it opens where it did before: a correction or a line of your own does not move it out of the popup, which shows the note as it is now, and an answer that is shown with its formatting keeps it. What you type into a formatted note is read as Markdown too, so leave a blank line between lines that should stand apart. Once you delete the note, a new one you write on that highlight is yours alone and opens in KOReader's note window.
 
 ### Saving answers automatically
 
-If you keep every answer of some action, let KOAssistant do it: **Settings → Saved Answers & Anki → Auto-save Answers as Notes** lists the highlight actions, and each one you tick saves its answer as a note on the selected text the moment it arrives, with no tap. Nothing is ticked by default. **Settings → Translate Settings → Auto-save Translations as Notes** is the same switch for Translate, and so is **Auto-save … answers** in the Minimal Popup's own menu (long-press its **+**).
+If you keep every answer of some action, let KOAssistant do it: **Settings → Saving & Exporting → Auto-save Answers as Notes** lists the highlight actions, and each one you tick saves its answer as a note on the selected text the moment it arrives, with no tap. Nothing is ticked by default. **Settings → Translate → Notes & Saving → Auto-save Translations as Notes** is the same switch for Translate, and so is **Auto-save … answers** in the Minimal Popup's own menu (long-press its **+**).
 
 - In the [Minimal Popup](Chat-Windows#minimal-popup) such an answer arrives with a tick; tap the tick to take that one back out.
 - In a full window a short notice says the answer was saved.

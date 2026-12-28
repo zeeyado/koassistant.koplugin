@@ -457,7 +457,9 @@ TestRunner:test("the response dialog hands the popup its chat window and the rea
     end
     -- the tile's long press has that Settings screen's own short panel, the
     -- shape's choices side by side there (koassistant/ui/quick_panel.lua)
-    TestRunner:assertTrue(row:find("quick = 1,", 1, true) ~= nil and row:find("quick_choices = true,", 1, true) ~= nil,
+    local page = require("koassistant.ui.settings_schema"):getItemById("minimal_popup_settings")
+    TestRunner:assertTrue(table.concat(page.quick[1], " "):find("minimal_popup_style", 1, true) ~= nil
+        and row:find("quick_choices = true,", 1, true) ~= nil,
         "and so does the tile's long press, from the same row")
     TestRunner:assertTrue(read("koassistant/ui/panel_tiles.lua"):match('id = "minimal_popup",.-panel = "([%w_]+)"') == "minimal_popup_settings",
         "which is the screen's panel")

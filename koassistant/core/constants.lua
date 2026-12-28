@@ -395,7 +395,7 @@ end
 -- Translate and Dictionary too). `other_panel` = a tap swaps the panel for the
 -- other one: Quick Settings' door to Quick Actions, and the one back. `follows`
 -- = a group that keeps in step with a folder or a collection. (The emojis of
--- arrows are all black boxes.)
+-- arrows are all black boxes, and its ℹ is a small letter with no picture.)
 Constants.SIGNS = {
     translate = "\u{ECC9}",
     bypass = "\u{EDD0}",
@@ -403,6 +403,7 @@ Constants.SIGNS = {
     other_panel = "\u{EB55}",
     follows = "\u{EBE5}",
     restore_point = "\u{E76E}",
+    info = "\u{E9FC}",
 }
 -- An icon of that font stands in a narrower cell than an emoji (0.946 of the
 -- letter size against 1.270), each in the middle of its own. With a thin space
@@ -532,7 +533,7 @@ function Constants.koaMode(surface, features)
     return KOA_MODE_OF[value] or KOA_MODE_OF[Constants.KOA_MARK_DEFAULT]
 end
 
--- Highlight Settings → Surrounding Context as shipped (B876; the maintainer,
+-- The setting Surrounding Context as shipped (B876; the maintainer,
 -- 2026-12-08): the sentence a selection stands in goes along with a question
 -- or an action about it, as it does for a dictionary lookup and for words
 -- selected in a window. It was "none" until v0.26. The schema's default and
@@ -546,8 +547,8 @@ Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE = "sentence"
 -- (BookToolRunner.defaultOn). The settings schema's default is this one too.
 Constants.TEXT_SEARCH_DEFAULT = true
 
---- The Content Filter setting (Settings → Advanced → Provider Settings, and a
---- door under Image Generation): whether a request asks its provider for the
+--- The Content Filter setting (on the Provider Settings page, and again among
+--- the images' settings): whether a request asks its provider for the
 --- least strict content filter the provider offers. True as shipped; false
 --- when the reader chose Provider default, and then nothing about a filter is
 --- sent. THE one reader: a chat handler or an image request with such a
@@ -559,7 +560,7 @@ function Constants.leastStrictFilter(features)
     return not (type(features) == "table" and features.gemini_safety == "google")
 end
 
---- What a provider's Region row says in Settings → Advanced → Provider Settings
+--- What a provider's Region row says on the Provider Settings page
 --- ("Qwen Region: China"): the row's own text, and the name a refused key's tip
 --- gives the region (ModelConstraints.regionTip), so the reader finds the row by
 --- the words of the tip. nil for a provider with one server for everybody.
@@ -601,8 +602,8 @@ function Constants.contentLabel(value, kind)
     return value
 end
 
---- What Text Search is, in one sentence: the first row of its settings and the
---- head of its picker. Nothing about what a chat does with the search off: the
+--- What Text Search is, in one sentence: the head of its picker, of its tile's
+--- window and of its switch's help. Nothing about what a chat does with the search off: the
 --- text can still go along by the reader's own hand (Scope, Attach) or with an
 --- action.
 function Constants.textSearchLine()

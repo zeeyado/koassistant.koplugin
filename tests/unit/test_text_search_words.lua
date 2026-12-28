@@ -4,8 +4,8 @@
 -- retrieval, Book search, Extract text for its opposite) and nowhere read what
 -- it does. Held here: no text on a screen says an old name, the input window's
 -- toolbar and the Reply box take their button and its explanations from one
--- place, the settings stand on one screen beside Web Search and begin with
--- what the search is, and the pickers lead to that screen.
+-- place, the settings stand on one page beside Web Search, whose switch says
+-- first what the search is, and the pickers lead to that page.
 --
 -- The keys and the chip's id keep their first names (enable_book_tools, book_tools).
 --
@@ -156,29 +156,28 @@ end)
 
 print("\n  [The settings]")
 
-local function screenOf(id)
-    for _idx, item in ipairs(Schema.items) do
-        for i, child in ipairs(item.items or {}) do
-            if child.id == id then return child, item, i end
-        end
-    end
-end
-
-TestRunner:test("one screen, right after Web Search, that begins with what the search is", function()
-    local screen, parent, place = screenOf("text_search_submenu")
-    TestRunner:assertTrue(screen ~= nil, "the screen")
+TestRunner:test("one page, right after Web Search, its switch first; what shows on an answer stands with the other links", function()
+    local screen = Schema:getItemById("text_search_submenu")
+    TestRunner:assertEqual(screen and screen.type, "submenu", "the page")
     TestRunner:assertEqual(screen.text, "Text Search")
-    TestRunner:assertEqual(parent.items[place - 1].id, "web_search_submenu", "beside its sibling")
-    TestRunner:assertEqual(screen.items[1].type, "info")
-    TestRunner:assertEqual(screen.items[1].text, LINE)
-    local ids = {}
-    for i = 2, #screen.items do ids[#ids + 1] = screen.items[i].id end
-    TestRunner:assertEqual(table.concat(ids, " "),
-        "enable_book_tools action_sources text_along tool_lookup_effort tool_whole_text show_book_tools_indicator tool_workflow_diagnostics")
-    -- none of them is left outside of it
-    for _idx, item in ipairs(parent.items) do
-        for _j, id in ipairs(ids) do TestRunner:assertTrue(item.id ~= id, id .. " stands on its own") end
+    local above = Schema.above.text_search_submenu
+    local parent, before = above[#above], nil
+    for i, row in ipairs(parent.items) do
+        if row.id == screen.id then before = parent.items[i - 1] end
     end
+    TestRunner:assertEqual(before and before.id, "web_search_submenu", "beside its sibling")
+    local ids = {}
+    for i, row in ipairs(screen.items) do ids[i] = row.id end
+    TestRunner:assertEqual(table.concat(ids, " "),
+        "enable_book_tools action_sources text_along tool_lookup_effort tool_whole_text")
+    -- none of them is left outside of it, a second door least of all
+    for _idx, id in ipairs(ids) do
+        local home = Schema.above[id]
+        TestRunner:assertEqual(home[#home].id, "text_search_submenu", id)
+        for _j, row in ipairs(parent.items) do TestRunner:assertTrue(row.id ~= id, id .. " stands on its own") end
+    end
+    local links = Schema.above.show_book_tools_indicator
+    TestRunner:assertEqual(links[#links].id, "links_under_answers")
 end)
 
 -- What a chat does with the search off is not the search's to say: the text can go along by the
@@ -251,40 +250,12 @@ TestRunner:test("Web Search's picker has the same door", function()
     if not ran then error(why, 0) end
 end)
 
-TestRunner:test("the screens those doors name are screens the Settings window can open, as deep as one lies", function()
+TestRunner:test("the pages those doors name are pages of the Settings window", function()
+    -- (that the window finds every page there is, however deep: test_settings_window)
     for _idx, id in ipairs({ "text_search_submenu", "web_search_submenu" }) do
-        local screen = screenOf(id)
-        TestRunner:assertTrue(screen ~= nil and screen.type == "submenu", id)
+        local way = require("koassistant.ui.settings_window").wayTo(id)
+        TestRunner:assertEqual(way[#way], id)
     end
-    -- main.lua's own way to a screen (the rows it taps, the outermost first), run on the menu
-    local opener = assert(source("main.lua"):match("function AskGPT:onKOAssistantSettings%(open_id, on_close%).-\nend\n"))
-    local steps = assert(opener:match("  local function wayTo%(screen%)\n.-\n  end\n"), "the way to a screen")
-    local function wayTo(id)
-        return assert((loadstring or load)("local open_id, SettingsSchema = ...\n" .. steps .. "return wayTo(SettingsSchema)"))(id, Schema)
-    end
-    local deepest, seen = 0, 0
-    local function walk(page, way)
-        for _idx, item in ipairs(page.items) do
-            if item.items then
-                way[#way + 1] = item
-                if item.id then
-                    local found = wayTo(item.id)
-                    TestRunner:assertEqual(found and #found, #way, item.id)
-                    for i, row in ipairs(way) do TestRunner:assertTrue(found[i] == row, item.id .. ", step " .. i) end
-                    seen, deepest = seen + 1, math.max(deepest, #way)
-                end
-                walk(item, way)
-                way[#way] = nil
-            end
-        end
-    end
-    walk(Schema, {})
-    TestRunner:assertTrue(seen >= 25 and deepest >= 2, seen .. " screens, " .. deepest .. " deep")
-    TestRunner:assertTrue(wayTo("no_such_screen") == nil and wayTo(nil) == nil, "anything else opens the first page")
-    TestRunner:assertTrue(opener:find("open_item = way[step] and SettingsManager:createMenuItem(self, way[step], SettingsSchema)", 1, true) ~= nil,
-        "every row of the way is tapped")
-    TestRunner:assertTrue(opener:find('UIManager:close(menu_container)\n    if type(on_close) == "function" then on_close() end', 1, true) ~= nil,
-        "the caller is told after the window is gone")
 end)
 
 print("")

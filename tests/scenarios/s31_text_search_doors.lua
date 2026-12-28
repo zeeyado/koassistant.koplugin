@@ -79,19 +79,19 @@ local function withWindow(field)
 end
 
 local LINE = "The AI can search the text and read what it needs."
-local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Send with Every Request: Nothing | Search Depth: Standard"
-    .. " | Read Short Texts Whole: Medium | Show Link Under Answers | Show Lookups (debug)"
+local ROWS = "Enable Text Search | Source for Each Action… | Send with Every Request: Nothing | Search Depth: Standard"
+    .. " | Read Short Texts Whole: Medium"
 
 -- ── The settings ────────────────────────────────────────────────────────────
-S.menuPath({ "KOAssistant", "Advanced" })
-local advanced = S.menuRows()
+S.menuPath({ "KOAssistant", "How the AI Answers" })
+local page = S.menuRows()
 local at
-for i, row in ipairs(advanced) do if row == "Text Search" then at = i end end
-S.check(at ~= nil and advanced[at - 1] == "Web Search", "Settings, Advanced: Text Search stands under Web Search")
-S.shot("advanced")
+for i, row in ipairs(page) do if row == "Text Search" then at = i end end
+S.check(at ~= nil and page[at - 1] == "Web Search", "Settings, How the AI Answers: Text Search stands under Web Search")
+S.shot("how_the_ai_answers")
 S.menuTap("Text Search")
 local rows = table.concat(S.menuRows(), " | ")
-S.check(rows == ROWS, "its screen, from what it is to its debug row: " .. rows)
+S.check(rows == ROWS, "its page: " .. rows)
 S.shot("settings")
 S.closeMenu()
 
@@ -109,7 +109,7 @@ local function throughThePicker(where, from, to, shot)
     if shot then S.shot(shot) end
     S.tap("All Settings…")
     local menu = settingsList()
-    S.check(menu ~= nil and rowsOf(menu)[2] == "Enable Text Search", where .. ": All Settings… opens the Text Search screen")
+    S.check(menu ~= nil and rowsOf(menu)[1] == "Enable Text Search", where .. ": All Settings… opens the Text Search screen")
     keys = keyboardAt()
     S.check(keys == nil or keys < (placeOf(S.top()) or 0), where .. ": nor do the settings")
     if shot then S.shot(shot .. "_all_settings") end

@@ -4396,7 +4396,8 @@ function ModelConstraints.regionTip(provider, config)
     local label = require("koassistant.core.constants").providerRegionLabel(provider, config.features)
     if not label then return nil end
     local _ = require("koassistant.core.gettext")
-    return require("ffi/util").template(_("Tip: the request went to the region in your settings (%1). If your key was made for another region, pick that one in Settings → Advanced → Provider Settings."), label)
+    return require("ffi/util").template(_("Tip: the request went to the region in your settings (%1). If your key was made for another region, pick that one in %2."),
+        label, require("koassistant.ui.settings_schema").pathOf("provider_settings"))
 end
 
 --- Append regionTip to a refused key's message, once.

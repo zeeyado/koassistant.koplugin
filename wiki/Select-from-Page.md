@@ -12,7 +12,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 - **Quick Actions:** the **Select from Page** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions). Hold it for its settings ([below](#its-settings)).
 - **A gesture:** **KOAssistant: Select from Page**, in the reader ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures)).
 - **A chat:** the **Attach** chip's **Select from Page…** row ([below](#a-picture-in-a-chat)).
-- **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
+- **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
 - **When there is no text:** the message that a selection or a page holds no text (a scanned page) has a **Select from Page** button.
 - **A long-press on the page itself,** in a scanned book, once you turn that on: no screen to open first ([below](#a-long-press-on-the-page)).
 
@@ -43,7 +43,7 @@ In a scanned book you may want this for every word you look up. Turn on **Select
 It is for PDF, DjVu and comics, and off until you turn it on. With the book open, hold **Select from Page** in Quick Actions and tap **On long-press**: the list has a tab for this book and one for all books (**Global**). The same choice is in other places too:
 
 - **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Select from Page on long-press**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
-- **For all books:** **Settings → Highlight Settings → Select from Page → Select from Page on Long-Press**, or **A Scanned Page** behind [Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text) on the Quick Settings panel.
+- **For all books:** **Settings → Text Selection → Select from Page → Select from Page on Long-Press**, or **A Scanned Page** behind [Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text) on the Quick Settings panel.
 
 **On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
 
@@ -104,7 +104,7 @@ Hold **Select from Page** in Quick Actions, and a small panel opens:
 - **On long-press:** whether [a long-press on the page](#a-long-press-on-the-page) picks from it too. The row is there in a PDF, a DjVu file or a comic.
 - **Model:** the model for what you pick from a page ([below](#a-model-of-its-own)).
 
-In the highlight menu, where you keep the button there, hold it and tap **Select from Page Settings…**. All of it is also in **Settings → Highlight Settings → Select from Page**.
+In the highlight menu, where you keep the button there, hold it and tap **Select from Page Settings…**. All of it is also in **Settings → Text Selection → Select from Page**.
 
 ### A model of its own
 

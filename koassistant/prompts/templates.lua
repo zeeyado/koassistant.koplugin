@@ -47,8 +47,8 @@
 --   {conciseness_nudge}   - Standard conciseness instruction for verbose models
 --   {hallucination_nudge} - Standard instruction to admit uncertainty rather than guess
 --
--- Note: Book text extraction is OFF by default. Users must enable it in
--- Settings → Advanced → Context Extraction before {book_text} placeholders work.
+-- Note: what {book_text} may send is decided under Privacy & Data (Book text:
+-- Ask by default); koassistant/request/privacy_gates.lua judges it.
 
 local _ = require("koassistant.core.gettext")
 

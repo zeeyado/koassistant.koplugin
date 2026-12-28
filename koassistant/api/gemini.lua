@@ -13,9 +13,9 @@ local GeminiHandler = BaseHandler:new()
 --- Google's default content filter blocks answers about violent or sexual
 --- passages in books (finishReason SAFETY, no parts). Least strict = the four
 --- adjustable categories off for this plugin's requests; Provider default
---- sends nothing (nil). Settings > Advanced > Provider Settings > Content
---- Filter, mirrored in the Gemini model menu (parity audit F060, 2026-09-07);
---- the setting's one reader is Constants.leastStrictFilter.
+--- sends nothing (nil). The row Content Filter in the settings, mirrored in
+--- the Gemini model menu (parity audit F060, 2026-09-07); the setting's one
+--- reader is Constants.leastStrictFilter.
 --- One copy: chat requests and image requests (koassistant/images) read it.
 function GeminiHandler.safetySettings(features)
     if not require("koassistant.core.constants").leastStrictFilter(features) then return nil end

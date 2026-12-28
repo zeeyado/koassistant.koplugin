@@ -592,7 +592,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         model_override = resolveQuickPresetModel(features,
             config.provider or config.default_provider or "anthropic")
     end
-    -- Per-action model tier (item 18e, on unless disabled via Advanced → Faster
+    -- Per-action model tier (item 18e, on unless disabled via the setting Faster
     -- Models for Quick Actions): actions carrying a model_tier hint switch to a
     -- faster model — the active provider's ladder pick, or a GLOBAL tier pin's
     -- provider+model (tier GUI phase 2; effectiveDispatchProvider mirrors this
@@ -703,7 +703,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- never see a stale value.)
     if action then features._no_search_yet = true end
 
-    -- Per-book MAIN response-language override (Book Settings ▸ Languages ▸ AI response
+    -- Per-book MAIN response-language override (Book Settings ▸ Language ▸ AI response
     -- language) — applies to every action's system prompt, distinct from translate/dictionary.
     -- With Answer in the Book's Language on, a book without one is answered in its own
     -- language when that is one of Your Languages (BookSettings.responseLanguageFor).
@@ -1985,7 +1985,7 @@ end
 
 -- Quick Answer preset editor — persistent GLOBAL settings for what the ⚡ tap
 -- applies (controls_parity_plan.md §2, maintainer 2026-07-19). Reachable from
--- main settings (Chat & Export → Quick Answer Preset — schema is the source of
+-- main settings (the page Quick Answer — the schema is the source of
 -- the defaults) and from the ⚡ chip / reply-window hold picker ("Preset
 -- settings…" row on the book/global default popup). Rebuilds
 -- itself per toggle so the marks stay fresh.
@@ -3704,7 +3704,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             mp_f.enable_streaming = nil
         end
     end
-    -- An answer kept as a note automatically (Saved Answers & Anki: Auto-save
+    -- An answer kept as a note automatically (the setting Auto-save
     -- Answers as Notes): the actions the reader ticked, read now (the popup's
     -- own switch writes the same list). Saved before the answer is shown, so the popup's
     -- mark arrives ticked; a cut-off answer is not kept unasked. One that
@@ -4596,7 +4596,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             window_selection.clear()
         end
         -- The action whose answer this is, for the seam that keeps an answer
-        -- as a note automatically (Saved Answers & Anki: Auto-save Answers as Notes) and
+        -- as a note automatically (the setting Auto-save Answers as Notes) and
         -- for the popup's own switch of it. A highlight action's first answer
         -- only; a page translation has no selection to keep it with.
         if prompt.id and prompt.context == "highlight"
@@ -4674,7 +4674,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     end
 
     -- Resolve effective translation + dictionary languages (uses SystemPrompts for
-    -- consistency). A per-book language override (Book Settings ▸ Languages) is folded in
+    -- consistency). A per-book language override (Book Settings ▸ Language) is folded in
     -- first, so this book can target a different language than the global default.
     local SystemPrompts = require("koassistant.prompts.system_prompts")
     local lang_config = require("koassistant.books.book_settings").applyLanguageOverride({

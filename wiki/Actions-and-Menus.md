@@ -6,12 +6,12 @@ Actions are the buttons that ask the AI something: Explain, Translate, X-Ray and
 
 An action is a prompt template with settings of its own: it can have its own model, reasoning, web search, behavior, domain and answer language, whatever yours are. How its prompt joins the rest of the request is explained in [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). When you start an action from an input dialog, you can add your own input (a question, more context or a specific request), which is combined with the action's prompt: see [Adding extra instructions to an action](#adding-extra-instructions-to-an-action).
 
-**Settings → Actions & Prompts** holds five rows:
+**Settings → Actions & Prompts** holds three rows:
 
 - **Manage Actions**: the Action Manager, below.
 - **Manage Behaviors** (select or create AI behavior styles) and **Manage Domains** (create and manage knowledge domains): see [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains).
-- **Default Domain**: the domain of every request, unless a book, a group or a folder has its own ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains#domains)).
-- **Default Type**: what your texts are, unless one, its group or its folder says otherwise ([Types of Text](Types-of-Text)).
+
+Which behavior and which domain your requests use, and what your texts are (their Type), is picked under **Settings → How the AI Answers** ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains), [Types of Text](Types-of-Text)).
 
 ### The Action Manager
 
@@ -29,7 +29,7 @@ The names carry markers:
 - **⚙** a built-in action with modified settings
 - **[reading]** needs an open book, so the file browser doesn't offer it
 - **[gesture]** is in KOReader's own list of what a gesture can do ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions))
-- **Action indicators**, when Settings → Display Settings → Emoji → Emoji Action Indicators is on: marks after the name for what a tap on the action will use, with your settings as they are (📄 the book's text, 🔍 a search of the text, 🔖 highlights, 📝 notes, 🌐 web search, ⚡ the Quick preset and the rest). An action that asks you whether to send the text or search it shows both, 📄🔍; one that starts at once shows the one it takes. A kind of data set to Never is not marked. A mark crossed out says that the action needs this and cannot have it now: the book's text set to Never, or web search when your model has none. An action has the same marks here as in the menus. The legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses).
+- **Action indicators**, when Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators is on: marks after the name for what a tap on the action will use, with your settings as they are (📄 the book's text, 🔍 a search of the text, 🔖 highlights, 📝 notes, 🌐 web search, ⚡ the Quick preset and the rest). An action that asks you whether to send the text or search it shows both, 📄🔍; one that starts at once shows the one it takes. A kind of data set to Never is not marked. A mark crossed out says that the action needs this and cannot have it now: the book's text set to Never, or web search when your model has none. An action has the same marks here as in the menus. The legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses).
 
 The lists that place actions in a menu (Highlight Menu Actions and the others) mark their entries their own way: **✓** and a position number for the entries in that menu, **★** your own action, **◆** an action from `custom_actions.lua`, and **(dynamic)** for an entry that shows only when it applies (Look up in X-Ray when the book has an X-Ray, the file browser's Chat History and View Artifacts buttons for books that have some).
 
@@ -53,13 +53,13 @@ Hold an action in Manage Actions, or long-press its button and tap **Edit…**, 
 | **In menus** | Which menus have its button, with a tick for each one that can ([Where actions appear](#where-actions-appear)). |
 | **Gesture** | For an action about a book and for a general one: the gestures that start it. A tap gives it one or takes one away, at once ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)). |
 | **Answer opens in** | For selected text: **Chat window**, **Dictionary window** (with the dictionary's buttons), **Small dictionary window**, or **Translate window** (the language and the original text one tap away). With **Minimal Popup first** the answer opens in the small popup at your selection, and that window comes where more is wanted. It is the same tick as in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)). |
-| **Dictionary action** | For selected text: a tick for an action that is about one word. [Dictionary Settings](Dictionary-and-Translation#dictionary-actions) then say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats. This tick decides that, not the window its answer opens in. Quick Define, Dictionary and Deep Analysis come with it. |
+| **Dictionary action** | For selected text: a tick for an action that is about one word. Your [Dictionary settings](Dictionary-and-Translation#dictionary-actions) then say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats. This tick decides that, not the window its answer opens in. Quick Define, Dictionary and Deep Analysis come with it. |
 
 **HOW IT ANSWERS**
 
 | Row | What you can pick |
 |---|---|
-| **Model** | **Your setting**, **The fast one of your provider**, one of your ♥ favorites, or **Another model…**: every provider you have a key for, your own servers too, and two more speeds, the ultrafast and the standard one. A speed goes along when you change your provider; a model you pinned to it in Settings → Advanced → Tier Models (Global) is used, and Settings → Advanced → Faster Models for Quick Actions turns all of them off ([Providers and Models](Providers-and-Models#model-speed-tiers)). |
+| **Model** | **Your setting**, **The fast one of your provider**, one of your ♥ favorites, or **Another model…**: every provider you have a key for, your own servers too, and two more speeds, the ultrafast and the standard one. A speed goes along when you change your provider; a model you pinned to it in Settings → Model & Keys → Tier Models (Global) is used, and Settings → Model & Keys → Faster Models for Quick Actions turns all of them off ([Providers and Models](Providers-and-Models#model-speed-tiers)). |
 | **Reasoning** | How long the model thinks before it answers: **Your setting**, **Off**, **Low**, **Medium** or **High** for whichever provider answers, or **By provider…** for a value of its own for each ([Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)). |
 | **Web search** | **Your setting** (the Web chip of the window it is started from, then this book's setting, then the one for all books), **Always** or **Never**. |
 | **Behavior** | **Your setting**, **None**, any [behavior](Prompts-Behaviors-and-Domains), or **Its own text…**, typed in. |
@@ -78,7 +78,7 @@ What the action may ask for. That is the action's half: whether it is sent is de
 | Row | What you decide there |
 |---|---|
 | **Title and author** | For selected text: whether the work is named. An action about a book names it by itself. |
-| **Text around the selection** | For selected text: **Your setting** (the Ctx chip of the window it is started from, then this book's setting, then the one for all books), **Always** or **Never**. Under your setting it stays out where the prompt takes the book's text through the scope and source popup (`{document_context_section}`). Translate goes by its own settings, and the row opens those. A dictionary action sends the sentence of the word as Dictionary Settings say, until you pick **Always** or **Never** for it here. |
+| **Text around the selection** | For selected text: **Your setting** (the Ctx chip of the window it is started from, then this book's setting, then the one for all books), **Always** or **Never**. Under your setting it stays out where the prompt takes the book's text through the scope and source popup (`{document_context_section}`). Translate goes by its own settings, and the row opens those. A dictionary action sends the sentence of the word as your Dictionary settings say, until you pick **Always** or **Never** for it here. |
 | **The book's text** | **No** (while a part of the text goes along [with every request](Contexts-and-Chat#send-with-every-request), the row says so: **No (goes along: Current chapter)**). **Yes**: a tap on the action sends it at once. **You pick each time**: a tap opens the [scope and source popup](Contexts-and-Chat#source-selection), where you say which part, and whether to send it, search it or take a saved summary. For selected text you can keep a pick there ([Always run like this](Contexts-and-Chat#always-run-like-this)); the row then says what a tap takes, and **Source** in its window changes it. |
 | **Your highlights**, **Your notes**, **Your notebook** | A tick for each. Your notes bring the highlights along. |
 | **Your library**, **Your reading habits** | For actions about your library. |
@@ -136,7 +136,7 @@ The action's own settings still apply: an action that turns reasoning off, or al
 **Change it for good.** Under the double line:
 
 - **Source: … ▾**, for the actions with the scope and source popup: what a tap takes of the text, for this book or for all books. **Ask every time**, as shipped, opens their popup; the others run at once ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)).
-- **The settings of what it runs**, for an action that has some: **X-Ray Settings…** for X-Ray ([its panel](Using-X-Ray#the-x-ray-settings-panel)), **Translate Settings…** for Translate, **Dictionary Settings…** for the dictionary actions, and likewise for the quiz, web search, pictures, notebooks and your library. Recap has its one setting there: **Remind to Recap on Book Open**. Closing the settings comes back to this window.
+- **The settings of what it runs**, for an action that has some: **X-Ray Settings…** for X-Ray ([its panel](Using-X-Ray#the-x-ray-settings-panel)), **Translate Settings…** for Translate, **Dictionary Settings…** for the dictionary actions, and likewise for the quiz, web search, pictures, notebooks and your library. Recap has its one setting there: **Recap Reminder**. Closing the settings comes back to this window.
 - **Move** opens the list of that menu, on this button, with the arrows that move it. Closing the list brings the menu back in its new order. A panel has [its own way](Setup-Gestures-and-Panels#arranging-a-panel).
 - **Remove from Menu** (**from Popup**, **from Window**, **from Panel**) takes the button off the place it stands in, and nothing else: the action stays in your other menus. A button in a window that lists it only for now (**Show More Actions…**) has **Add to this input dialog** instead.
 - **Gesture…** gives the action a gesture or takes one away, at once, for an action about a book or a general one ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)).
@@ -151,7 +151,7 @@ The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoile
 - **An action with a domain of its own** (the **Domain** row of its page) uses that one, whatever yours is.
 - **An action that saves a result** (X-Ray, Summary and the like) never takes Quick.
 - **Text Search is for a typed message.** The actions that can search the text themselves (Explain in Context, Analyze in Context, and an action on selected text whose page says **You pick each time**) ask you when they start, or take the source you kept for them, whatever the chip says.
-- **Translate** sends the selected words and nothing else. A [dictionary action](Dictionary-and-Translation#dictionary-actions), Quick Define for one, sends the sentence around the word as Dictionary Settings → Context Mode says, not as Ctx does.
+- **Translate** sends the selected words and nothing else. A [dictionary action](Dictionary-and-Translation#dictionary-actions), Quick Define for one, sends the sentence around the word as **Settings → Dictionary → Context Mode** says, not as Ctx does.
 
 When you have something on that the action does not take, its long press says so: "Leaves out: your domain, Web Search." To have your domain this once, tap **With your domain** there. To change it for good, open its page (**Edit…**): **Domain**, **Web search**, **Takes Quick Answer** and what it may use.
 
@@ -234,7 +234,7 @@ Every placeholder you can use, with the privacy setting behind it, is listed in 
   - **Supplement:** add a cache as bonus context beside other data, for example `{xray_cache_section}` in a custom action, so the AI has the character and concept reference when one exists. The placeholder vanishes when there is no cache, so there is no downside.
 
   The **Attach** chip in the input dialog also attaches the open book's text or a part of it, a notebook, entries of the book's X-Ray, a saved artifact, a chat, a file, a note or a picture from the page to a chat on the fly, so you can pull one book's cached artifact into a chat about another (comparing an X-Ray across the volumes of a series, for example): see [Contexts and Chat](Contexts-and-Chat#session-controls-chips).
-- **Surrounding context:** an action on selected text gets the text around the passage by itself, as your setting says; **Text around the selection** on its page makes that **Always** or **Never**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. The mode (sentence, paragraph or a character count) comes from Settings → Highlight Settings → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. A [dictionary action](Dictionary-and-Translation#dictionary-actions) takes the sentence of the looked-up word instead, by Settings → Dictionary Settings: where `{context_section}` stands in the prompt, else at the prompt's end.
+- **Surrounding context:** an action on selected text gets the text around the passage by itself, as your setting says; **Text around the selection** on its page makes that **Always** or **Never**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. The mode (sentence, paragraph or a character count) comes from Settings → How the AI Answers → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. A [dictionary action](Dictionary-and-Translation#dictionary-actions) takes the sentence of the looked-up word instead, by Settings → Dictionary: where `{context_section}` stands in the prompt, else at the prompt's end.
 
 ## File-based actions
 
@@ -280,7 +280,7 @@ Good to know:
 - `behavior_override`: custom behavior text (overrides the variant).
 - `provider`: force a specific provider (`"anthropic"`, `"openai"` and so on).
 - `model`: force a specific model of that provider. It needs `provider` beside it: a `model` line alone does nothing.
-- `model_tier`: a speed hint, `"fastest"` or a tier name such as `"fast"`. The action uses a faster model of the same provider; explicit provider and model pins win. Settings → Advanced → Faster Models for Quick Actions turns the whole mechanism off.
+- `model_tier`: a speed hint, `"fastest"` or a tier name such as `"fast"`. The action uses a faster model of the same provider; explicit provider and model pins win. Settings → Model & Keys → Faster Models for Quick Actions turns the whole mechanism off.
 - `temperature`: override the global temperature (0.0 to 2.0).
 - `api_params`: raw parameters merged into the request, such as `{ temperature = 0.7, max_tokens = 1500 }`; the only route to `max_tokens`.
 - `reasoning_config`: per-provider reasoning settings ([below](#per-provider-reasoning)).
@@ -300,7 +300,7 @@ What the request includes:
 
 Data the action may use. The sensitive flags are double-gated: they need the global setting too, and a placeholder never switches them on ([Privacy and Data](Privacy-and-Data#double-gating-for-custom-actions)).
 
-- `use_book_text`: allow text extraction for this action. It is a permission gate and also needs the book's text allowed (**Settings → Privacy & Data → Text Extraction → Book text**, or your answer when it asks); the placeholders trigger the extraction: `{book_text_section}` extracts up to your position, `{full_document_section}` the whole document, `{document_context_section}` what is picked in the popup of `source_selection`.
+- `use_book_text`: allow text extraction for this action. It is a permission gate and also needs the book's text allowed (**Settings → Privacy & Data → Book text**, or your answer when it asks); the placeholders trigger the extraction: `{book_text_section}` extracts up to your position, `{full_document_section}` the whole document, `{document_context_section}` what is picked in the popup of `source_selection`.
 - `use_highlights`: include the book's highlights (text only, no notes). Needs highlights or annotation notes allowed.
 - `use_annotations`: include annotations (highlights with your notes). Needs annotation notes allowed.
 - `use_notebook`: include the book's KOAssistant notebook. Needs the notebook allowed.
@@ -309,7 +309,7 @@ Data the action may use. The sensitive flags are double-gated: they need the glo
 - `use_summary_cache` / `use_xray_cache` / `use_analyze_cache`: let the matching document cache placeholder resolve (double-gated; see [Document caches](#tips-for-custom-actions) above). On an action's page: **Saved results**.
 - `use_reading_progress`: include the reading position (`{reading_progress}`, `{progress_decimal}`, `{time_since_last_read}`). Needs Reading position on.
 - `use_reading_stats`: chapter information (`{chapter_title}`, `{chapters_read}`, `{page_number}`). Needs Reading position on; inferred from those placeholders.
-- `use_surrounding_context`: include the text around a highlight; inferred from the `{surrounding_context}` placeholder. `false` never includes it, `true` always does, unset follows the Surrounding Context setting, or Dictionary Settings for a dictionary action (**Text around the selection** on an action's page).
+- `use_surrounding_context`: include the text around a highlight; inferred from the `{surrounding_context}` placeholder. `false` never includes it, `true` always does, unset follows the Surrounding Context setting, or the Dictionary settings for a dictionary action (**Text around the selection** on an action's page).
 - `use_page_text`: include the text of the visible page (`{page_text_section}`). A single page, so no text-extraction gate; inferred from the placeholder.
 
 Blocking:
@@ -325,7 +325,7 @@ Results and display:
 - `cache_as_xray`, `cache_as_analyze`, `cache_as_summary`: save the result to the X-Ray, document analysis or document summary cache, for other actions to reference.
 - `storage_key`: `"__SKIP__"` keeps this action's chats from being saved (the artifact actions use it).
 - `compact_view` / `dictionary_view` / `translate_view` / `minimal_buttons`: the view of the response window.
-- `dictionary_action`: `true` for an action that is about one word (**Dictionary action** on an action's page): Dictionary Settings say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats ([Dictionary actions](Dictionary-and-Translation#dictionary-actions)). An action with `compact_view` or `dictionary_view` counts as one unless it says `dictionary_action = false`.
+- `dictionary_action`: `true` for an action that is about one word (**Dictionary action** on an action's page): the Dictionary settings say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats ([Dictionary actions](Dictionary-and-Translation#dictionary-actions)). An action with `compact_view` or `dictionary_view` counts as one unless it says `dictionary_action = false`.
 
 Choices at run time:
 
@@ -357,13 +357,13 @@ See `custom_actions.lua.sample` for more examples.
 
 | Place | Actions it takes | Add or remove | Order |
 |---|---|---|---|
-| Highlight menu | Actions on selected text | **In menus → Highlight menu**, or a long-press in the menu | Settings → Menus & Buttons → Highlight Menu Actions |
-| Dictionary popup | Actions on selected text | **In menus → Dictionary popup**, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Popup Actions |
-| Selection menu (text selected inside a window) | Actions on selected text that need nothing typed | **In menus → Selection menu**, or a long-press in the menu to remove one | Settings → Menus & Buttons → Selection Menu Actions |
-| Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
+| Highlight menu | Actions on selected text | **In menus → Highlight menu**, or a long-press in the menu | Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions |
+| Dictionary popup | Actions on selected text | **In menus → Dictionary popup**, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Window → Dictionary Popup Actions |
+| Selection menu (text selected inside a window) | Actions on selected text that need nothing typed | **In menus → Selection menu**, or a long-press in the menu to remove one | Settings → Text Selection → Text Selection in Windows → Selection Menu Actions |
+| Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Chat/Action Window → Input Dialog Actions |
 | Panels: Quick Settings, Quick Actions, [your own](Setup-Gestures-and-Panels#a-panel-of-your-own) | Book and general actions | **In menus** and the panel's name, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
-| File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
-| Gestures | Book and general actions | **Gesture** on the action's page, **Gesture…** in a long-press on a panel, or Settings → Gestures | |
+| File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser → File Browser Items |
+| Gestures | Book and general actions | **Gesture** on the action's page, **Gesture…** in a long-press on a panel, or Settings → Menus & Buttons → Gestures | |
 
 - **In menus** is a row of the action's [page](#an-actions-page). It lists the menus that can have this action, and says "none while it is off" for an action that is turned off.
 - An action whose prompt needs typed input (`{user_input}`) can't go in the highlight menu or the dictionary popup.
@@ -398,11 +398,11 @@ Propagation runs one way. A built-in that gains a default placement **is** injec
 3. Tap **In menus** and tick **Highlight menu**.
 4. The change takes effect the next time the highlight menu opens (no restart needed).
 
-In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button whose name KOReader has too ends with "(KOA)": "Translate (KOA)" beside KOReader's Translate, "Dictionary (KOA)" beside its Dictionary; the others read "Explain", "Quick Explain" and so on. Which buttons carry the mark is yours to say: **Settings → Menus & Buttons → (KOA) Mark** keeps it only on the ones whose name KOReader has too (as shipped), on every KOAssistant button, or on none. The dictionary popup and the file browser have their own row, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard). Long-press any of them for what it does, to run it once another way, to move it or take it off: [A long press on an action](#a-long-press-on-an-action).
+In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button whose name KOReader has too ends with "(KOA)": "Translate (KOA)" beside KOReader's Translate, "Dictionary (KOA)" beside its Dictionary; the others read "Explain", "Quick Explain" and so on. Which buttons carry the mark is yours to say: **Settings → Menus & Buttons → Highlight Menu → (KOA) Mark** keeps it only on the ones whose name KOReader has too (as shipped), on every KOAssistant button, or on none. The dictionary popup and the file browser have their own row, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard). Long-press any of them for what it does, to run it once another way, to move it or take it off: [A long press on an action](#a-long-press-on-an-action).
 
 **Managing the menu:**
 
-- Settings → Menus & Buttons → Highlight Menu Actions lists every highlight action; ✓ and a number mark the ones in the menu, in order (up to 32 shown).
+- Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions lists every highlight action; ✓ and a number mark the ones in the menu, in order (up to 32 shown).
 - Tap an action to add it to the menu or remove it; hold one that is in the menu to move it up or down.
 - Default actions can be removed (they won't come back on their own).
 - Five entries are buttons rather than actions. Two are in the menu as shipped: **Switch model** ([below](#the-model-button)), the first, and **Chat/Action**, the last, which opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on your selection. Three are there to add: **Quick Answer** turns short, fast answers on or off ([below](#the-quick-answer-button)), **Select from Page** shows the page with a frame around your selection, to send a picture of it ([Select from Page](Select-from-Page)), and **Add to Notebook** saves the selected text straight to this book's notebook ([Saving to a notebook](Conversations-Notebooks-and-Export#saving-to-a-notebook)).
@@ -413,7 +413,7 @@ Changes take effect the next time the highlight menu opens.
 
 ### The model button
 
-The first KOAssistant button of the highlight menu shows your model: 🤖 and its name, or "Model: …" without emoji icons. It is on by default, as the **Switch model** entry of Settings → Menus & Buttons → Highlight Menu Actions: tap it there to remove it, hold it to move it like any other entry (added back, it goes first).
+The first KOAssistant button of the highlight menu shows your model: 🤖 and its name, or "Model: …" without emoji icons. It is on by default, as the **Switch model** entry of Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions: tap it there to remove it, hold it to move it like any other entry (added back, it goes first).
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model_button_list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model_button_list.png" width="360" alt="The model button tapped: two ♥ favorite models and More models…"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -426,7 +426,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 
 ### The Quick Answer button
 
-Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions to have the [Quick Answer](Contexts-and-Chat#quick-answer-and-its-preset) switch in the highlight menu, right after the model button (hold it in the list to move it). The button reads "⚡ Quick Answer: On" or "⚡ Quick Answer: Off", without the ⚡ where emoji icons are off. It is the same switch as the Quick Answer tile in Quick Settings.
+Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions to have the [Quick Answer](Contexts-and-Chat#quick-answer-and-its-preset) switch in the highlight menu, right after the model button (hold it in the list to move it). The button reads "⚡ Quick Answer: On" or "⚡ Quick Answer: Off", without the ⚡ where emoji icons are off. It is the same switch as the Quick Answer tile in Quick Settings.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick_answer_button.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick_answer_button.png" width="360" alt="The highlight menu with the Quick Answer button turned on, after the model button: Explain and Quick Explain carry its ⚡ mark"></a><br>
 <sub>KOAssistant 0.27.0</sub>
@@ -436,77 +436,88 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions
 - **"(book)"** after the value means that this book has a value of its own, which is what counts here. A tap then changes your other books alone, and says so.
 - **Long-press** it to turn Quick Answer on or off for this book or for all books. **What It Turns Off…** there has what Quick changes; **Move** and **Remove from Menu** change the button's place.
 
-> **Prefer a cleaner menu?** In Settings → Menus & Buttons, turn off **Show quick actions**: of KOAssistant's buttons only **Chat/Action** is left (and **Add to Notebook**, if you added it). To take KOAssistant out of the highlight menu altogether, untick those two in Highlight Menu Actions as well.
+> **Prefer a cleaner menu?** Turn off **Settings → Menus & Buttons → Highlight Menu → Show quick actions**: of KOAssistant's buttons only **Chat/Action** is left (and **Add to Notebook**, if you added it). To take KOAssistant out of the highlight menu altogether, untick those two in Highlight Menu Actions as well.
 
 ## Menus & Buttons
 
-**Settings → Menus & Buttons** controls where KOAssistant appears in KOReader's menus, panels and buttons. Which *actions* appear on each surface is set in its action list here, or in the Action Manager (hold an action).
+**Settings → Menus & Buttons** has a page for each place where KOAssistant puts buttons into KOReader's menus and into its own windows. Which *actions* appear in a place is set in its action list here, or on the action's own page (hold it in the Action Manager).
 
-### Highlight menu
+### Highlight Menu
 
-- **Show quick actions** (on): your actions (Explain, Translate and the rest of Highlight Menu Actions), with the model button, Quick Answer and Select from Page. Turned off, only **Chat/Action** and **Add to Notebook** are left in the menu, as far as they are ticked in the list below. Takes effect the next time the menu opens.
-- **(KOA) Mark** (Only names KOReader has too): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest read without the mark. **Every KOAssistant button** marks all of them. **Never** marks none.
 - **Highlight Menu Actions**: which buttons appear, and their order (up to 32 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray (only when the book has an X-Ray), Generate Image, and **Chat/Action**, which opens the input dialog. Three more buttons are there to add: **Quick Answer**, the switch for short, fast answers ([The Quick Answer button](#the-quick-answer-button)), **Select from Page**, which shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)), and **Add to Notebook**, which saves the selected text straight to this book's notebook. See [Highlight menu actions](#highlight-menu-actions).
+- **Show quick actions** (on): your actions (Explain, Translate and the rest of Highlight Menu Actions), with the model button, Quick Answer and Select from Page. Turned off, only **Chat/Action** and **Add to Notebook** are left in the menu, as far as they are ticked in the list above. Takes effect the next time the menu opens.
+- **(KOA) Mark** (Only names KOReader has too): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest read without the mark. **Every KOAssistant button** marks all of them. **Never** marks none.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: what is in the highlight menu, ticked and numbered in order, Chat/Action last, and below it what can be added"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-### Dictionary popup
+### Dictionary Window
 
-- **Show AI buttons** (on): AI buttons in KOReader's dictionary popup.
-- **(KOA) Mark** (Only names KOReader has too): the same choice for KOReader's dictionary and Wikipedia windows; takes effect on the next lookup. Under **Only names KOReader has too** the **Chat** button keeps its mark as well, since it stands among KOReader's own buttons.
+KOReader's dictionary window, with the buttons KOAssistant adds to it.
+
 - **Dictionary Popup Actions**: which actions appear and their order, custom ones, the model button and the **Chat** button included (Chat opens the input window on the whole entry the window shows, and is the one button KOReader's Wikipedia window gets: [Chat Windows](Chat-Windows#chataction-on-selected-words)). The dictionary actions themselves are in [Dictionary and Translation](Dictionary-and-Translation).
+- **Show AI buttons** (on): AI buttons in KOReader's dictionary popup.
+- **Show +Note** (on): the **+Note** button, which keeps the dictionary's own definition as a note on the word you looked up in a book ([Dictionary and Translation](Dictionary-and-Translation#keeping-a-definition-from-koreaders-dictionary)).
+- **(KOA) Mark** (Only names KOReader has too): the same choice for KOReader's dictionary and Wikipedia windows; takes effect on the next lookup. Under **Only names KOReader has too** the **Chat** button keeps its mark as well, since it stands among KOReader's own buttons.
 
-### Input dialogs
+### Chat/Action Window
 
-- **Show View Artifacts button** (on): the **View Artifacts** button in book and highlight input dialogs, for books that have artifacts.
-- **Show Group button** (on): the **Group** button, for books in a group.
+The window you type in, in every context.
+
 - **Input Dialog Actions**: pick a context (Book, Closed Book, Highlight, X-Ray Chat, Library, General), then toggle and reorder its action buttons ([Input dialog actions](#input-dialog-actions)).
 - **Toolbar Buttons**: the row right under the text field: which chips it shows, and the order of its buttons, **Send** included. The same list is in the input dialog's gear menu and the Reply box's (**Toolbar Buttons…**): see [Contexts and Chat](Contexts-and-Chat#your-own-toolbar).
+- **Show View Artifacts button** (on): the **View Artifacts** button in book and highlight input dialogs, for books that have artifacts.
+- **Show Group button** (on): the **Group** button, for books in a group.
 
-### File browser
+### File Browser
 
-Listed in the order the buttons appear in the long-press popup. The nine switches are on by default.
+The long-press menu of a book or a folder in the file browser. A change shows the next time the menu opens.
 
-- **Show KOAssistant actions**: KOAssistant's buttons in the file browser's long-press menu (changes apply the next time the menu opens).
-- **Show Chat/Action button**: the main "Chat/Action" button.
-- **Show Notebook button**: a **Notebook** button when you long-press a book.
-- **Only for books with notebooks**: show that button only when a notebook already exists (turn it off to create notebooks from the file browser).
-- **Show Chat History button**: that book's saved chats, for books that have some.
-- **Show View Artifacts button**: that book's cached artifacts, for books that have some.
-- **Show Book Hub button**: the "Book Hub" button ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
-- **Show Book Settings button**: that book's per-book settings.
-- **Show buttons for folders**: a long press on a folder offers **Folder Settings**, for every book in it ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and **New group from folder…**, or **Group Hub** when a group keeps in sync with that folder ([Book Groups and Series](Book-Groups-and-Series#keeping-a-group-in-sync)).
+- **File Browser Items**: the menu's buttons in one list, in the order they have there; tap one to show or hide it. KOAssistant's own come first, all of them on as shipped: **Chat/Action**, **Notebook**, **Chat History** and **View Artifacts** (each for books that have some), **Book Hub** ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)), **Book Settings** and **Buttons for folders**. Below them stand the actions: the ones with a tick are in the menu (About is the only one as shipped); hold one of those to move it.
+- **Show KOAssistant actions** (on): all of these buttons, in one switch.
+- **Show buttons for folders** (on): a long press on a folder offers **Folder Settings**, for every book in it ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and **New group from folder…**, or **Group Hub** when a group keeps in sync with that folder ([Book Groups and Series](Book-Groups-and-Series#keeping-a-group-in-sync)).
+- **Notebook button only for books with notebooks** (on): turn it off to start a notebook from the file browser.
 - **(KOA) Mark** (Only names KOReader has too): the same choice for this menu. Under it, the buttons whose name alone reads like one of KOReader's own keep the mark as well: **About**, **Book Hub** and **Book Settings** on a book, **Folder Settings** and **New group from folder…** (or **Group Hub**) on a folder.
-- **File Browser Items**: the same buttons as one list of toggles, then the actions pinned to the menu (About is the only default).
 
 ### Panels
 
 **All Panels…** opens the page with Quick Settings, Quick Actions and the panels you made: tap one to open it, hold it to add tiles, to sort or align them or to give it a gesture. **New Panel…** makes another one. Settings, actions and pages can stand on any of them: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel), [A panel of your own](Setup-Gestures-and-Panels#a-panel-of-your-own).
 
-### Gestures
-
-- **Register gesture actions** (on): puts the actions you ticked for **KOReader's gesture list** (**In menus** on an action's page) into that list, from which KOReader's gestures, profiles and QuickMenus pick (needs a restart). An action that has a gesture is there either way, and so are the panels, the chats and pages, and the two bypasses.
-
-To give an action a gesture, tap **Gesture** on [its page](#an-actions-page); a tile of a panel, hold it and tap **Gesture…**; the panel itself, tap its gear and **Gesture…**. **Settings → Gestures** has them all: it lists everything of KOAssistant's that can have one, with the gestures it has now, and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
-
-### Text selection in viewers
-
-- **Enhance text selection** (off; the Setup Wizard's Text selection topic recommends it, and an update asks once): dictionary lookup and KOAssistant's selection menu for text you select in KOReader's own windows: its dictionary popup, its text viewers and its footnote popups (a book's footnotes, and popups other plugins show the same way). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens the menu with Copy, Dictionary, Translate and your quick actions. Text in those windows is then also selected as in KOAssistant's own: in a line that mixes Arabic and English the word under your finger is the one taken. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
-- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you add or remove an action, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define, Quick Explain and Simplify by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. The second row, **Follow the highlight menu's actions**, makes the menu offer what your highlight menu holds instead, in the highlight menu's order. Left out are Switch model and the other buttons that are no actions, Generate Image and an action that needs something typed; Look up in X-Ray keeps the row of its own that this menu has. A change in the highlight menu then shows here at once. Moving a row keeps it following: the order is yours, and what is in the menu is still the followed list. With neither row ticked the list is your own, and Translate is a row like the others: move it or take it off. Going back to a followed list drops your own selection and order for this menu, so it asks first. A long press on a row of the selection menu itself opens [the action's window](#a-long-press-on-an-action), with **Move** and **Remove from Menu**. **Chat/Action** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chataction-on-selected-words)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
-- **Text Sent Along from a Window**: how much of a window's own text goes along as context with a chat or an action about words selected in it: **Whole text when short, else the paragraph** (the default; short is up to 8,000 characters, and up to 2,000 for a footnote, which is the book's own text), **Whole text** (whatever its length), **Paragraph**, **Sentence** or **Nothing**. It is the window's counterpart of Highlight Settings → Surrounding Context: an action takes it where it would take the text around a selection in the book (Translate takes none unless its own **Include Surrounding Context** is on; the dictionary actions take the words' sentence as Dictionary Settings say). The Ctx chip of the input window changes it for one chat, and a long-press on that chip changes this setting. See [Chat Windows](Chat-Windows#what-an-action-is-given-in-a-window).
-
-### Window buttons
+### Window Buttons
 
 - **Chat Window Buttons**: which buttons stand on the row under an answer in the chat window, and in which order. A list like the action lists: tap a button to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. What is not ticked is a row of the window's **More…** menu, except the Markdown switch and **Hide Quote**, which are in its gear menu. The list is in the gear menu too. See [Chat Windows](Chat-Windows#your-own-row).
 - **Artifact Window Buttons**: the same for artifact windows: summaries, recaps, pinned answers, AI Wiki entries, an X-Ray's Full View, notebooks. One list for all of them; a button shows where the artifact has it. See [Artifacts and Caching](Artifacts-and-Caching#the-artifact-window).
 - **Translate Window Buttons**: the same for the window a translation opens in. See [Dictionary and Translation](Dictionary-and-Translation#the-translate-window).
 - **Image Window Buttons**: the same for a generated image on the whole screen. See [Image Generation](Image-Generation#the-gallery).
-- **Minimal Popup Buttons**: the same for the row of buttons under KOReader's own dictionary in the Minimal Popup. That row is off until you turn it on, at the foot of this list or with **Buttons in the Popup** in Dictionary Settings. See [Dictionary and Translation](Dictionary-and-Translation#a-row-of-buttons).
+- **Minimal Popup Buttons**: the same for the row of buttons under KOReader's own dictionary in the Minimal Popup. That row is off until you turn it on, at the foot of this list or with **Settings → Dictionary → KOReader's Dictionary → Buttons in the Popup**. See [Dictionary and Translation](Dictionary-and-Translation#a-row-of-buttons).
 - **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window, in artifact windows and in the translate window. A generated image and the Minimal Popup always have one row.
 - **Button Icons** (on): icons in place of words on the buttons of all these windows, the Minimal Popup's row included. The window an answer arrives in has words either way. They are KOReader's own icons, so nothing has to be installed.
 
-**Restarts:** ticking **KOReader's gesture list** for an action and **Register gesture actions** need a KOReader restart, since that list is filled when KOReader starts. Giving something a gesture (**Gesture** on an action's page, **Gesture…**, or **Settings → Gestures**) does not, while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
+### Emoji & Icons
+
+**Settings → Menus & Buttons → Emoji & Icons** has the emoji font and four switches. The three for emoji are off as shipped.
+
+- **Emoji Font**: whether KOReader has a font with emoji, and a tap that installs one. Without it icons appear as question marks or blank squares ([Troubleshooting](Troubleshooting)).
+- **Emoji Menu Icons**: emoji in the plugin's menus and buttons. The settings menu (🤖 Model & Keys, 💬 Answer Windows, 📖 Reading & Library, 🔒 Privacy & Data and the others); chat history (💬 general, 📚 library and 📖 book entries, 🏷️ on tags); the notebook browser (📓) and the artifact browser (📖); the X-Ray browser's categories (👥 Characters, 🌍 Locations, 💭 Themes, 📖 Lexicon, 📅 Timeline, 📍 Current State or Current Position, 🏁 Conclusion and more), which is where the icons help most; the chat window where its buttons have words (🏷️ Tag, 📌 / ⭐ Pin / Star) and the Reply box chips (🌐 Web, 🔍 Text, ⚡ Quick, 📎 Attach); and the streaming window (🔍 Searching the web, 🔗 Found). Translate, the two bypasses, Continue Last Chat and the buttons that swap Quick Settings for Quick Actions and back, for which no emoji fits, have one of KOReader's own icons in the same place.
+- **Emoji Panel Icons**: icons on the tiles of the panels (🤖 Model, 🎭 Behavior, 🌍 Language and so on).
+- **Emoji Action Indicators**: marks after action names showing what a tap on the action will use (📄 the book's text, 🔍 a search of the text, 🌐 web search and the rest), crossed out where the action needs something it cannot have now; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses). It does not depend on Emoji Menu Icons: turn on either or both.
+- **Button Icons**: the switch of the window buttons, above.
+
+### Gestures
+
+To give an action a gesture, tap **Gesture** on [its page](#an-actions-page); a tile of a panel, hold it and tap **Gesture…**; the panel itself, tap its gear and **Gesture…**. **Settings → Menus & Buttons → Gestures…** has them all: it lists everything of KOAssistant's that can have one, with the gestures it has now, and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
+
+An action you ticked for **KOReader's gesture list** (**In menus** on its page) stands in that list, from which KOReader's gestures, profiles and QuickMenus pick, as long as **Settings → Advanced → Register gesture actions** is on (it is, as shipped). An action that has a gesture is there either way, and so are the panels, the chats and pages, and the two bypasses.
+
+**Restarts:** ticking **KOReader's gesture list** for an action and **Settings → Advanced → Register gesture actions** need a KOReader restart, since that list is filled when KOReader starts. Giving something a gesture (**Gesture** on an action's page, **Gesture…**, or **Settings → Menus & Buttons → Gestures**) does not, while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
+
+## Text selection in windows
+
+What you can do with text you select inside a window, and the menu that opens for it, are described on [Chat Windows](Chat-Windows#selecting-text-in-a-window). **Settings → Text Selection → Text Selection in Windows** has its three settings:
+
+- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with **Enhance text selection** on, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you add or remove an action, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define, Quick Explain and Simplify by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. The second row, **Follow the highlight menu's actions**, makes the menu offer what your highlight menu holds instead, in the highlight menu's order. Left out are Switch model and the other buttons that are no actions, Generate Image and an action that needs something typed; Look up in X-Ray keeps the row of its own that this menu has. A change in the highlight menu then shows here at once. Moving a row keeps it following: the order is yours, and what is in the menu is still the followed list. With neither row ticked the list is your own, and Translate is a row like the others: move it or take it off. Going back to a followed list drops your own selection and order for this menu, so it asks first. A long press on a row of the selection menu itself opens [the action's window](#a-long-press-on-an-action), with **Move** and **Remove from Menu**. **Chat/Action** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chataction-on-selected-words)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
+- **Text Sent Along from a Window**: how much of a window's own text goes along as context with a chat or an action about words selected in it: **Whole text when short, else the paragraph** (the default; short is up to 8,000 characters, and up to 2,000 for a footnote, which is the book's own text), **Whole text** (whatever its length), **Paragraph**, **Sentence** or **Nothing**. It is the window's counterpart of [the text around a selection](Contexts-and-Chat#surrounding-context) in the book: an action takes it where it would take the text around a selection in the book (Translate takes none unless its own **Include Surrounding Context** is on; the dictionary actions take the words' sentence as your Dictionary settings say). The Ctx chip of the input window changes it for one chat, and a long-press on that chip changes this setting. See [Chat Windows](Chat-Windows#what-an-action-is-given-in-a-window).
+- **Enhance text selection** (off; the Setup Wizard's Text selection topic recommends it, and an update asks once): dictionary lookup and KOAssistant's selection menu for text you select in KOReader's own windows: its dictionary popup, its text viewers and its footnote popups (a book's footnotes, and popups other plugins show the same way). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens the menu with Copy, Dictionary, Translate and your quick actions. Text in those windows is then also selected as in KOAssistant's own: in a line that mixes Arabic and English the word under your finger is the one taken. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
 
 ## The first rows of the KOAssistant menu
 

@@ -846,7 +846,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         settings = "image_generation_submenu",
         context = "highlight",
         local_handler = "image_gen",
-        local_note = _("With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider. The Prompt row shows what is sent. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
+        local_note = _("With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider. The Prompt row shows what is sent. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Images)."),
         in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last (maintainer)
         exclude_from_compact = true,
         no_duplicate = true,
@@ -867,7 +867,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         context = "highlight",
         local_handler = "model_switch",
         in_highlight_menu = 1,
-        local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model does. The highlight menu and the dictionary popup can show it."),
+        local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model & Keys → Model does. The highlight menu and the dictionary popup can show it."),
         menu_button = true,
         goes_first = true,
         exclude_from_compact = true,
@@ -2156,7 +2156,7 @@ CRITICAL: Do not reveal ANYTHING beyond {reading_progress}. No foreshadowing, no
         text = _("Recap"),
         about = _("What has happened so far, to get back in after a break."),
         description = _("A 'Previously on...' refresher to help you get back into reading after time away. Covers recent events, active threads, and where you left off. Adapts to fiction or non-fiction. When highlights are shared, weaves in what you found notable. Updates incrementally as you read further."),
-        settings = "enable_recap_reminder",
+        settings = "recap_reminder",
         context = "book",
         -- Context extraction flags
         use_book_text = true,

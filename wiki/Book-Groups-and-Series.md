@@ -53,7 +53,7 @@ Open the Groups list from Settings → Groups, or from **Browse…** on the Quic
 
 **Series suggestion.** When the open book's metadata carries a series tag, including one typed into KOReader's own Book information editor, and no group has that name yet, a **New group from series "*name*"…** row creates a Series named after the tag, with the book in it. It then offers to find the rest: **Look in a folder…**, **Look in a collection…** or **Not now**. Books whose metadata carries the same series tag are listed for one confirm (**Add all (N)**), and the group sorts itself by series index.
 
-**From a folder.** Long-press a folder in KOReader's file browser: **New group from folder… (KOA)** makes a group of its books, as the row above does. Once a group keeps in sync with that folder, the button is **Group Hub (KOA)** and opens it. The button above it, **Folder Settings (KOA)**, sets things for every book in the folder without a group ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)). To hide both, turn off **Settings → Menus & Buttons → Show buttons for folders**.
+**From a folder.** Long-press a folder in KOReader's file browser: **New group from folder… (KOA)** makes a group of its books, as the row above does. Once a group keeps in sync with that folder, the button is **Group Hub (KOA)** and opens it. The button above it, **Folder Settings (KOA)**, sets things for every book in the folder without a group ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)). To hide both, turn off **Settings → Menus & Buttons → File Browser → Show buttons for folders**.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-start.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-start.gif" width="360" alt="A folder is long-pressed in KOReader's file browser, then New group from folder…, its name and Series; the Group Hub shows the folder's three volumes in order"></a><br>
 <sub>A series made from a folder. KOAssistant 0.27.0</sub>
@@ -99,7 +99,7 @@ A group can follow one folder, or one KOReader collection: a book that comes int
 
 ## The Groups list
 
-The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it (and "N new" when books [joined by themselves](#keeping-a-group-in-sync) since you last opened its hub), and an icon per kind if you turn on Settings → Display Settings → Emoji → Emoji Menu Icons. Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Keep in sync…**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
+The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it (and "N new" when books [joined by themselves](#keeping-a-group-in-sync) since you last opened its hub), and an icon per kind if you turn on Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons. Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Keep in sync…**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
 
 The title-bar ☰ menu repeats the create rows and adds **Sort groups…** (**By name** or **By kind, then name**) and **Quick Settings**. A sort reorders the list once; you can still move groups by hand afterwards.
 
@@ -129,7 +129,7 @@ A group can hold values for many of the settings a book can, so a series is set 
 - **Source for each action ▸**: what a tap on Explain in Context, Analyze in Context or Thematic Connection takes of the text ([Contexts and Chat](Contexts-and-Chat#always-run-like-this));
 - under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Carried entries**;
 - under **Privacy & Data ▸**: **Book text**, **Highlights**, **Annotation notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values));
-- under **Languages ▸**: the AI response language, translation language, dictionary language and book text language.
+- under **Language ▸**: the AI response language, translation language, dictionary language and book text language.
 
 Open the screen with the hub's **Group Settings…** row, or **Group settings…** in the Groups list's hold popup. Each row opens the same picker Book Settings uses, with **For this group** in place of **For this book**.
 
@@ -163,7 +163,7 @@ Carried entries are what the other books of a group know that this book has not 
 - **Search X-Ray.** Matching carried entries are listed under their own header.
 - **The text.** Marks cover carried names too (see [Looking things up across a group](#looking-things-up-across-a-group)).
 
-The **Carried entries** setting is **In their categories too** (the default) or **Separate list only**: for all books in Settings → Reading & Library → X-Ray → Carried Entries, for a group in Group Settings → X-Ray → Carried entries, for one book in Book Settings → X-Ray → Carried entries, and in the X-Ray browser's ☰ menu when the book has carried entries. The carried list is there either way. Changing the setting sends nothing and rebuilds nothing.
+The **Carried entries** setting is **In their categories too** (the default) or **Separate list only**: for all books in Settings → X-Ray → Lists & Entry Pages → Carried Entries, for a group in Group Settings → X-Ray → Carried entries, for one book in Book Settings → X-Ray → Carried entries, and in the X-Ray browser's ☰ menu when the book has carried entries. The carried list is there either way. Changing the setting sends nothing and rebuilds nothing.
 
 Carried entries belong to the book's main X-Ray: a section X-Ray or an archived version does not list them.
 
@@ -231,7 +231,7 @@ An AI merge asks the model to combine two X-Rays. It matches entries by name, al
 | **AI merge the series (1 request per book)…** | **Link and merge…** (a book with two or more earlier books) | Merges each book's X-Ray into the next one's, oldest first (1 into 2, 2 into 3, and so on) up to this book, so every book ends up carrying what the books before it know. It changes the X-Ray of every book after the first; each is archived first. To cover the whole series, start it from its last book. | 1 per merge: one fewer than the books it covers |
 | **AI merge the group into this book (1 request per book)…** | **Link and merge…** (a project) | Merges every other book's X-Ray into this one. The other books are not changed. | 1 per other book with an X-Ray |
 
-Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge archives this X-Ray at every step, and only as many versions are kept as Settings → Reading & Library → X-Ray → X-Ray Versions to Keep: with many steps, or when the list is full of versions that cover more of the book, the version from before the run may drop out of it, and the confirm says so.
+Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge archives this X-Ray at every step, and only as many versions are kept as Settings → X-Ray → Building & Updates → X-Ray Versions to Keep: with many steps, or when the list is full of versions that cover more of the book, the version from before the run may drop out of it, and the confirm says so.
 
 ### A new X-Ray in a series
 
@@ -294,7 +294,7 @@ A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. 
 
 In the X-Ray browser, **→ Group** (in the ☰ menu, and under an entry page's **More…**) opens the group's member list: its books in order. A book opens its X-Ray at the same entry, or at the same category when it has no such entry. From an entry page the other book's entry opens read-only over the page, with **Open in *Title*'s X-Ray** to switch; that X-Ray's up-arrow at its top level brings you back. A book is marked "(this book)", "(no X-Ray)", "(not in its X-Ray)" or "(later in the series)". Below the books: **AI merge X-Rays…** (a series or a project), **Group hub…** and **Manage groups…**.
 
-The input dialog of a grouped book has a **Group** button that lists the group's books and opens their X-Rays (Settings → Menus & Buttons → Show Group button). In a series, a later volume is marked (later in the series) and asks before it opens.
+The input dialog of a grouped book has a **Group** button that lists the group's books and opens their X-Rays (Settings → Menus & Buttons → Chat/Action Window → Show Group button). In a series, a later volume is marked (later in the series) and asks before it opens.
 
 ## Where groups are kept
 

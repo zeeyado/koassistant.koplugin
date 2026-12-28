@@ -1343,7 +1343,7 @@ end)
 print("")
 print("  [The doors and the window's own code]")
 
-TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys registered, the row count a plain setting", function()
+TestRunner:test("Settings: the lists' rows on one page of Menus & Buttons, their keys registered, the row count a plain setting", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items)
         for _idx, item in ipairs(items or Schema.items) do
@@ -1352,8 +1352,8 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
             if below then return below end
         end
     end
-    local screen = find("menus_and_buttons")
-    TestRunner:assertTrue(find("chat_window_buttons", screen.items) ~= nil, "on the Menus & Buttons screen")
+    local screen = find("window_buttons", find("menus_and_buttons").items)
+    TestRunner:assertTrue(find("chat_window_buttons", screen.items) ~= nil, "on the page Window Buttons")
     local door = find("chat_window_buttons")
     TestRunner:assertEqual(door.callback, "showChatWindowButtons")
     TestRunner:assertEqual(door.keep_menu_open, true)
@@ -1374,8 +1374,6 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     TestRunner:assertEqual(icons.default, true, "icons as shipped")
     TestRunner:assertTrue(WindowButtons.icons({}) == true and WindowButtons.icons(nil) == true)
     TestRunner:assertTrue(WindowButtons.icons({ window_button_icons = false }) == false)
-    TestRunner:assertEqual(icons.separator, true, "the group's last row")
-    -- the group stands last on its screen, under its own heading
     local items = screen.items
     -- (a list per kind of window: the chat window's, a saved result's, whose
     -- own cases are in test_result_window.lua, then the translate window's,
@@ -1386,8 +1384,8 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     TestRunner:assertEqual(items[#items - 3].id, "image_window_buttons")
     TestRunner:assertEqual(items[#items - 4].id, "translate_window_buttons")
     TestRunner:assertEqual(items[#items - 5].id, "result_window_buttons")
-    TestRunner:assertEqual(items[#items - 6].id, "chat_window_buttons")
-    TestRunner:assertEqual(items[#items - 7].type, "header")
+    TestRunner:assertEqual(items[1].id, "chat_window_buttons", "and nothing else on it")
+    TestRunner:assertEqual(#items, 7)
     local translate = find("translate_window_buttons")
     TestRunner:assertEqual(translate.callback, "showTranslateWindowButtons")
     TestRunner:assertEqual(translate.keep_menu_open, true)
@@ -1552,25 +1550,25 @@ TestRunner:test("its icons: a button that is one thing has one, the reader's AI 
     TestRunner:assertEqual(WindowButtons.showsIcon(w, "highlight"), true, "its words then have nowhere to change")
 end)
 
-TestRunner:test("Settings: the switch, off as shipped, and two doors to one list", function()
+TestRunner:test("Settings: the switch, off as shipped, and three doors to one list", function()
     local Schema = require("koassistant.ui.settings_schema")
-    local found = {}
+    local doors, switch = {}, nil
     local function walk(items, at)
         for i, item in ipairs(items or {}) do
-            if item.id then found[item.id] = { item = item, before = items[i - 1], screen = at } end
-            walk(item.items, item.id or at)
+            if item.id == "dict_popup_row" then switch = item end
+            if item.id == "dict_popup_buttons" then doors[at] = { item = item, before = items[i - 1] } end
+            walk(item.items, item.id)
         end
     end
     walk(Schema.items)
-    local switch, near, far = found.dict_popup_row, found.dictionary_popup_buttons, found.dict_popup_buttons
-    TestRunner:assertEqual(switch.item.path, "features." .. WindowButtons.LISTS.dictionary.switch)
-    TestRunner:assertEqual(switch.item.default, false, "an addition: off")
-    TestRunner:assertEqual(switch.screen, near.screen, "the list's near door stands with its switch, on Dictionary Settings")
-    TestRunner:assertEqual(near.before, switch.item)
-    TestRunner:assertEqual(switch.item.depends_on.id, "dictionary_in_popup", "nothing to switch while KOReader's window shows")
-    TestRunner:assertEqual(near.item.depends_on[2].id, "dict_popup_row")
-    TestRunner:assertTrue(far.screen ~= near.screen, "the far door with the other windows' lists")
-    for _idx, door in ipairs({ near.item, far.item }) do
+    TestRunner:assertEqual(switch.path, "features." .. WindowButtons.LISTS.dictionary.switch)
+    TestRunner:assertEqual(switch.default, false, "an addition: off")
+    TestRunner:assertEqual(switch.depends_on.id, "dictionary_in_popup", "nothing to switch while KOReader's window shows")
+    TestRunner:assertTrue(doors.dictionary_koreader ~= nil and doors.dictionary_koreader.before == switch, "beside its switch")
+    TestRunner:assertTrue(doors.window_buttons ~= nil, "with the other windows' lists")
+    TestRunner:assertTrue(doors.minimal_popup_settings ~= nil, "with the popup's own settings")
+    for _at, found in pairs(doors) do
+        local door = found.item
         TestRunner:assertEqual(door.callback, "showDictPopupButtons")
         TestRunner:assertEqual(door.keep_menu_open, true)
         local function label(features)

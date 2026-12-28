@@ -430,13 +430,10 @@ TestRunner:test("the resets know this menu: its own row among the menus' resets,
 end)
 
 TestRunner:test("the wiring: the Settings row opens the manager; the menu and the manager read one list", function()
-    local schema = source("koassistant/ui/settings_schema.lua")
-    local a = assert(schema:find('id = "selection_menu_actions",', 1, true))
-    local b = assert(schema:find("separator = true,", a, true))
-    local row_src = schema:sub(a, b)
-    TestRunner:assertTrue(row_src:find('type = "action",', 1, true) ~= nil)
-    TestRunner:assertTrue(row_src:find('callback = "showSelectionMenuManager",', 1, true) ~= nil)
-    TestRunner:assertTrue(row_src:find("keep_menu_open = true,", 1, true) ~= nil, "a manager opens over the Settings menu")
+    local row = require("koassistant.ui.settings_schema"):getItemById("selection_menu_actions")
+    TestRunner:assertEqual(row.type, "action")
+    TestRunner:assertEqual(row.callback, "showSelectionMenuManager")
+    TestRunner:assertEqual(row.keep_menu_open, true, "a manager opens over the Settings menu")
     local main = source("main.lua")
     TestRunner:assertTrue(main:find("function AskGPT:showSelectionMenuManager()", 1, true) ~= nil)
     -- one reader of the stored list: the service, which the menu asks too

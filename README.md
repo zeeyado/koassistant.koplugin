@@ -422,7 +422,7 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 
 - **In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and type or paste its key, or tap **From a file…** and pick a text file with the key in it, copied over from a computer. Keys are shown masked afterwards; several per provider are kept.
 - **In a file:** copy `apikeys.lua.sample` to `apikeys.lua`, fill it in and restart KOReader; keys entered in the plugin take priority over it.
-- **A ChatGPT plan, no key:** **Settings → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
+- **A ChatGPT plan, no key:** **Settings → Model & Keys → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
 
 ## First steps
 
@@ -438,7 +438,7 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 KOAssistant sends data to AI providers to generate answers. The threat model is simple: you may include sensitive data (annotations, notes, book content) by accident. Pick providers thoughtfully; local or self-hosted models (Ollama and the local presets) keep everything on your own hardware.
 
 - **Always sent:** your question, and the selected text for highlight actions.
-- **Only if you choose it:** Translate can use Google Translate in place of an AI model (**Settings → Translate Settings → Translate With**, or **Take Over KOReader's Translate** for KOReader's own Translate button). The text you translate then goes to Google, with nothing else.
+- **Only if you choose it:** Translate can use Google Translate in place of an AI model (**Settings → Translate → Translate With**, or **Take Over KOReader's Translate** for KOReader's own Translate button). The text you translate then goes to Google, with nothing else.
 - **Sent by default:** the book's title and author (Book info, which None turns off so nothing names the book), the enabled system content (languages, domain, behavior), your reading position (progress, chapter, time since you last read), the text around what you tap (a few sentences or one page), and a per-book Background note if you wrote one.
 - **Asked the first time:** highlights, annotation notes, the notebook, the book's text (for X-Ray, Recap and the like), the library scan, reading habits (curated groups with rounded hours and days; the raw statistics stay on the device). The question names the action, the provider and the amount; **Allow once** covers that run, **Allow for this book** keeps your answer.
 
@@ -519,9 +519,9 @@ Manual updates, what is safe during an update, update checking, backups, restore
 
 **Quick checks when something does not work:**
 - **An action ignores your highlights, notes or the book's text.** Each kind is asked for the first time an action wants it, and "Not for this book" sets the book's value to Never: check Book Settings → Privacy & Data for the book and **Settings → Privacy & Data** for all books. With spoiler protection on, highlights and notes from pages after the one you are on are left out too.
-- **"No API key found".** Add the key for the selected provider in **Settings → API Keys & Auth** or in `apikeys.lua`; a sample placeholder such as "your-key-here" counts as no key.
+- **"No API key found".** Add the key for the selected provider in **Settings → Model & Keys → API Keys & Auth** or in `apikeys.lua`; a sample placeholder such as "your-key-here" counts as no key.
 - **No response or a timeout.** Check the connection and read the error: it names the provider and model and adds one tip.
-- **Menu icons show as boxes.** KOReader ships no emoji font; **Settings → Display Settings → Emoji → Emoji Font** installs the bundled one (a restart follows), and the rows below it turn the icons off.
+- **Menu icons show as boxes.** KOReader ships no emoji font; **Settings → Menus & Buttons → Emoji & Icons → Emoji Font** installs the bundled one (a restart follows), and the rows below it turn the icons off.
 - **Highlight menu or bypass actions do not appear.** In a book: KOReader's gear menu → Taps and gestures → Long-press on text; the action must be "Ask with popup dialog" for the highlight menu to open. A bypass that is on runs whatever is chosen there, except under "Do nothing", where it says so and offers to change it.
 
 The whole list, with fonts for Arabic and other scripts, settings reset and debug mode: [Troubleshooting](https://github.com/zeeyado/koassistant.koplugin/wiki/Troubleshooting).

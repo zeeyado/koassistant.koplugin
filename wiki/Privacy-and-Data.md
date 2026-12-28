@@ -8,7 +8,7 @@ This is not privacy theater: the "threat model" is simply users including sensit
 
 ## What Gets Sent
 
-Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate Settings → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and the text of an X-Ray entry (**Translate** in the window of a chat about it) follows what the X-Ray was built from; the question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai). The same holds for **Take Over KOReader's Translate** (off by default): KOReader's own Translate already sends your selection to Google, and with that switch on KOAssistant sends it in KOReader's place, the same text and nothing more ([KOReader's own Translate in KOAssistant's windows](Dictionary-and-Translation#koreaders-own-translate-in-koassistants-windows)).
+Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and the text of an X-Ray entry (**Translate** in the window of a chat about it) follows what the X-Ray was built from; the question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai). The same holds for **Take Over KOReader's Translate** (off by default): KOReader's own Translate already sends your selection to Google, and with that switch on KOAssistant sends it in KOReader's place, the same text and nothing more ([KOReader's own Translate in KOAssistant's windows](Dictionary-and-Translation#koreaders-own-translate-in-koassistants-windows)).
 
 [Sync Between Devices](Sync-Between-Devices) sends nothing to an AI provider. Once you pick a folder for it in your own cloud, your chats and saved results go to that folder, as files that whoever can open it can read; without a folder nothing goes anywhere.
 
@@ -107,6 +107,7 @@ A preset sets the values for all books (Default (Ask) the trusted providers' col
 
 The rows sit under the presets in **Settings → Privacy & Data**, each with Ask, Allow or Never. They govern every provider you have not marked trusted.
 
+- **Book text** (default: Ask): the text of the book itself; see [Text Extraction and Double-gating](#text-extraction-and-double-gating).
 - **Annotation notes** (default: Ask): your personal notes attached to highlights. Allowing notes allows highlights too. Actions requesting notes degrade gracefully: when notes are not allowed but highlights are, they receive highlights only (labeled "My highlights so far:" instead of "My annotations:"). Used by Analyze Notes, Connect (With Notes), Analyze in Context and actions with `{annotations}` placeholders. An AI answer you kept on a highlight with [Save to Note](Contexts-and-Chat#save-to-note) is a note on that highlight and goes along with your notes, but marked as what it is (`[Saved translation: …]`, `[Saved dictionary answer: …]`, `[Saved AI answer (Explain): …]`), so the AI does not take it for your own words; anything you wrote yourself in the same note still goes as your note (`[Note: …]`). A saved answer you have edited counts as yours.
 - **Highlights** (default: Ask): your highlighted text passages, without notes. Never here is Never for notes too. While spoiler protection is on for a book, only the highlights and notes up to the page you are on go out ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)). Used by Recap, Analyze Notes and actions with `{highlights}` placeholders. X-Ray does not send them: an X-Ray entity page lists the highlights that mention the entry, matched on the device, and they go out only when you chat about that entry. Grayed out while Annotation notes are on Allow.
 - **Notebook** (default: Ask): the notebook entries for the book. Used by Connect (With Notes), Analyze Notes, Analyze in Context and actions with the `{notebook}` placeholder, and by attaching your notebook in a chat or chatting about it.
@@ -115,12 +116,13 @@ The rows sit under the presets in **Settings → Privacy & Data**, each with Ask
 - **Reading habits** (default: Ask): reading engagement data derived from KOReader's Statistics plugin, shared as curated groups with library scan actions. See [Design Choices](#design-choices).
 - **Text around what you tap** (default: Allow): the bounded text around a selection, your current page, a picture of the page or a part of it ([Select from Page](Select-from-Page#what-is-sent)) and the text around an image prompt; independent of book text.
 - **Book info** (default: Title & author): what the AI is told about the book; see [What Gets Sent](#what-gets-sent).
-- **Text Extraction**: a submenu holding **Book text** and the extraction limits; see [Text Extraction Settings](#text-extraction-settings).
-- **Tip: Per-book values**, right under the preset, explains [Per-Book Values](#per-book-values).
+- **Trusted Providers**: the providers you trust, and the values for requests that go to them; see [Trusted Providers](#trusted-providers).
+- **Text Extraction**: the limits on how much of a book's text goes along; see [Text Extraction Settings](#text-extraction-settings).
+- **Tip: Per-book values**, the last row, explains [Per-Book Values](#per-book-values).
 
 ### Library Scanning Settings
 
-In **Settings → Reading & Library**, under Library:
+In **Settings → Reading & Library**:
 
 - **Library Scan** (default: Ask): the same value as in Privacy & Data. Needed by the scan-based library actions (Next Read, Discover New, Analyze Library, Challenge My Taste) and the Suggest from Library book action. Find Similar and Recommend add your library to their answer when Library Scan is allowed, but don't need it.
 - **Default Scan Folders**: the folders a library action starts with, ticked by default (grayed out while Library Scan is Never). Each run can untick them or add others in [the folder window](#the-folder-window); none has to be set. The library dialog starts from them too: its pick lasts while that dialog is open, and with every folder unticked no list is sent. Book actions (Suggest from Library, Find Similar) start from them as well.
@@ -135,7 +137,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager. An action has the same marks in all of them. Only an input dialog's own **Web** and **Quick** chips change them, for that dialog.
+If your device supports emoji fonts, turn on **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager. An action has the same marks in all of them. Only an input dialog's own **Web** and **Quick** chips change them, for that dialog.
 
 How the action gets the book:
 
@@ -202,12 +204,12 @@ The Quick Settings panel's **Privacy & Data** tile opens this same screen, on th
 
 ## Trusted Providers
 
-**Settings → Privacy & Data → Trusted Providers** lists every provider, built-in and custom. Tick the ones you fully trust (for example a local Ollama) and tap Save.
+The first row of **Settings → Privacy & Data → Trusted Providers** lists every provider, built-in and custom. Tick the ones you fully trust (for example a local Ollama) and tap Save.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/trusted-providers-dialog.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/trusted-providers-dialog.png" width="360" alt="Select providers to trust, with Ollama ticked"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-A trusted provider follows its own column of values, **Settings → Privacy & Data → What trusted providers may use**: one row per kind of data, Allow for all of them unless you change it, so nothing is asked for requests that go to a trusted provider. Set a kind to Ask or Never there and it applies to trusted providers only; every other provider follows the rows of Privacy & Data.
+A trusted provider follows values of its own, the rows under that one: one per kind of data, Allow for all of them unless you change it, so nothing is asked for requests that go to a trusted provider. Set a kind to Ask or Never there and it applies to trusted providers only; every other provider follows the rows of Privacy & Data.
 
 - Trust replaces the values for all books only. Each action still needs its own per-action flags, and a [book's Never](#per-book-values) still wins.
 - Library Scan still needs at least one folder ticked for the run ([the folder window](#the-folder-window)).
@@ -234,14 +236,15 @@ Text extraction sends actual book or document content to the AI, enabling featur
 ### How to Allow It
 
 - Answer the question when an action asks: **Allow once** for that run, **Allow for this book** to keep it for the book.
-- For all books: **Settings → Privacy & Data → Text Extraction → Book text**, set to Allow (a notice explains the token cost). Built-in actions (X-Ray, Recap, Explain in Context, Analyze in Context and the others that read text) already have the per-action flag enabled.
+- For all books: **Settings → Privacy & Data → Book text**, set to Allow (a notice explains the token cost). Built-in actions (X-Ray, Recap, Explain in Context, Analyze in Context and the others that read text) already have the per-action flag enabled.
 - The Quick Settings panel's **Privacy & Data** tile opens the book's Privacy & Data screen, where the Global tab of Book text sets it for all books. Text Search needs the same value (a trusted provider satisfies it too).
 
 ### Text Extraction Settings
 
-**Settings → Privacy & Data → Text Extraction** (the row reads "Text Extraction (book text: Ask)", Allow or Never). Every row below the value is grayed out while book text is Never.
+Whether book text goes at all is **Settings → Privacy & Data → Book text**: Ask (the default), Allow or Never. Allow lets actions extract and send book text without a question: X-Ray, Recap, Explain in Context, Analyze in Context, Text Search and actions with text placeholders (`{book_text}`, `{full_document}` and so on). Setting it to Allow shows a notice about token costs, with a tip about using Hidden Flows to save tokens.
 
-- **Book text**: Ask (the default), Allow or Never. Allow lets actions extract and send book text without a question: X-Ray, Recap, Explain in Context, Analyze in Context, Text Search and actions with text placeholders (`{book_text}`, `{full_document}` and so on). Setting it to Allow shows a notice about token costs, with a tip about using Hidden Flows to save tokens.
+How much goes, and when a large text is asked about, is **Settings → Privacy & Data → Text Extraction**. Its rows are grayed out while book text is Never.
+
 - **Max Text Characters**: the most characters to extract (100,000 to 10,000,000; default 4,000,000, about 1M tokens). The default covers most books with Gemini's 1M-token context; lower it for smaller models. The API rejects requests that exceed the model's context window.
 - **Max Pages (PDF, DJVU, CBZ…)**: the most pages to extract from page-based formats (100 to 5,000; default 2,000). Pages you hide with KOReader's Hidden Flows do not count.
 - **Don't warn about truncated extractions**: when unchecked (the default), KOAssistant asks before it sends a text that is over one of the two limits. The question says which part would go (for example "from 50% to 100% of this document"; the beginning is what gets left out) and which limit is in the way, and offers **Cancel**, **Change the limit…** and **Send this part**. This setting is the way to turn the question off; the AI is always told which part it has, and a line above the answer in the chat window says so too.
@@ -290,7 +293,7 @@ Which flags each data type needs (relevant when you create custom actions from s
 | Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same as above |
 | Page text* | Text around what you tap | Automatic when the prompt uses a `{page_text}` placeholder |
 
-\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Always**. For one action it is the row **Text around the selection** on its page; in `custom_actions.lua` leave `use_surrounding_context` out to follow the setting, or set it to `true` (always) or `false` (never). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
+\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → How the AI Answers → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Always**. For one action it is the row **Text around the selection** on its page; in `custom_actions.lua` leave `use_surrounding_context` out to follow the setting, or set it to `true` (always) or `false` (never). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
 > **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 
@@ -342,9 +345,9 @@ For maximum privacy, **Ollama** can run AI models entirely on your own device(s)
 - It works offline after the model download.
 - See [Ollama's official docs](https://github.com/ollama/ollama) for installation and its [FAQ](https://github.com/ollama/ollama/blob/main/docs/faq.md) for network setup (hosting on another machine).
 - Quick start: install Ollama → `ollama pull qwen2.5:0.5b` → select "Ollama" as the provider in KOAssistant's settings.
-- For network hosting, open the **Server: …** row of **Settings → Model → Ollama**, tap **Add server...** and enter the machine's address (for example `http://192.168.1.100:11434`). Tap a server to switch to it; hold it to rename or remove it.
+- For network hosting, open the **Server: …** row of **Settings → Model & Keys → Model → Ollama**, tap **Add server...** and enter the machine's address (for example `http://192.168.1.100:11434`). Tap a server to switch to it; hold it to rename or remove it.
 
-**Other local options:** LM Studio, llama.cpp, Jan, vLLM, KoboldCpp and LocalAI all have **one-tap presets**: go to **Settings → Model → Quick setup: Local provider...**, pick your engine, and the name and URL are pre-filled. Just change `localhost` to your server's IP if it runs on another machine. See [Providers and Models](Providers-and-Models) for custom providers.
+**Other local options:** LM Studio, llama.cpp, Jan, vLLM, KoboldCpp and LocalAI all have **one-tap presets**: go to **Settings → Model & Keys → Model → Quick setup: Local provider...**, pick your engine, and the name and URL are pre-filled. Just change `localhost` to your server's IP if it runs on another machine. See [Providers and Models](Providers-and-Models) for custom providers.
 
 Anyone using local LLMs is encouraged to open [issues](https://github.com/zeeyado/koassistant.koplugin/issues) or [discussions](https://github.com/zeeyado/koassistant.koplugin/discussions) (feature requests welcome) to help improve support for local, privacy-focused use.
 

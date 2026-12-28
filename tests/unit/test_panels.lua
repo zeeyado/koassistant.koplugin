@@ -339,7 +339,7 @@ TestRunner:test("the words on a tile: name and value, a sign before them, and th
     TestRunner:assertTrue(words():find("^Provider: Anthropic | Model: claude%-sonnet%-5%-6 | Behavior: ") ~= nil, words())
     TestRunner:assertTrue(words():find("| Domain: None |", 1, true) ~= nil, words())
     TestRunner:assertTrue(words():find("| H.Bypass: Off | D.Bypass: Off |", 1, true) ~= nil, words())
-    TestRunner:assertTrue(words():find("| Language: English | Translate: English ↵ | Dictionary: English ↵T |", 1, true) ~= nil, words())
+    TestRunner:assertTrue(words():find("| Answer Language: English | Translate: English ↵ | Dictionary: English ↵T |", 1, true) ~= nil, words())
     shows({ enable_emoji_panel_icons = true })
     TestRunner:assertTrue(words():find("^\u{1F517} Anthropic | \u{1F916} claude%-sonnet%-5%-6 | \u{1F3AD} ") ~= nil, words())
     TestRunner:assertTrue(words():find("\u{1F310} Web Search: Off", 1, true) ~= nil, words())
@@ -354,7 +354,7 @@ TestRunner:test("the words on a tile: name and value, a sign before them, and th
     -- the three that lead to a window of their own say so, or say the value most ask about
     -- (no language set, and none known from KOReader's: the AI is told English)
     Panels.show(plugin{ answers = { getEffectivePrimaryLanguage = false } }, QS)
-    TestRunner:assertTrue(words():find("| Long Press on Text | Languages: English | Privacy & Data |", 1, true) ~= nil
+    TestRunner:assertTrue(words():find("| Long Press on Text | Language: English | Privacy & Data |", 1, true) ~= nil
         and words():find("| Browse… |", 1, true) ~= nil, words())
 end)
 
@@ -580,7 +580,7 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     TestRunner:assertEqual(top().title, "Quick Settings")
     hold("^Model: ")
     button("^All Settings…$").callback()
-    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "provider_model")
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "model_and_keys")
     TestRunner:assertEqual(#shown, 0)
 end)
 
@@ -647,7 +647,7 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
         Panels.show(p, QA)
         hold("^Book Settings$")
         TestRunner:assertEqual(rowsOf(), "Type: Follow global (Paper) ▾ / Domain: Follow global (None) ▾ / Background: not set ▾"
-            .. " / Spoiler protection: Off ▾ / This Book's Languages… / == / Move + Remove from Panel / All Settings… + Close",
+            .. " / Spoiler protection: Off ▾ / Language for This Book… / == / Move + Remove from Panel / All Settings… + Close",
             "this book alone, so without the tabs")
         button("^All Settings…$").callback()
         TestRunner:assertEqual(called(p, "onKOAssistantBookSettings"), 1)
@@ -823,11 +823,11 @@ TestRunner:test("A Scanned Page: Select from Page on a long press, this book's o
     TestRunner:assertTrue(asked.ui == p.ui, "this book beside all books")
 end)
 
-TestRunner:test("Languages: one tile for the three, each with its list; the settings of two of them one tap away", function()
+TestRunner:test("Language: one tile for the three, each with its list; the settings of two of them one tap away", function()
     local p, store = plugin()
     Panels.show(p, QS)
-    button("^Languages: English$").callback()
-    TestRunner:assertEqual(top().title, "Languages\nThe languages the AI writes in.")
+    button("^Language: English$").callback()
+    TestRunner:assertEqual(top().title, "Language\nThe languages the AI writes in.")
     TestRunner:assertEqual(rowsOf(), "Answers: English ▾ / Translations: English ▾ / Dictionary: English ▾"
         .. " / == / Translate Settings… + Dictionary Settings… / All Settings… + Close")
     for _idx, one in ipairs({ { "^Answers: ", "Primary Language", "quickLanguageItems" },
@@ -850,7 +850,7 @@ TestRunner:test("Languages: one tile for the three, each with its list; the sett
     TestRunner:assertEqual(#shown, 0, "a whole page takes the place of both")
     p.args.onKOAssistantSettings[2]()
     TestRunner:assertEqual(top().title, "Quick Settings")
-    button("^Languages: ").callback()
+    button("^Language: ").callback()
     button("^Translate Settings…$").callback()
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "translate_settings")
     -- with a book open its own languages are there too; a long press has them, and the tile's place
@@ -858,8 +858,8 @@ TestRunner:test("Languages: one tile for the three, each with its list; the sett
         if key == require("koassistant.books.book_settings").KEY_RESPONSE_LANG then return "French" end
     end } }
     Panels.show(p, QS)
-    hold("^Languages: French %(book%)$")
-    TestRunner:assertEqual(rowsOf(), "Answers: French (book) ▾ / Translations: English ▾ / Dictionary: English ▾ / This Book's Languages…" .. FOOT)
+    hold("^Language: French %(book%)$")
+    TestRunner:assertEqual(rowsOf(), "Answers: French (book) ▾ / Translations: English ▾ / Dictionary: English ▾ / Language for This Book…" .. FOOT)
 end)
 
 TestRunner:test("Browse…: the lists of what is saved, each by its own tile's name, sign and tap", function()
@@ -898,7 +898,7 @@ TestRunner:test("a gesture for one of the three: its window with no panel under 
     TestRunner:assertTrue(rowsOf():find("^Answers: Dutch ▾") ~= nil, rowsOf())
     button("^Close$").callback()
     TestRunner:assertEqual(#shown, 1)
-    TestRunner:assertEqual(top().text, "Languages: Dutch")
+    TestRunner:assertEqual(top().text, "Language: Dutch")
 end)
 
 -- ── A panel under a window that came by itself ──────────────────────────────
@@ -1034,7 +1034,7 @@ TestRunner:test("a switch of the Settings menu as a tile: its name and value, a 
     TestRunner:assertEqual(rowsOf(), "● On + ○ Off" .. FOOT)
     TestRunner:assertTrue(top().title:find("^" .. name .. "\n.") ~= nil, top().title)
     button("^All Settings…$").callback()
-    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "advanced", "the page it is on")
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "debug_settings", "the page it is on")
 end)
 
 TestRunner:test("a list and a number of the Settings menu as tiles: the list opens in the panel's place, the number over it", function()
@@ -1082,12 +1082,10 @@ end)
 -- and behind a long press, for each of them
 TestRunner:test("every setting there is makes a whole tile: a name, words, a tap, one sentence, its page", function()
     local p = plugin{ book = BOOK, answers = { featurePanelRows = false } }
-    local seen, bad, names, headings = 0, {}, {}, {}
+    local seen, bad, names = 0, {}, {}
     local function walk(page)
         for _idx, row in ipairs(PanelTiles.settingsPage(p, page).rows) do
-            if row.heading then
-                headings[#headings + 1] = row.heading
-            elseif row.page then
+            if row.page then
                 TestRunner:assertTrue(#row.name > 0 and #row.holds > 0, "a page with its name and what it holds")
                 walk(row.page)
             else
@@ -1119,23 +1117,19 @@ TestRunner:test("every setting there is makes a whole tile: a name, words, a tap
         by_name[name] = id
     end
     TestRunner:assertEqual(table.concat(twice, "; "), "", "two settings of one name")
-    -- told apart by the page, or where one page has both by the heading there
+    -- told apart by the page
     TestRunner:assertEqual(names["setting:web_search_effort"] .. " | " .. names["setting:tool_lookup_effort"],
         "Search Depth (Web Search) | Search Depth (Text Search)")
-    TestRunner:assertEqual(names["setting:show_koa_suffix_in_highlight"], "(KOA) Mark (Highlight menu)")
+    TestRunner:assertEqual(names["setting:show_koa_suffix_in_highlight"], "(KOA) Mark (Highlight Menu)")
     TestRunner:assertEqual(names["setting:enable_streaming"], "Enable Streaming", "its page is in its name")
     -- in few enough words for a tile: a page with a long name has a shorter one
     TestRunner:assertEqual(names["setting:enable_book_text_extraction"] .. " | " .. names["setting:trusted_book_text"]
         .. " | " .. names["setting:dictionary_note_content"] .. " | " .. names["setting:note_content"],
-        "Book text (Text Extraction) | Book text (Trusted Providers) | Note Content (Dictionary) | Note Content (Chats)")
+        "Book text (Privacy & Data) | Book text (Trusted Providers) | Note Content (Dictionary) | Note Content (Chats)")
     for id, name in pairs(names) do
         TestRunner:assertTrue(#name <= 48, id .. ": " .. name)
         TestRunner:assertTrue(select(2, name:gsub("%(", "")) == select(2, name:gsub("%)", "")), "a bracket left open: " .. name)
     end
-    -- the headings of the Settings pages stand in the list too, none over nothing
-    headings = "|" .. table.concat(headings, "|") .. "|"
-    TestRunner:assertTrue(headings:find("|Highlight menu|Dictionary popup|Input dialogs|File browser|", 1, true) ~= nil, headings)
-    TestRunner:assertTrue(headings:find("|Control where", 1, true) == nil and headings:find("|Panels|", 1, true) == nil, headings)
 end)
 
 -- ── KOReader's own functions as tiles ───────────────────────────────────────

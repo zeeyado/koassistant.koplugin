@@ -172,7 +172,7 @@ TestRunner:test("the settings of what it runs, under the double line: a page, or
     same(walk.said[#walk.said], "the panel of translate_settings opens")
     -- the one row there is about it stands there itself
     local recap = hold("book", "recap", { surface = "file_browser" })
-    TestRunner:assertTrue(recap:find("^Remind to Recap on Book Open: Off / ") ~= nil, recap)
+    TestRunner:assertTrue(recap:find("^Recap Reminder: Off ▾ / ") ~= nil, recap)
     -- an action with none has none, and no line for it
     same(hold("highlight", "explain"), "Move + Remove from Menu / Edit… + Close")
 end)

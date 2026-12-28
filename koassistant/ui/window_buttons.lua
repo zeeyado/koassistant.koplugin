@@ -334,7 +334,7 @@ function WindowButtons.words(id)
     if id == "wikipedia" then return _("Wikipedia"), _("the word's article") end
     if id == "search" then return _("Search"), _("the word in the book") end
     if id == "translate" then return _("Translate"), _("the word") end
-    if id == "ai_action" then return _("Your AI action"), _("the Bypass Action, hold it for others") end
+    if id == "ai_action" then return _("Your AI action"), _("the one Dictionary Bypass runs") end
     if id == "ai_actions" then return _("AI Actions…"), _("pick one each time") end
     if id == "highlight" then return _("Highlight"), _("the word alone, no note") end
     if id == "copy_definition" then return _("Copy"), _("the definition") end

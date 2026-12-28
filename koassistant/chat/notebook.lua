@@ -327,7 +327,8 @@ function Notebook.getPathError(document_path)
     end
     local features = getFeatures()
     if (features.notebook_save_location or "sidecar") == "custom" and not features.notebook_custom_path then
-        return _("Custom notebook folder not set.\n\nPlease set a folder in Settings → Notebook Settings → Save Location.")
+        return T(_("Custom notebook folder not set.\n\nPlease set a folder in %1."),
+            require("koassistant.ui.settings_schema").pathOf("notebook_save_location_dropdown"))
     end
     return _("No notebook available for this document")
 end

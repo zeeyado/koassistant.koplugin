@@ -655,7 +655,7 @@ function GroupSettings.show(opts)
     local function row(text, fn) rows[#rows + 1] = {{ text = text, align = "left", callback = fn }} end
     -- The X-Ray values sit on their own sub-screen (B394 slice 5: with the
     -- preset, the spacing and the carried-entries rows the one flat list ran
-    -- past a screen), opened by the "X-Ray ▸" row like Languages below. A step
+    -- past a screen), opened by the "X-Ray ▸" row like Language below. A step
     -- towards the Book Settings shape (Q-H in the group hub plan).
     local XRAY_KEYS = { BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH,
         BS.KEY_XRAY_TYPE, BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED }
@@ -760,7 +760,7 @@ function GroupSettings.show(opts)
     for _idx, key in ipairs({ BS.KEY_RESPONSE_LANG, BS.KEY_TRANSLATION_LANG, BS.KEY_DICTIONARY_LANG, BS.KEY_TEXT_LANG }) do
         if facade:has(key) then langs = langs + 1 end
     end
-    row(langs > 0 and T(_("Languages (%1 set) ▸"), langs) or _("Languages ▸"), picker(BS.showLanguageConfig))
+    row(langs > 0 and T(_("Language (%1 set) ▸"), langs) or _("Language ▸"), picker(BS.showLanguageConfig))
     end
 
     local n_set = folder and folders().count(folder) or GroupSettings.setCount(group_id)

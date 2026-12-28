@@ -33,7 +33,7 @@ Left alone on purpose:
 
 For a chat, the first of these that applies decides: the chip; the [Type](Types-of-Text) you picked or a Finished book (each can turn protection off); the book's row (its own value, or the one it follows from a group or its folder); a paper or an article that Automatic [found by itself](Types-of-Text#what-automatic-goes-by), which turns it off; the global setting. With none set, protection is on. X-Ray installs use the same order without the chip.
 
-- **Global:** **Settings → Chat & Export Settings → Spoiler Protection**, on by default; **Settings → Reading & Library → X-Ray → Spoiler Protection** mirrors it.
+- **Global:** **Settings → How the AI Answers → Spoiler Protection**, on by default; **Settings → X-Ray → Spoiler Protection** mirrors it.
 - **Per chat:** the **Spoiler** chip in the input dialog (book and highlight chats only; a shield reading ON or OFF) flips protection for the current chat without touching your saved settings, and never changes which X-Ray checkpoint is installed. The chip starts in the state your per-book or global default resolves to; on a book marked Finished, or a text whose Type has nothing to spoil, it starts OFF, and tapping it ON protects that chat anyway. The input dialog's gear menu → **Toolbar Buttons…** shows or hides it.
 - **Per book:** the Spoiler protection row in [Book Settings](Book-Settings-and-Book-Hub) (Follow global / On / Off) seeds the chip each time the input dialog opens; a long press on the chip opens the same per-book or global picker.
 - **For several books at once:** the settings of a [group](Book-Groups-and-Series#group-settings) and of a [folder](Book-Settings-and-Book-Hub#folder-settings) have the same row.
@@ -45,7 +45,7 @@ For a chat, the first of these that applies decides: the chip; the [Type](Types-
 
 ## With Text Search
 
-When the AI searches what you are reading ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)), protection bounds the search in code, not only in words: on, it can read only up to your current page, so the AI cannot read ahead; off, it can read the whole document. The same bound decides how much text **Settings → Advanced → Text Search → Read Short Texts Whole** may send.
+When the AI searches what you are reading ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)), protection bounds the search in code, not only in words: on, it can read only up to your current page, so the AI cannot read ahead; off, it can read the whole document. The same bound decides how much text **Settings → How the AI Answers → Text Search → Read Short Texts Whole** may send.
 
 ## The model's thinking
 
@@ -75,7 +75,7 @@ In a series, later volumes stay closed: a lookup looks past a book only once tha
 
 ## Context around a selection
 
-While protection is on, the text sent around a highlight or a looked-up word is clamped on the far side: **Settings → Highlight Settings → Context Under Spoiler Protection** sets how far past the selection the context may reach (nothing after the selection, to the end of its sentence, to the end of its paragraph, which is the default, or no limit). **Settings → Highlight Settings → Context Direction** set to Before the selection only (the default is Both sides) sends nothing after the selection at all, protection or not. The clamp covers a lookup from KOReader's dictionary popup, the dictionary bypass, the highlight menu and the input dialog alike, and the text an image prompt carries around the selection ([Image Generation](Image-Generation)), whose prompt writer is also told to show nothing later in the story than the passage (or, for an illustrated X-Ray entry, than its description); a picture started in a chat window follows that window's Spoiler chip. The Ctx chip can change both settings for one chat. Selections made inside the plugin's own windows are not clamped, since they are not the book. See [Contexts and Chat](Contexts-and-Chat) and [Dictionary and Translation](Dictionary-and-Translation).
+While protection is on, the text sent around a highlight or a looked-up word is clamped on the far side: **Settings → How the AI Answers → Surrounding Context → Context Under Spoiler Protection** sets how far past the selection the context may reach (nothing after the selection, to the end of its sentence, to the end of its paragraph, which is the default, or no limit). **Settings → How the AI Answers → Surrounding Context → Context Direction** set to Before the selection only (the default is Both sides) sends nothing after the selection at all, protection or not. The clamp covers a lookup from KOReader's dictionary popup, the dictionary bypass, the highlight menu and the input dialog alike, and the text an image prompt carries around the selection ([Image Generation](Image-Generation)), whose prompt writer is also told to show nothing later in the story than the passage (or, for an illustrated X-Ray entry, than its description); a picture started in a chat window follows that window's Spoiler chip. The Ctx chip can change both settings for one chat. Selections made inside the plugin's own windows are not clamped, since they are not the book. See [Contexts and Chat](Contexts-and-Chat) and [Dictionary and Translation](Dictionary-and-Translation).
 
 ## In custom actions
 

@@ -80,7 +80,7 @@ BackgroundTasks.WAYS = {
 }
 
 -- The kinds of result. `setting` = the features key of the kind's row on
--- Settings → Chat & Export → Background Tasks, `default` = that row's shipped
+-- the settings page Background Tasks, `default` = that row's shipped
 -- choice where it is not the question; the rest is every word of the kind,
 -- once (`failed` and `paused` only for a kind the list itself sends again).
 -- Every function that takes a subject is also handed the task's name (the

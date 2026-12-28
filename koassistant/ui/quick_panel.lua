@@ -6,13 +6,12 @@ under the tile's own name and sentence (koassistant/ui/panel_tiles.lua); its
 other doors (a popup's menu, the X-Ray browser's, the highlight menu) under the
 screen's name, with QuickPanel.show.
 
-WHICH rows is the schema's: a row with `quick = <n>` is in its screen's
-panel, in the panel's group n (the groups in their order, a double line
-between them, a group's rows in the screen's order). Everything else on the
-screen is one tap away (All Settings…). A panel stays short: what is changed
-often, never what is set once (the first panels showed every row of their
-screen; the maintainer, 2026-12-01: "too many options and they are a bit
-mixed").
+WHICH rows is the screen's own word: `quick` in koassistant/ui/settings_order.lua
+names them, in their groups (a double line between two groups) and their order.
+Everything else on the screen is one tap away (All Settings…). A panel stays
+short: what is changed often, never what is set once (the first panels showed
+every row of their screen; the maintainer, 2026-12-01: "too many options and
+they are a bit mixed").
 
 The rows ARE the Settings rows: each is built from the schema's own row
 (SettingsManager:createMenuItem), so its name, its value, its list and what a
@@ -52,14 +51,16 @@ QuickPanel.VALUE_MAX = 30
 --- The most choices shown side by side; a row with more is a dial
 QuickPanel.CHOICES_MAX = 3
 
---- A picker's items as the quick list popup shows them: a label for an item
---- that only computes one. Pure.
+--- A picker's items as the quick list popup shows them: each with the words the
+--- menu shows for it (a computed label goes first, as in KOReader's own menus),
+--- and whether it can be tapped now. Pure.
 function QuickPanel.popupItems(items)
     local out = {}
     for _idx, it in ipairs(items or {}) do
         local copy = {}
         for k, v in pairs(it) do copy[k] = v end
-        if not copy.text and copy.text_func then copy.text = copy.text_func() end
+        if copy.text_func then copy.text = copy.text_func() end
+        if copy.enabled == nil and copy.enabled_func then copy.enabled = copy.enabled_func() end
         out[#out + 1] = copy
     end
     return out
@@ -173,8 +174,7 @@ end
 
 -- A row's list of choices, titled with the row's name without its value
 local function openList(plugin, item, menu_item, on_done, anchor)
-    local label = labelOf(menu_item)
-    QuickPanel.list(plugin, item.text or label:match("^(.-): ") or label,
+    QuickPanel.list(plugin, require("koassistant.ui.settings_schema").nameOf(item, plugin),
         menu_item.sub_item_table or menu_item.sub_item_table_func(), on_done, anchor)
 end
 
@@ -227,33 +227,19 @@ function QuickPanel.twoToARow(entries, fits)
     return rows
 end
 
---- A screen's panel rows in their groups, without widgets: the rows the
---- schema marks `quick = <n>`, the groups by their number, a group's rows in
---- the screen's order.
--- @return table|nil groups { { number = n, { item, menu_item }, ... }, ... }, the screen's own schema row
+--- A screen's panel rows in their groups, without widgets: the ones its `quick`
+--- names, without a group that has no row to show now.
+-- @return table|nil groups { { number = its place in `quick`, { item, menu_item }, ... }, ... }
 function QuickPanel.groups(plugin, screen_id)
-    local SettingsSchema = require("koassistant.ui.settings_schema")
-    local SettingsManager = require("koassistant.ui.settings_manager")
-    local screen = SettingsSchema:getItemById(screen_id)
+    local screen = require("koassistant.ui.settings_schema"):getItemById(screen_id)
     if not (screen and type(screen.items) == "table") then return nil end
-    local by_number, numbers = {}, {}
-    for _idx, item in ipairs(screen.items) do
-        local n = tonumber(item.quick)
-        if n then
-            local menu_item = SettingsManager:createMenuItem(plugin, item, SettingsSchema)
-            if menu_item then
-                if not by_number[n] then
-                    by_number[n] = { number = n }
-                    numbers[#numbers + 1] = n
-                end
-                table.insert(by_number[n], { item = item, menu_item = menu_item })
-            end
-        end
-    end
-    table.sort(numbers)
     local groups = {}
-    for _idx, n in ipairs(numbers) do groups[#groups + 1] = by_number[n] end
-    return groups, screen
+    for n, ids in ipairs(screen.quick or {}) do
+        local group = { number = n }
+        for _idx, id in ipairs(ids) do group[#group + 1] = QuickPanel.entry(plugin, id) end
+        if group[1] then groups[#groups + 1] = group end
+    end
+    return groups
 end
 
 -- What a held row says: the Settings row's own help
@@ -403,11 +389,12 @@ end
 -- @return table|nil the dialog, shown
 function QuickPanel.show(plugin, screen_id, opts)
     opts = opts or {}
-    local screen = require("koassistant.ui.settings_schema"):getItemById(screen_id)
+    local schema = require("koassistant.ui.settings_schema")
+    local screen = schema:getItemById(screen_id)
     if not (screen and type(screen.items) == "table") then return nil end
     return require("koassistant.ui.hold_window").show{
         plugin = plugin,
-        name = screen.text or labelOf({ text_func = screen.text_func and function() return screen.text_func(plugin) end }),
+        name = schema.nameOf(screen, plugin),
         about = opts.about,
         rows = function(win) return QuickPanel.rows(plugin, screen_id, win, opts.rows) end,
         settings = screen_id,

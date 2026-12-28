@@ -26,9 +26,10 @@ W.fileKeys({ anthropic = "sk-ant-api03-wikishotfile00000000000000000000000000000
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
 
--- Settings → Model: the hub
+-- Settings → Model & Keys → Model: the hub
 S.openMenu("KOAssistant")
 S.menuTap("KOAssistant")
+S.menuTap("Model & Keys")
 S.menuTap({ "^Model: " })
 S.note("hub:", table.concat(S.menuRows(), " | "))
 S.wiki("provider-model-hub.png")
@@ -56,6 +57,7 @@ S.closeAll()
 -- Ollama's servers: this device and a named one
 S.openMenu("KOAssistant")
 S.menuTap("KOAssistant")
+S.menuTap("Model & Keys")
 S.menuTap({ "^Model: " })
 S.menuTap("Ollama")
 S.menuTap({ "^Server: " })

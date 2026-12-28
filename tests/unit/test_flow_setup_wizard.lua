@@ -1353,7 +1353,7 @@ TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the loo
     TestRunner:assertTrue(SetupWizard.maybeOfferFont(run.plugin))
     TestRunner:assertEqual(run.ui:top().modal, true, "it too comes by itself")
     TestRunner:assertTrue(run.ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes.", 1, true) ~= nil
-        and run.ui:top().title:find("\nLater: Settings → Display Settings → Emoji → Emoji Font.", 1, true) ~= nil, run.ui:top().title)
+        and run.ui:top().title:find("\nLater: Settings → Menus & Buttons → Emoji & Icons → Emoji Font.", 1, true) ~= nil, run.ui:top().title)
     run.ui:tap("Not now")
     TestRunner:assertFalse(SetupWizard.maybeOfferFont(run.plugin), "once")
     run.restore()

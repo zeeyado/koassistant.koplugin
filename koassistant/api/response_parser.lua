@@ -1010,7 +1010,9 @@ local RESPONSE_TRANSFORMERS = {
             if abnormal then
                 local msg = ResponseParser.stopError(abnormal)
                 if abnormal == "SAFETY" or abnormal == "PROHIBITED_CONTENT" or abnormal == "BLOCKLIST" then
-                    msg = msg .. " Google's content filter blocked the answer (Settings > Advanced > Provider Settings > Content Filter)."
+                    local _ = require("koassistant.core.gettext")
+                    msg = msg .. " " .. require("ffi/util").template(_("Google's content filter blocked the answer (%1)."),
+                        require("koassistant.ui.settings_schema").pathOf("gemini_safety"))
                 end
                 return false, msg
             end

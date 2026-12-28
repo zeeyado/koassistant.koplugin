@@ -7,8 +7,8 @@ S.features({ image_gen_provider = "openai", api_keys = { openai = W.FAKE.openai 
 local ui = S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
 
--- Settings → Advanced → Image Generation, Provider set to OpenAI
-S.menuPath({ "KOAssistant", "Advanced", "Image Generation" })
+-- Settings → Images, Provider set to OpenAI
+S.menuPath({ "KOAssistant", "Images" })
 S.note("rows:", table.concat(S.menuRows(), " | "))
 S.wiki("image-generation-settings.png")
 S.wiki("image_gen_settings.png")

@@ -376,7 +376,7 @@ S.check(hit and hit.entry.list_row and words(hit) == "Tamsin finds the cracked l
 S.closeAll()
 
 -- ── 6. The setting, as a reader changes it ──────────────────────────────────
-S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Roomy" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Roomy" } })
 S.menuTap("Names only")
 S.closeMenu()
 menu = openXray()
@@ -411,7 +411,7 @@ S.check(hit and not hit.entry.list_row and words(hit) == "  Tamsin Vael|Cast"
     "the lookup's list across X-Rays is KOReader's own list again (" .. words(hit) .. ")")
 S.closeAll()
 -- Compact: the name at the list's size, as many described rows as two lines allow
-S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Names Only" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Names Only" } })
 S.menuTap("Compact (more entries on a page)")
 S.closeMenu()
 menu = openXray()
@@ -429,7 +429,7 @@ S.check(words(first) == "Tamsin Vael|  ·  |Orchard warden|… has come inland t
 S.closeAll()
 
 -- Two lines: more of each description, in a box of two lines
-S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Compact" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Compact" } })
 S.menuTap("Two lines of description")
 S.closeMenu()
 menu = openXray()
@@ -463,7 +463,7 @@ S.check(two_seen >= menu.perpage - 1 and two_ok, "every row's name and descripti
     .. two_seen .. " rows)")
 S.closeAll()
 
-S.menuPath({ "KOAssistant", "Reading & Library", "X-Ray", { "^Entry Lists: Two Lines" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Two Lines" } })
 S.menuTap("Roomy (a larger name, a line of description)")
 S.closeMenu()
 menu = openXray()

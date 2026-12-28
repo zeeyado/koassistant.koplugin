@@ -293,8 +293,9 @@ function DataAccess.refuse(plugin, spec)
         text = T(_("%1 needs %2, which is set to Never for this book (Book Settings → Privacy & Data)."),
             spec.action_name or _("This action"), name:lower())
     elseif spec.layer == "trusted" then
-        text = T(_("%1 needs %2, which is set to Never for trusted providers (Settings → Privacy & Data → What trusted providers may use)."),
-            spec.action_name or _("This action"), name:lower())
+        text = T(_("%1 needs %2, which is set to Never for trusted providers (%3)."),
+            spec.action_name or _("This action"), name:lower(),
+            require("koassistant.ui.settings_schema").pathOf("trusted_column"))
     else
         text = T(_("%1 needs %2, which is set to Never for all books (Settings → Privacy & Data)."),
             spec.action_name or _("This action"), name:lower())

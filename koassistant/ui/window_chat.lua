@@ -801,8 +801,8 @@ function WindowChat.modeLabel(mode, kind)
     return _("Whole text when short, else the paragraph")
 end
 
---- The reader's default for a new chat or run (Settings → Menus & Buttons →
---- Text Sent Along from a Window)
+--- The reader's default for a new chat or run (the setting Text Sent Along
+--- from a Window)
 function WindowChat.defaultMode(features)
     local mode = features and features.window_selection_context
     for _i, m in ipairs(WindowChat.MODES) do
@@ -1228,7 +1228,7 @@ function WindowChat.pickContext(cfg, o)
 end
 
 --- A long press on the chip: the window every button of the toolbar has (hold_window.lua),
---- with what goes along from a window by default (Settings → Menus & Buttons → Text Sent
+--- with what goes along from a window by default (the setting Text Sent
 --- Along from a Window), for a chat started on words selected in one and for an action run
 --- on them. A pick is the setting; a chat the reader has made no pick for takes it at once.
 function WindowChat.pickDefault(cfg, o)
@@ -1267,7 +1267,7 @@ function WindowChat.pickDefault(cfg, o)
             return require("koassistant.ui.action_hold").place(plugin, win,
                 { surface = "toolbar", id = "scope", on_change = o.refresh })
         end,
-        settings = "menus_and_buttons", back = o.refresh,
+        settings = "window_selection", back = o.refresh,
         on_close = function(changed)
             if changed and o.refresh then o.refresh() end
         end,

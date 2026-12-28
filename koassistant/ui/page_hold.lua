@@ -28,7 +28,7 @@ local PageHold = {}
 --- What the reader picks from, for all books and for one.
 PageHold.CHOICES = {
     { value = "off", label = _("Off") },
-    { value = "no_text", label = _("On pages without text") },
+    { value = "no_text", label = _("On pages without text"), short = _("Pages without text") },
     { value = "always", label = _("On every page") },
 }
 

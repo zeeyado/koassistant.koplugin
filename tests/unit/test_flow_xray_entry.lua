@@ -334,7 +334,7 @@ TestRunner:test("Illustrate… is there with no key at all: the tap asks who dra
         ui:tap("Illustrate…")
         TestRunner:assertTrue(spec == nil, "no picture popup before somebody can draw")
         TestRunner:assertEqual((ui:top().title:gsub("\n.*", "")), "OpenAI is your image provider, but it has no API key yet. "
-            .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
+            .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Images → Provider).")
         ui:tap("OpenAI (no key)")
         TestRunner:assertEqual(box.provider, "openai")
         -- left without a key: the question is back

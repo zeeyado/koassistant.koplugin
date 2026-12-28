@@ -107,7 +107,7 @@ local function cut(name)
     return main_src:sub(s + 1, e + 4)
 end
 local chunk = table.concat({
-    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen = ...",
+    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen, SettingsSchema = ...",
     "local AskGPT = {}",
     cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
     cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
@@ -121,7 +121,8 @@ local wifi_on = true
 local configuration = {}  -- configuration.lua, as main.lua holds it
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, configuration,
     { isWifiOn = function() return wifi_on end },
-    { getWidth = function() return 1072 end, getHeight = function() return 1448 end })
+    { getWidth = function() return 1072 end, getHeight = function() return 1448 end },
+    require("koassistant.ui.settings_schema"))
 
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
@@ -247,7 +248,7 @@ TestRunner:test("Fetch models and Test provider name the region on a refused key
     p:startFetchModels("qwen")
     answer(1, 401, '{"error":{"message":"Invalid API-key provided."}}')
     TestRunner:assertTrue(topText():find(REGION, 1, true) ~= nil, "Fetch models: " .. topText())
-    TestRunner:assertTrue(topText():find("Settings → Advanced → Provider Settings", 1, true) ~= nil, "with the place")
+    TestRunner:assertTrue(topText():find("Settings → Model & Keys → Provider Settings", 1, true) ~= nil, "with the place")
     reset()
     p:startFetchModels("qwen")
     answer(1, 500, "")

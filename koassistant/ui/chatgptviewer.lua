@@ -1521,8 +1521,8 @@ local ChatGPTViewer = InputContainer:extend {
   configuration = nil,
 }
 
--- The script fonts' CSS rules for this window (Settings > Display Settings >
--- Rendering > Right-to-left text font for the Arabic face; the fixed faces for
+-- The script fonts' CSS rules for this window (the setting Right-to-left
+-- text font for the Arabic face; the fixed faces for
 -- Hebrew, Devanagari, Bengali and emoji; B558, B621), read from the window's
 -- own configuration so a chat opened before a change keeps its look. Second
 -- value: the folder the renderer reads those fonts from, for the widget's
@@ -4869,8 +4869,8 @@ end
 
 --- Whether a selection is looked up as a word (the dictionary flow) and not
 --- handled as a passage: one word, or up to the number of words the reader
---- set (features.short_selection_words: Highlight Settings, Short Selections
---- as a Word; off = one). THE rule for a selection in the book (the highlight
+--- set (features.short_selection_words: Short Selections as a Word;
+--- off = one). THE rule for a selection in the book (the highlight
 --- menu's wrapper in main.lua), a selection inside a KOAssistant window or
 --- one of KOReader's viewers, and the rows that open KOReader's dictionary.
 function ChatGPTViewer.countsAsWord(text, features)
@@ -6088,8 +6088,8 @@ local COPY_KINDS = {
   chat = { setting = "copy_content", default = "full" },
 }
 
--- The Settings screen the choices of a kind of window belong to
-local KIND_SCREENS = { dictionary = "dictionary_settings", translate = "translate_settings", chat = "chat_settings" }
+-- The Settings page the choices of a kind of window belong to
+local KIND_SCREENS = { dictionary = "dictionary_settings", translate = "translate_settings", chat = "content_format" }
 
 --- The kind of answer this window shows, for its note and for Copy. THE one
 --- place that says it: "dictionary" (a definition: the answer of a dictionary
@@ -6207,8 +6207,8 @@ end
 
 --- The way from a button's long press to the settings that button follows,
 --- over this window: a feature's quick panel where it has one (the same door
---- as in the Minimal Popup's menus), its Settings screen otherwise.
--- @param screen_id string the screen's id in the schema
+--- as in the Minimal Popup's menus), its Settings page otherwise.
+-- @param screen_id string the page's id in the schema
 -- @return table|nil { text, callback }; nil in a window that knows no plugin
 function ChatGPTViewer:settingsDoor(screen_id)
   local plugin = self._plugin
@@ -6220,7 +6220,8 @@ function ChatGPTViewer:settingsDoor(screen_id)
     }
   end
   return {
-    text = screen_id == "notebooks" and _("Notebook Settings…") or _("Chat & Export Settings…"),
+    text = screen_id == "notebooks" and _("Notebook Settings…")
+      or screen_id == "content_format" and _("Content Format…") or _("Saving & Exporting…"),
     callback = function() plugin:onKOAssistantSettings(screen_id) end,
   }
 end
@@ -6862,7 +6863,7 @@ function ChatGPTViewer:showExportDialog(pick)
     -- Show content picker first, then save (one setting for every kind of window)
     local anchor = self:_anchorToButton("export_chat")
     showContentPicker(_("Export Content"), nil, performSave, anchor,
-      self:standingRows("export_content", "chat_settings", anchor, function() self:showExportDialog(true) end),
+      self:standingRows("export_content", "content_format", anchor, function() self:showExportDialog(true) end),
       content_setting ~= "ask" and content_setting or nil)
   else
     -- Content is predetermined, save directly
@@ -6881,7 +6882,7 @@ function ChatGPTViewer:exportResult(pick)
       self:exportCacheContent()
     end
   end
-  local door = pick and self:settingsDoor("chat_settings")
+  local door = pick and self:settingsDoor("saving_and_exporting")
   if not door then return export() end
   local dialog
   local function row(text, run)
@@ -7981,8 +7982,8 @@ function ChatGPTViewer:showViewerSettings()
   -- double rule) below Reset to Defaults, which covers the rendering controls
   -- above it, not these.
   -- Its view and its quote come first (this chat's alone; buttons of its row
-  -- too, for who wants them there), then Window Size, the global setting
-  -- (Display Settings), surfaced here as a shortcut because this is where you
+  -- too, for who wants them there), then Window Size, the global setting,
+  -- surfaced here as a shortcut because this is where you
   -- notice you want the room: skipped on compact_view, which the setting does
   -- not govern, and on a full page, which has the whole screen.
   -- Show Excerpt (dictionary windows) is the Dictionary Settings toggle,
@@ -8164,7 +8165,7 @@ function ChatGPTViewer:toggleExcerpt()
   })
 end
 
--- Toggle the GLOBAL window size (Display Settings > Window Size) from the gear.
+-- Toggle the GLOBAL window size (the setting Window Size) from the gear.
 -- Sticky, not a per-window mode: the next chat, artifact, quiz and streaming
 -- dialog all follow it. The live window is rebuilt where it can be: a chat
 -- window through the _recreate_func its construction site wired, a saved
@@ -8257,67 +8258,14 @@ function ChatGPTViewer:_relabelButton(button_id, text)
   WindowButtons.relabel(self.button_table, button_id, text)
 end
 
--- Quote-visibility quick settings (recon 2g, 2026-08-17): the Show/Hide Quote
--- TAP stays per-chat; HOLD exposes the global defaults that seed new viewers
--- (the MD/TXT button's tap-per-chat / hold-global precedent). Writes the
--- settings truth, never this viewer's toggled state.
+-- A long press on Hide / Show Quote: the Settings' own row, for the chats to come (the
+-- tap is this chat's alone, as with the view switch)
 function ChatGPTViewer:showQuoteQuickSettings()
-  local function readGlobals()
-    local f
-    if self._plugin and self._plugin.settings then
-      f = self._plugin.settings:readSetting("features") or {}
-    else
-      f = self.configuration and self.configuration.features or {}
-    end
-    return f.hide_highlighted_text == true, f.hide_long_highlights ~= false
-  end
-  local function setGlobal(key, v)
-    if self.settings_callback then
-      self.settings_callback("features." .. key, v)
-    elseif self._plugin and self._plugin.settings then
-      local f = self._plugin.settings:readSetting("features") or {}
-      f[key] = v
-      self._plugin.settings:saveSetting("features", f)
-      self._plugin.settings:flush()
-      if self._plugin.updateConfigFromSettings then
-        self._plugin:updateConfigFromSettings()
-      end
-    end
-  end
-  local hide_default, hide_long = readGlobals()
-  local dialog
-  dialog = ButtonDialog:new{
-    shrink_unneeded_width = true,
-    anchor = self:_anchorToButton("toggle_highlight"),
-    title = _("Quote display (new chats)"),
-    buttons = {
-      {{
-        text = _("Hide quotes by default") .. ": " .. (hide_default and _("On") or _("Off")),
-        callback = function()
-          setGlobal("hide_highlighted_text", not hide_default)
-          UIManager:close(dialog)
-          self:showQuoteQuickSettings()
-        end,
-      }},
-      {{
-        -- Only consulted while the default above is Off (schema depends_on)
-        text = _("Auto-hide long quotes") .. ": " .. (hide_long and _("On") or _("Off")),
-        enabled = not hide_default,
-        callback = function()
-          setGlobal("hide_long_highlights", not hide_long)
-          UIManager:close(dialog)
-          self:showQuoteQuickSettings()
-        end,
-      }},
-      {{
-        text = _("Close"),
-        callback = function()
-          UIManager:close(dialog)
-        end,
-      }},
-    },
-  }
-  UIManager:show(dialog)
+  local QuickPanel = require("koassistant.ui.quick_panel")
+  local entry = self._plugin and QuickPanel.entry(self._plugin, "show_quote")
+  if not entry then return end
+  QuickPanel.list(self._plugin, _("Show Quote (new chats)"),
+    entry.menu_item.sub_item_table or entry.menu_item.sub_item_table_func(), nil, self:_anchorToButton("toggle_highlight"))
 end
 
 -- Quick display settings, opened by long-pressing the MD/TXT toggle (slice (e) note
@@ -8367,7 +8315,7 @@ function ChatGPTViewer:showRenderingQuickSettings()
         end,
       }},
       {{
-        text = _("Latest reply on new page") .. ": "
+        text = _("Latest Reply on New Page") .. ": "
           .. (not (self.configuration and self.configuration.features
                and self.configuration.features.chat_exchange_page_breaks == false)
               and _("On") or _("Off")),
@@ -8399,7 +8347,7 @@ function ChatGPTViewer:showRenderingQuickSettings()
         end,
       }},
       {{
-        text = _("Strip markdown in text mode") .. ": "
+        text = _("Strip Markdown in Plain Text") .. ": "
           .. (self.strip_markdown_in_text_mode and _("On") or _("Off")),
         callback = function()
           self.strip_markdown_in_text_mode = not self.strip_markdown_in_text_mode

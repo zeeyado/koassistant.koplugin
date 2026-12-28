@@ -218,7 +218,7 @@ local function pickItems(page)
     if level.settings then
         local here = PanelTiles.settingsPage(plugin, level.page)
         for _idx, row in ipairs(here.rows) do
-            items[#items + 1] = row.tile and tileItem(page, row.tile) or row.heading and headingItem(row.heading) or {
+            items[#items + 1] = row.tile and tileItem(page, row.tile) or {
                 text = row.name, list_row = { right = "▸", detail = row.holds },
                 callback = deeper(page, { settings = true, page = row.page }),
             }

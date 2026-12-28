@@ -4,8 +4,8 @@ local ModelConstraints = require("koassistant.request.model_constraints")
 local Constants = require("koassistant.core.constants")
 
 -- Settings Schema Definition
--- This file defines the structure and metadata for all KOAssistant plugin settings
--- Used by SettingsManager to generate menus - SINGLE SOURCE OF TRUTH
+-- The rows of all KOAssistant plugin settings, with their defaults - SINGLE SOURCE OF TRUTH.
+-- Used by SettingsManager to generate menus; settings_order.lua says where each row stands
 
 local ModelLists = require("koassistant.request.model_lists")
 
@@ -58,13 +58,13 @@ local function imageOpenProvider(plugin)
     end
 end
 
--- Whether the row of an open provider's model shows: the reader has a custom
--- provider that could draw, or picked another provider of theirs
-local function imageOpenModelRowShown(plugin)
-    local ImageGenerator = require("koassistant.images.image_generator")
-    local f = plugin.settings:readSetting("features") or {}
-    return #ImageGenerator.providerOptions(f) > 1 + #ImageGenerator.PROVIDERS
-        or imageOpenProvider(plugin) ~= nil
+-- Whose model the Model row shows: the provider that draws, and the row that has its
+-- list and its value (one of the six image_gen_model_* below); nil while none draws
+local function imageModelOf(plugin)
+    local open = imageOpenProvider(plugin)
+    if open then return open, "image_gen_model_custom" end
+    local provider = imageRowsProvider(plugin)
+    if ModelLists.getImageModels(provider) then return provider, "image_gen_model_" .. provider end
 end
 
 -- A model row's value: "Default (<model>)", or the model a pick sends (a
@@ -117,15 +117,15 @@ local IMAGE_DETAIL_OPTIONS = {
     { value = "best", text = _("Best") },
 }
 
--- The Content Filter setting (B879): one value with two doors, its row under
--- Provider Settings and one under Image Generation; the Gemini model menu
--- shows it too (main.lua). Constants.leastStrictFilter is its one reader. The
--- stored values keep their first names ("relaxed", "google").
+-- The Content Filter setting (B879): one row, on the Provider Settings page and
+-- again among the images'; the Gemini model menu shows it too (main.lua).
+-- Constants.leastStrictFilter is its one reader. The stored values keep their
+-- first names ("relaxed", "google").
 local CONTENT_FILTER_OPTIONS = {
     { value = "relaxed", text = _("Least strict (default)") },
     { value = "google", text = _("Provider default") },
 }
-local CONTENT_FILTER_HELP = _("Some providers let a request loosen their content filter, which can block an answer about a violent or sexual passage in a book, or refuse a picture of one.\n\nLeast strict asks for the loosest filter each of them offers: Gemini's adjustable filters off (answers and pictures), OpenAI's low moderation (pictures), and on Replicate a model's highest tolerance, or its safety checker off. Provider default sends none of this. The other providers have no such setting.\n\nWhat a provider always blocks stays blocked. This setting shows under Provider Settings and under Image Generation: it is one setting.")
+local CONTENT_FILTER_HELP = _("Some providers let a request loosen their content filter, which can block an answer about a violent or sexual passage in a book, or refuse a picture of one.\n\nLeast strict asks for the loosest filter each of them offers: Gemini's adjustable filters off (answers and pictures), OpenAI's low moderation (pictures), and on Replicate a model's highest tolerance, or its safety checker off. Provider default sends none of this. The other providers have no such setting.\n\nWhat a provider always blocks stays blocked.")
 local function contentFilterLabel(plugin)
     local f = plugin.settings:readSetting("features") or {}
     return T(_("Content Filter: %1"),
@@ -160,8 +160,6 @@ local function getModelList(provider, capability)
     return table.concat(models, "\n")
 end
 
--- Short Selections as a Word has two doors (Highlight Settings, Dictionary
--- Settings): one list of choices and one question for both
 local SHORT_SELECTION_OPTIONS = {
     { value = 1, label = _("Off") },
     { value = 2, label = _("Up to 2 words") },
@@ -176,7 +174,7 @@ local function shortSelectionsChanged(new_value, plugin)
 end
 
 -- The buttons under an entry of KOReader's dictionary in the Minimal Popup
--- (B1009): one list with two doors, Dictionary Settings and Menus & Buttons
+-- (B1009)
 local function dictPopupButtonsText(plugin)
     local f = plugin.settings:readSetting("features") or {}
     return T(_("Minimal Popup Buttons: %1"), #require("koassistant.ui.window_buttons").picked("dictionary", f))
@@ -193,8 +191,18 @@ local KOA_MARK_OPTIONS = {
 }
 
 local SettingsSchema = {
-    -- Menu items in display order (flat structure matching main menu)
-    items = {
+    -- Every row there is: its kind, its words, the setting behind it, its default, its
+    -- help. WHERE a row stands, and the pages with their names, is settings_order.lua's
+    -- alone: a group here ({ items = ... }) keeps the rows of one subject together and is
+    -- no page. The menu is laid out of both at the end of this file (`items`, `settings`).
+    --
+    -- One question over several stored values is ONE row (B1077): `of` = the ids of the
+    -- settings it stands for (they keep their path and default here and have no row),
+    -- `options[i].set` = what a pick writes, by those ids, and an option's `short` = its
+    -- words on the row itself. `foot` = rows at the end of its list (a number that belongs
+    -- to one of the choices). `turned` = a switch shown the other way round than it is
+    -- stored ("Disable ..." asked as "Save ...").
+    rows = {
         -- The two panels the gestures open, for readers without a gesture
         -- (B350); both rows close the menu, so the panel shows over the book
         {
@@ -284,7 +292,6 @@ local SettingsSchema = {
             -- "add all books in a folder" import.
             emoji = "\u{1F5C2}\u{FE0F}",
             callback = "showBookGroupsManager",
-            separator = true,
         },
 
         -- Finding a setting by a word of its name (B793): KOReader's own menu
@@ -307,7 +314,7 @@ local SettingsSchema = {
         {
             id = "provider_model",
             type = "submenu",
-            emoji = "🤖",
+            name = _("Model"),
             text_func = function(plugin)
                 return T(_("Model: %1 (%2)"), plugin:getCurrentModel(),
                     plugin:getProviderDisplayName(plugin:getCurrentProvider()))
@@ -321,21 +328,12 @@ local SettingsSchema = {
             -- methods — OpenAI Subscription's OAuth connect today, the planned
             -- item-25a subscription providers later.
             text = _("API Keys & Auth"),
-            emoji = "🔑",
             callback = "buildApiKeysMenu",
-            separator = true,
         },
-        -- Display Settings submenu
+        -- How an answer is shown, and the plugin's own look
         {
-            id = "display_settings",
-            type = "submenu",
-            text = _("Display Settings"),
-            emoji = "🎨",
             items = {
                 {
-                    id = "rendering_settings",
-                    type = "submenu",
-                    text = _("Rendering"),
                     items = {
                         {
                             id = "render_markdown",
@@ -393,15 +391,11 @@ local SettingsSchema = {
                             help_text = _("When opening a saved chat, jump to the newest reply instead of the top. Replies always land on the newest reply regardless of this setting. Independent of Latest Reply on New Page (that one changes the page layout; this one changes where an opened chat starts)."),
                         },
                         {
-                            id = "plain_text_options",
-                            type = "submenu",
-                            text = _("Plain Text Options"),
-                            separator = true,
                             items = {
                                 {
                                     id = "strip_markdown_in_text_mode",
                                     type = "toggle",
-                                    text = _("Apply Markdown Stripping"),
+                                    text = _("Strip Markdown in Plain Text"),
                                     path = "features.strip_markdown_in_text_mode",
                                     default = true,
                                     help_text = _("Convert markdown syntax to readable plain text (headers, lists, etc). Disable to show raw markdown."),
@@ -411,15 +405,13 @@ local SettingsSchema = {
                     },
                 },
                 {
-                    id = "emoji_settings",
-                    type = "submenu",
-                    text = _("Emoji"),
                     items = {
                         -- The bundled Noto Emoji font, installed from here (B397):
                         -- the wizard's installer, one copy (setup_wizard.lua)
                         {
                             id = "emoji_font",
                             type = "action",
+                            name = _("Emoji Font"),
                             text_func = function(plugin)
                                 local SetupWizard = require("koassistant.ui.setup_wizard")
                                 return SetupWizard.fontRowLabel(SetupWizard.readFontState())
@@ -427,7 +419,6 @@ local SettingsSchema = {
                             help_text = _("KOReader ships no emoji font, so the icons below show as empty boxes without one. This row installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font (KOReader restarts afterwards). Once it is there, the row shows the icons and asks whether you see them: a yes turns them on."),
                             callback = "showEmojiFontSetup",
                             keep_menu_open = true,
-                            separator = true,
                         },
                         {
                             id = "enable_emoji_icons",
@@ -443,7 +434,7 @@ local SettingsSchema = {
                             text = _("Emoji Panel Icons"),
                             path = "features.enable_emoji_panel_icons",
                             default = false,
-                            help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🤖 Model, 🎭 Behavior, 🌍 Languages, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🤖 Model, 🎭 Behavior, 🌍 Language, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
                         },
                         {
                             id = "enable_data_access_indicators",
@@ -458,26 +449,31 @@ local SettingsSchema = {
                     },
                 },
                 {
-                    id = "highlight_display_settings",
-                    type = "submenu",
-                    text = _("Highlights"),
                     items = {
                         {
                             id = "hide_highlighted_text",
                             type = "toggle",
-                            text = _("Hide Highlighted Text"),
                             path = "features.hide_highlighted_text",
                             default = false,
-                            help_text = _("The passage a chat is about is left out above the answer. Show Quote in the chat's gear menu brings it back there."),
                         },
                         {
                             id = "hide_long_highlights",
                             type = "toggle",
-                            text = _("Hide Long Highlights"),
                             path = "features.hide_long_highlights",
                             default = true,
-                            help_text = _("A long passage is left out above the answer, a short one is shown."),
-                            depends_on = { id = "hide_highlighted_text", value = false },
+                        },
+                        {
+                            id = "show_quote",
+                            type = "dropdown",
+                            text = _("Show Quote"),
+                            of = { "hide_highlighted_text", "hide_long_highlights" },
+                            options = {
+                                { label = _("Always"), set = { hide_highlighted_text = false, hide_long_highlights = false } },
+                                { label = _("Only when short"), set = { hide_highlighted_text = false, hide_long_highlights = true } },
+                                { label = _("Never"), set = { hide_highlighted_text = true } },
+                            },
+                            foot = { "long_highlight_threshold" },
+                            help_text = _("Whether the passage a chat is about stands above the answer. Only when short: a long passage is left out. Show Quote in the chat's gear menu shows or hides it there."),
                         },
                         {
                             id = "long_highlight_threshold",
@@ -490,7 +486,7 @@ local SettingsSchema = {
                             max = 1000,
                             step = 10,
                             precision = "%d",
-                            depends_on = { id = "hide_long_highlights", value = true },
+                            depends_on = { { id = "hide_highlighted_text", value = false }, { id = "hide_long_highlights", value = true } },
                         },
                     },
                 },
@@ -514,7 +510,6 @@ local SettingsSchema = {
                             plugin:updateConfigFromSettings()
                         end
                     end,
-                    separator = true,
                 },
                 {
                     id = "plugin_ui_language",
@@ -569,37 +564,35 @@ local SettingsSchema = {
             },
         },
 
-        -- Chat & Export submenu
+        -- Chats: how they are saved, how an answer arrives, what goes into a copy or a file
         {
-            id = "chat_settings",
-            type = "submenu",
-            text = _("Chat & Export Settings"),
-            quick_text = _("Chats"),
-            emoji = "💬",
             items = {
                 {
                     id = "auto_save_all_chats",
                     type = "toggle",
-                    text = _("Auto-save All Chats"),
                     path = "features.auto_save_all_chats",
                     default = true,
-                    help_text = _("Every new chat is saved to Chat History by itself, and its replies with it."),
                 },
                 {
                     id = "auto_save_chats",
                     type = "toggle",
-                    text = _("Auto-save Continued Chats"),
                     path = "features.auto_save_chats",
                     default = true,
-                    help_text = _("The new replies of a chat that is already saved are saved by themselves."),
-                    depends_on = { id = "auto_save_all_chats", value = false },
-                    separator = true,
                 },
-                -- Streaming sub-menu
                 {
-                    id = "streaming_settings",
-                    type = "submenu",
-                    text = _("Streaming"),
+                    id = "auto_save",
+                    type = "dropdown",
+                    text = _("Auto-save Chats"),
+                    of = { "auto_save_all_chats", "auto_save_chats" },
+                    options = {
+                        { label = _("All chats"), set = { auto_save_all_chats = true } },
+                        { label = _("Continued chats only"), set = { auto_save_all_chats = false, auto_save_chats = true } },
+                        { label = _("Off"), set = { auto_save_all_chats = false, auto_save_chats = false } },
+                    },
+                    help_text = _("All chats: every new chat is saved to Chat History by itself, and its replies with it.\n\nContinued chats only: a new chat is saved when you tap Save. From then on its new replies are saved by themselves.\n\nOff: a chat and its new replies are saved only when you tap Save."),
+                },
+                -- Streaming
+                {
                     items = {
                         {
                             id = "enable_streaming",
@@ -674,7 +667,7 @@ local SettingsSchema = {
                         {
                             id = "stream_display_interval",
                             type = "spinner",
-                            text = _("Display Refresh Interval (ms)"),
+                            text = _("Stream Refresh Interval (ms)"),
                             path = "features.stream_display_interval",
                             default = 250,
                             min = 100,
@@ -692,9 +685,6 @@ local SettingsSchema = {
                 -- question's "Only notify from now on", the Background button's
                 -- long-press and the list's own row change the same value)
                 {
-                    id = "background_tasks_settings",
-                    type = "submenu",
-                    text = _("Background Tasks"),
                     items = {
                         {
                             id = "background_ready_picture",
@@ -730,7 +720,7 @@ local SettingsSchema = {
                             path = "features.background_ready_chat",
                             default = "ask",
                             options = require("koassistant.ui.background_tasks").WAYS,
-                            help_text = _("While a chat's answer is being written (a question you type, a reply, an action that answers in a chat), its window has a Background button beside Stop: tap it to go on reading. The popup where you pick an action's scope and source also has Run in background, which starts the action without a window. This row says how you are told when the answer is ready.\n\nAsk: a question with View and Later. Later keeps the chat under Background tasks.\n\nNotify: one line at the top of the page, and the chat waits under Background tasks until you open it.\n\nThe answer is saved the way your Auto-save settings say. With Auto-save All Chats off it waits unsaved: open it before you close KOReader, or it is gone.\n\nAnswers that come in the Minimal Popup or in a dictionary window have no such button.\n\nThe same choice is behind a long-press on the Background button and on Run in background."),
+                            help_text = _("While a chat's answer is being written (a question you type, a reply, an action that answers in a chat), its window has a Background button beside Stop: tap it to go on reading. The popup where you pick an action's scope and source also has Run in background, which starts the action without a window. This row says how you are told when the answer is ready.\n\nAsk: a question with View and Later. Later keeps the chat under Background tasks.\n\nNotify: one line at the top of the page, and the chat waits under Background tasks until you open it.\n\nThe answer is saved the way Auto-save Chats says. A new chat that is not saved by itself waits unsaved: open it before you close KOReader, or it is gone.\n\nAnswers that come in the Minimal Popup or in a dictionary window have no such button.\n\nThe same choice is behind a long-press on the Background button and on Run in background."),
                         },
                     },
                 },
@@ -739,9 +729,6 @@ local SettingsSchema = {
                 -- ("What It Turns Off…"). Check patterns: posture toggles are opt-out
                 -- (~= false), model mode is opt-in (default "none").
                 {
-                    id = "quick_answer_preset",
-                    type = "submenu",
-                    text = _("Quick Answer Preset"),
                     items = {
                         {
                             id = "quick_answer_default",
@@ -819,7 +806,6 @@ local SettingsSchema = {
                             help_text = _("Optionally change the AI behavior while Quick Answer is on: keep the current one (default), swap to its Mini variant (same style family when one exists), pin a specific behavior (the built-in Terse suits Quick Answer), or send none at all. Actions that pin a behavior are unaffected."),
                             callback = "showQuickPresetBehavior",
                             keep_menu_open = true,
-                            separator = true,
                         },
                         {
                             id = "quick_preset_model_mode",
@@ -856,14 +842,9 @@ local SettingsSchema = {
                     -- the single flip point for requests AND X-Ray promotion.
                     default = true,
                     help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. It is off by itself for a book marked Finished and for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual). Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
-                    separator = true,
                 },
-                -- Content Format submenu
+                -- Content Format
                 {
-                    id = "content_format",
-                    type = "submenu",
-                    text = _("Content Format"),
-                    quick_text = _("Chats"),
                     items = {
                         {
                             id = "export_style",
@@ -985,25 +966,11 @@ local SettingsSchema = {
             },
         },
 
-        -- Reading & Library settings
-        -- Chapter Quiz and X-Ray are nested submenus (2026-08-12 split — the flat
-        -- section ran 27 rows / 3 pages); recap reminder, end-of-book and library
-        -- scanning stay flat under their headers
+        -- Reading: the chapter quiz, the X-Ray, the reminders, the library
         {
-            id = "reading_and_library",
-            type = "submenu",
-            text = _("Reading & Library"),
-            emoji = "📖",
             items = {
-                -- Chapter Quiz (own submenu since the 2026-08-12 section split)
+                -- Chapter Quiz
                 {
-                    id = "chapter_quiz_menu",
-                    type = "submenu",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        return T(_("Chapter Quiz: %1"),
-                            f.enable_chapter_quiz == true and _("On") or _("Off"))
-                    end,
                     items = {
                         {
                             id = "enable_chapter_quiz",
@@ -1106,12 +1073,8 @@ local SettingsSchema = {
                         },
                     },
                 },
-                -- X-Ray settings home (2026-08-12 split): automation, checkpoints,
-                -- versions, and the spoiler mirror that steers checkpoint promotion
+                -- X-Ray
                 {
-                    id = "xray_settings_menu",
-                    type = "submenu",
-                    text = _("X-Ray"),
                     items = {
                         {
                             id = "xray_auto_update",
@@ -1162,7 +1125,6 @@ local SettingsSchema = {
                             path = "features.xray_auto_notify",
                             default = false,
                             help_text = _("Show a brief notification when a background X-Ray update or create starts and completes, and when a checkpoint is silently swapped in. Off = silent, except for one line when the X-Ray follows you to another place in the book after a jump (the X-Ray popup always shows the current coverage)."),
-                            separator = true,
                         },
                         {
                             id = "xray_ladder_chapter_snap",
@@ -1175,7 +1137,7 @@ local SettingsSchema = {
                         {
                             id = "xray_default_preset_picker",
                             type = "action",
-                            text = _("Preset for New X-Rays"),
+                            text = _("Preset"),
                             callback = "showXrayDefaultPresetPicker",
                             keep_menu_open = true,
                             help_text = _("One tap for the three settings below it: the categories a new X-Ray tracks, whether it keeps Current State (the section that says where things stand), and how much each entry carries. Who's who is the shortest and cheapest (the cast, one line each, no Current State); Characters only gives the cast a few sentences each; Reference is the default (people, places, ideas and terms); Everything adds the story arc; Light companion and Deep study change the depth as well. Each setting can still be changed on its own; the preset then reads Custom. A book can pick its own preset in Book Settings and a group in its Group Settings. Applies when an X-Ray is created or rebuilt."),
@@ -1183,7 +1145,7 @@ local SettingsSchema = {
                         {
                             id = "xray_default_categories_picker",
                             type = "action",
-                            text = _("Categories for New X-Rays"),
+                            text = _("Categories"),
                             callback = "showXrayDefaultCategoriesPicker",
                             keep_menu_open = true,
                             help_text = _("Which categories a new X-Ray tracks by default: people, places, ideas and terms unless changed here. The timeline (the story arc, or the key developments of a nonfiction book) can be added, and people alone is the lightest. The last checkbox, Current State, is the section that says where things stand (Current Position in nonfiction, the Conclusion of a whole-book X-Ray): every update rewrites it, so an X-Ray without it has shorter updates. Applies when an X-Ray is created or rebuilt; individual books can pick their own categories in Book Settings."),
@@ -1191,7 +1153,7 @@ local SettingsSchema = {
                         {
                             id = "xray_default_depth_picker",
                             type = "action",
-                            text = _("Depth of New X-Rays"),
+                            text = _("Depth"),
                             callback = "showXrayDefaultDepthPicker",
                             keep_menu_open = true,
                             help_text = _("How much each X-Ray entry carries by default. Light: one line per entry, only recurring figures and turning points, about half the cost. Standard: a few sentences per entry, everything the reader meets. Deep: longer entries, every figure and development, richer connections. Applies when an X-Ray is created or rebuilt; checkpoints and updates keep the depth the X-Ray was started with. Individual books can pick their own depth in Book Settings."),
@@ -1225,10 +1187,8 @@ local SettingsSchema = {
                         {
                             id = "xray_marking",
                             type = "toggle",
-                            text = _("Passive Marking"),
                             path = "features.xray_marking",
                             default = true,
-                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1237,6 +1197,26 @@ local SettingsSchema = {
                                     end)
                                 end
                             end,
+                        },
+                        {
+                            -- Whether names are marked, and how often. (A book keeps
+                            -- the two apart: Book Settings, Marking & lookup)
+                            id = "passive_marking",
+                            type = "dropdown",
+                            text = _("Passive Marking"),
+                            of = { "xray_marking", "xray_marking_density" },
+                            options = {
+                                { label = _("Off"), set = { xray_marking = false } },
+                                { label = _("Once per page"), set = { xray_marking = true, xray_marking_density = "first" } },
+                                { label = _("Only after 10 unseen pages"), short = _("After 10 unseen pages"),
+                                    set = { xray_marking = true, xray_marking_density = "10" } },
+                                { label = _("Only after 25 unseen pages"), short = _("After 25 unseen pages"),
+                                    set = { xray_marking = true, xray_marking_density = "25" } },
+                                { label = _("First appearance only"), set = { xray_marking = true, xray_marking_density = "once" } },
+                                { label = _("All occurrences"), set = { xray_marking = true, xray_marking_density = "all" } },
+                            },
+                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view.")
+                                .. "\n\n" .. _("How often an entity gets marked. Once per page marks its first occurrence on every page it appears. The unseen-pages options re-mark it only after it has been absent that long, so newly returning names stand out while constant companions stay quiet. First appearance marks it once in the whole book; all occurrences marks every one."),
                         },
                         {
                             id = "xray_marking_tap",
@@ -1257,10 +1237,8 @@ local SettingsSchema = {
                         {
                             id = "xray_show_ahead_entities",
                             type = "toggle",
-                            text = _("Upcoming Entities"),
                             path = "features.xray_show_ahead_entities",
                             default = true,
-                            help_text = _("Let marking, matching selections and entity cards recognize entities that first appear past your installed X-Ray coverage, using only the next checkpoint built past your reading position (never a later one). Identification only: such names get short-dash marks and a card that, by default, shows just the tapped name until you ask for the entry. Off = the plugin only knows entities up to your installed coverage."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1273,22 +1251,27 @@ local SettingsSchema = {
                         {
                             id = "xray_ahead_card",
                             type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Upcoming Entity Cards: %1"),
-                                    require("koassistant.books.book_settings").xrayAheadCardLabel(f.xray_ahead_card))
-                            end,
                             path = "features.xray_ahead_card",
                             default = "name",
                             options = {
                                 { value = "name", text = _("Name only, tap to show a one-line description") },
                                 { value = "entry", text = _("First sentence right away") },
                             },
-                            help_text = _("What the card shows first for an upcoming entity, known only from the next checkpoint built past your reading position. Name only shows the tapped name as written and its category; a tap on the card adds the entry's first sentence, and another tap opens the full entry after a confirmation, whatever the spoiler setting. First sentence right away skips the first step. When that checkpoint reaches more than about a third of the book past your page (one made of the whole book, while you are still near its start), its sentences were written knowing how things go on: the card then keeps to the name and category in both, and a tap asks before it opens the full entry. The confirmation box also offers Matching…, to stop a wrong underline without reading the entry. Can be overridden per book."),
-                            enabled_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return f.xray_show_ahead_entities ~= false
-                            end,
+                        },
+                        {
+                            id = "upcoming_entities",
+                            type = "dropdown",
+                            text = _("Upcoming Entities"),
+                            of = { "xray_show_ahead_entities", "xray_ahead_card" },
+                            options = {
+                                { label = _("Off"), set = { xray_show_ahead_entities = false } },
+                                { label = _("Name only, tap to show a one-line description"), short = _("Name only, tap to show"),
+                                    set = { xray_show_ahead_entities = true, xray_ahead_card = "name" } },
+                                { label = _("First sentence right away"), short = _("First sentence"),
+                                    set = { xray_show_ahead_entities = true, xray_ahead_card = "entry" } },
+                            },
+                            help_text = _("Let marking, matching selections and entity cards recognize entities that first appear past your installed X-Ray coverage, using only the next checkpoint built past your reading position (never a later one). Such names get short-dash marks. Off = the plugin only knows entities up to your installed coverage.")
+                                .. "\n\n" .. _("What the card shows first for an upcoming entity, known only from the next checkpoint built past your reading position. Name only shows the tapped name as written and its category; a tap on the card adds the entry's first sentence, and another tap opens the full entry after a confirmation, whatever the spoiler setting. First sentence right away skips the first step. When that checkpoint reaches more than about a third of the book past your page (one made of the whole book, while you are still near its start), its sentences were written knowing how things go on: the card then keeps to the name and category in both, and a tap asks before it opens the full entry. The confirmation box also offers Matching…, to stop a wrong underline without reading the entry. Can be overridden per book."),
                         },
                         {
                             id = "xray_card_length",
@@ -1343,10 +1326,8 @@ local SettingsSchema = {
                         {
                             id = "xray_card_landing",
                             type = "toggle",
-                            text = _("Entity Card First"),
                             path = "features.xray_card_landing",
                             default = true,
-                            help_text = _("Exact entity hits (tapping a marked word or a name on an entry's page, or selecting text that matches an entity) open a compact card first: the name, category and role, and a one-line identification, with the full entry a tap on the card away. An entity known only from the next checkpoint built past your reading position goes through stages instead (see Upcoming Entity Cards): its name, one line, then the full entry after a confirmation, whatever the spoiler setting. Off = open the full entry directly; an upcoming entity still goes through its stages."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1359,38 +1340,32 @@ local SettingsSchema = {
                         {
                             id = "xray_card_style",
                             type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.xray_card_style or "footnote"
-                                local labels = {
-                                    footnote = _("Footnote Panel"),
-                                    popup = _("Floating Popup"),
-                                }
-                                return T(_("Card Style: %1"), labels[mode] or mode)
-                            end,
                             path = "features.xray_card_style",
                             default = "footnote",
                             options = {
                                 { value = "footnote", text = _("Footnote panel (bottom of the screen)") },
                                 { value = "popup", text = _("Floating popup (near the tapped word)") },
                             },
-                            help_text = _("How the entity card is presented. The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup is a small window anchored next to the tapped word. In both, a tap on an underlined name in the card shows that entry's card, a tap on the rest of it opens the full entry (an upcoming entity's card moves to its next stage), and a tap outside closes it."),
+                        },
+                        {
+                            -- (one three-way value in Book Settings too, under this name)
+                            id = "exact_hits",
+                            type = "dropdown",
+                            text = _("Exact Hits Open"),
+                            of = { "xray_card_landing", "xray_card_style" },
+                            options = {
+                                { label = _("Footnote panel (bottom of the screen)"), short = _("Footnote panel"),
+                                    set = { xray_card_landing = true, xray_card_style = "footnote" } },
+                                { label = _("Floating popup (near the tapped word)"), short = _("Floating popup"),
+                                    set = { xray_card_landing = true, xray_card_style = "popup" } },
+                                { label = _("Full entry"), set = { xray_card_landing = false } },
+                            },
+                            help_text = _("What an exact hit opens: tapping a marked word or a name on an entry's page, or selecting text that matches an entity. The first two are a compact card: the name, category and role, and a one-line identification, with the full entry a tap on the card away. An entity known only from the next checkpoint built past your reading position goes through stages instead (see Upcoming Entities): its name, one line, then the full entry after a confirmation, whatever the spoiler setting. Full entry opens the entry's page directly; an upcoming entity still goes through its stages.")
+                                .. "\n\n" .. _("How the entity card is presented. The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup is a small window anchored next to the tapped word. In both, a tap on an underlined name in the card shows that entry's card, a tap on the rest of it opens the full entry (an upcoming entity's card moves to its next stage), and a tap outside closes it."),
                         },
                         {
                             id = "xray_marking_density",
                             type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.xray_marking_density or "10"
-                                local labels = {
-                                    all = _("All Occurrences"),
-                                    first = _("Once per Page"),
-                                    ["10"] = _("After 10 Unseen Pages"),
-                                    ["25"] = _("After 25 Unseen Pages"),
-                                    once = _("First Appearance Only"),
-                                }
-                                return T(_("Marking Density: %1"), labels[mode] or mode)
-                            end,
                             path = "features.xray_marking_density",
                             default = "10",
                             options = {
@@ -1400,7 +1375,6 @@ local SettingsSchema = {
                                 { value = "once", text = _("First appearance only") },
                                 { value = "all", text = _("All occurrences") },
                             },
-                            help_text = _("How often an entity gets marked. Once per page marks its first occurrence on every page it appears. The unseen-pages options re-mark it only after it has been absent that long, so newly returning names stand out while constant companions stay quiet. First appearance marks it once in the whole book; all occurrences marks every one."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1417,11 +1391,11 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 local mode = f.xray_marking_families or "all"
                                 local labels = {
-                                    all = _("All Entities"),
+                                    all = _("All"),
                                     people = _("People Only"),
                                     people_places = _("People & Places"),
                                 }
-                                return T(_("Mark: %1"), labels[mode] or mode)
+                                return T(_("Entities to Mark: %1"), labels[mode] or mode)
                             end,
                             path = "features.xray_marking_families",
                             default = "all",
@@ -1444,7 +1418,6 @@ local SettingsSchema = {
                             -- What a tap on X-Ray does (AskGPT:_xrayTapOpens)
                             id = "xray_button_opens",
                             type = "radio",
-                            quick = 1,
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("X-Ray Button Opens: %1"),
@@ -1461,7 +1434,6 @@ local SettingsSchema = {
                         {
                             id = "xray_entry_lists",
                             type = "radio",
-                            quick = 1,
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 local picked = f.xray_entry_lists
@@ -1484,7 +1456,6 @@ local SettingsSchema = {
                         {
                             id = "xray_appearances_rows",
                             type = "radio",
-                            quick = 1,
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 local mode = f.xray_appearances_rows or "compact"
@@ -1498,7 +1469,6 @@ local SettingsSchema = {
                                 { value = "follow_toc", text = _("Follow KOReader's ToC settings") },
                             },
                             help_text = _("Row density for the Chapter Appearances tree in the X-Ray browser. Compact fits 20 rows per page; the other option follows KOReader's own Table of Contents items-per-page and font-size settings."),
-                            separator = true,
                         },
                         {
                             id = "xray_versions_kept",
@@ -1511,7 +1481,6 @@ local SettingsSchema = {
                             step = 1,
                             precision = "%d",
                             help_text = _("Whenever an update or redo overwrites the X-Ray, the outgoing version is archived: browse, view, or restore them via \"All versions\" in the X-Ray popup and browser menu. This sets how many are kept per book. The one that was just replaced always stays; of the others, the versions covering the least of the book are dropped first, oldest first among equally covering ones. 0 stops archiving new versions; already-archived ones stay until you delete them or the X-Ray itself. A version you replace by installing another one is always kept. Checkpoints are stored separately and are never trimmed by this."),
-                            separator = true,
                         },
                         {
                             -- The page's buttons as one list (B943): ticked
@@ -1530,12 +1499,14 @@ local SettingsSchema = {
                         {
                             id = "xray_entry_connections",
                             type = "radio",
+                            name = _("Entry Page Connections"),
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Entry Page Connections: %1"),
                                     f.xray_entry_connections == "names" and _("Name Buttons") or _("One Button"))
                             end,
                             path = "features.xray_entry_connections",
+                            foot = { "xray_connection_buttons" },
                             default = "button",
                             options = {
                                 { value = "button", text = _("One button that opens their list") },
@@ -1554,30 +1525,29 @@ local SettingsSchema = {
                             step = 1,
                             precision = "%d",
                             help_text = _("With Entry Page Connections set to name buttons, an entry's page turns each of its connections into a tappable button. A richly connected character can carry dozens, which crowd the description off the screen. This caps how many BOXES the block of buttons may use: past it the last box opens the full list. Repeated links to the same entry are always collapsed, whatever this is set to. 0 draws that one box alone."),
-                            separator = true,
-                        },
-                        {
-                            id = "spoiler_free_chat_xray",
-                            type = "toggle",
-                            text = _("Spoiler Protection"),
-                            path = "features.spoiler_free_chat",
-                            default = true,
-                            help_text = _("Mirrors the Spoiler Protection setting in Chat & Export Settings. It also lives here because it steers X-Ray updates: when on, checkpoint installs follow your reading position; when off, the newest built checkpoint installs right away. Override per book in Book Settings (the Spoiler Protection and X-Ray updates rows)."),
                         },
                     },
                 },
                 -- Recap Reminder
                 {
-                    id = "recap_reminder_header",
-                    type = "header",
-                    text = _("Recap Reminder"),
-                },
-                {
                     id = "enable_recap_reminder",
                     type = "toggle",
-                    text = _("Remind to Recap on Book Open"),
                     path = "features.enable_recap_reminder",
                     default = false,
+                },
+                {
+                    id = "recap_reminder",
+                    type = "dropdown",
+                    text = _("Recap Reminder"),
+                    of = { "enable_recap_reminder" },
+                    options = {
+                        { label = _("Off"), set = { enable_recap_reminder = false } },
+                        { label = function(plugin)
+                            local days = (plugin.settings:readSetting("features") or {}).recap_reminder_days or 7
+                            return days == 1 and _("After 1 day") or T(_("After %1 days"), days)
+                        end, set = { enable_recap_reminder = true } },
+                    },
+                    foot = { "recap_reminder_days" },
                     help_text = _("Show a reminder to run Recap when you open a book you haven't read in a while."),
                 },
                 {
@@ -1592,14 +1562,8 @@ local SettingsSchema = {
                     precision = "%d",
                     help_text = _("Number of days since last reading before the reminder appears."),
                     depends_on = { id = "enable_recap_reminder", value = true },
-                    separator = true,
                 },
                 -- End of Book
-                {
-                    id = "end_of_book_header",
-                    type = "header",
-                    text = _("End of Book"),
-                },
                 {
                     id = "enable_end_of_book_suggestion",
                     type = "toggle",
@@ -1607,23 +1571,8 @@ local SettingsSchema = {
                     path = "features.enable_end_of_book_suggestion",
                     default = true,
                     help_text = _("When you reach the end of a book, offer to suggest what to read next from your library. Needs Library Scan allowed (Ask asks first) and a folder to suggest from: a default scan folder, or one you picked before."),
-                    separator = true,
                 },
                 -- Library
-                {
-                    id = "library_header",
-                    type = "header",
-                    text = _("Library"),
-                },
-                {
-                    id = "enable_library_scanning_reading",
-                    type = "dropdown",
-                    text = _("Library Scan"),
-                    path = "features.enable_library_scanning",
-                    default = false,
-                    options = PRIVACY_VALUE_OPTIONS,
-                    help_text = _("The same value as in Privacy & Data: whether the titles, authors and reading status of the books in your scan folders may go to the AI for the library actions. Ask (the default) asks at each run, showing the folders to tick; Allow sends without a question; Never refuses those actions. A library action lets you pick its folders for that run: the default scan folders below start ticked, and you can add others."),
-                },
                 {
                     id = "library_scan_folders_reading",
                     type = "submenu",
@@ -1659,14 +1608,8 @@ local SettingsSchema = {
             },
         },
 
-        -- AI Language Settings submenu
+        -- Languages
         {
-            id = "ai_language_settings",
-            type = "submenu",
-            text = _("AI Language Settings"),
-            -- 🌍 as on the panels' Languages tile; 🌐 is the web-search glyph
-            -- (action indicators, Web chip) and must not double as language
-            emoji = "🌍",
             items = {
                 {
                     id = "interaction_languages",
@@ -1733,7 +1676,7 @@ local SettingsSchema = {
                     text = _("Answer in the Book's Language"),
                     path = "features.answer_in_book_language",
                     default = false,
-                    help_text = _("Off by default. When on, a request about a book whose text is in one of Your Languages is answered in that language, as if it were the book's AI response language in Book Settings ▸ Languages: writing in another of your languages, or asking for one, still switches. The book's language is the Book text language picked there, else the one the book records. A book's own AI response language wins; translation and dictionary languages do not change."),
+                    help_text = _("Off by default. When on, a request about a book whose text is in one of Your Languages is answered in that language, as if it were the book's AI response language in Book Settings ▸ Language: writing in another of your languages, or asking for one, still switches. The book's language is the Book text language picked there, else the one the book records. A book's own AI response language wins; translation and dictionary languages do not change."),
                 },
                 {
                     id = "book_text_language",
@@ -1743,30 +1686,20 @@ local SettingsSchema = {
                     default = "off",
                     options = {
                         { value = "off", label = _("Off") },
-                        { value = "metadata", label = _("From the book's metadata") },
+                        { value = "metadata", label = _("From the book's metadata"), short = _("From metadata") },
                     },
-                    help_text = _("Off by default: most readers read and chat in one language. When on, Text Search tells the AI what language the book's text is in (from the book's metadata, when recorded), so it searches in that language even if you ask in another. Override per book or group in Book Settings ▸ Languages, where you can also pick or type a language."),
+                    help_text = _("Off by default: most readers read and chat in one language. When on, Text Search tells the AI what language the book's text is in (from the book's metadata, when recorded), so it searches in that language even if you ask in another. Override per book or group in Book Settings ▸ Language, where you can also pick or type a language."),
                 },
             },
         },
 
-        -- Dictionary Settings
+        -- Dictionary
         {
-            id = "dictionary_settings",
-            type = "submenu",
-            text = _("Dictionary Settings"),
-            quick_text = _("Dictionary"),
-            emoji = "📔",
             items = {
-                -- Grouped under headers (B785): the language row leads without
-                -- one (it names itself; with a "Language" header a later header
-                -- fell alone at the foot of the first page, ten rows a page).
-                -- (Popup visibility toggle + popup-actions manager live in
-                -- Menus & Buttons; behavior settings stay here)
                 {
                     id = "dictionary_language",
                     type = "submenu",
-                    quick = 1,
+                    name = _("Dictionary Language"),
                     text_func = function(plugin)
                         -- One name on every screen: "Dictionary Language" (it read
                         -- "Response Language" here alone, which Book Settings uses
@@ -1785,21 +1718,14 @@ local SettingsSchema = {
                     end,
                     callback = "buildDictionaryLanguageMenu",
                     help_text = _("The language dictionary answers are written in. It follows the Translation Language unless you pick another one here."),
-                    separator = true,
-                },
-                {
-                    id = "dictionary_start_header",
-                    type = "header",
-                    text = _("Starting a lookup"),
                 },
                 {
                     id = "dictionary_bypass_enabled",
                     type = "toggle",
-                    quick = 2,
                     text = _("Bypass KOReader Dictionary"),
                     path = "features.dictionary_bypass_enabled",
                     default = false,
-                    help_text = _("A long-press on a word runs the Bypass Action in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Turn it off and KOReader does its own thing again. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be toggled with a gesture."),
+                    help_text = _("A long-press on a word runs the action you pick here in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Turn it off and KOReader does its own thing again. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be toggled with a gesture."),
                     on_change = function(new_value, plugin)
                         -- Re-sync the bypass when setting changes
                         if plugin.syncDictionaryBypass then
@@ -1818,7 +1744,6 @@ local SettingsSchema = {
                 {
                     id = "dictionary_bypass_action",
                     type = "submenu",
-                    quick = 2,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local action_id = f.dictionary_bypass_action or "quick_define"
@@ -1827,31 +1752,23 @@ local SettingsSchema = {
                         return T(_("Bypass Action: %1"), name or T(_("%1 (no longer exists)"), action_id))
                     end,
                     callback = "buildDictionaryBypassActionMenu",
-                    help_text = _("The action a long-pressed word runs while the dictionary bypass is on. With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary. The AI button under KOReader's dictionary in the Minimal Popup runs this action too (Buttons in the Popup, below), whether the bypass is on or off."),
+                    help_text = _("The action a long-pressed word runs while the dictionary bypass is on. With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary. The AI button under KOReader's dictionary in the Minimal Popup runs this action too (Buttons in the Popup), whether the bypass is on or off."),
                 },
                 {
-                    -- A second door (B796) to Highlight Settings' row: the same
-                    -- key, list and question, so the two cannot differ
-                    id = "dictionary_short_selection_words",
-                    type = "dropdown",
-                    quick = 2,
-                    text = _("Short Selections as a Word"),
-                    path = "features.short_selection_words",
-                    default = 1,
-                    options = SHORT_SELECTION_OPTIONS,
-                    on_change = shortSelectionsChanged,
-                    help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Off by default. The same setting as Highlight Settings, Short Selections as a Word."),
-                    separator = true,
-                },
-                {
-                    id = "dictionary_sent_header",
-                    type = "header",
-                    text = _("What is sent"),
+                    -- Off, or the action that takes a long press on a word: the switch
+                    -- and its action as one list (dictionaryBypassItems)
+                    id = "dictionary_bypass",
+                    type = "submenu",
+                    text_func = function(plugin) return plugin:bypassLabel("dictionary") end,
+                    name = _("Dictionary Bypass"),
+                    of = { "dictionary_bypass_enabled", "dictionary_bypass_action" },
+                    callback = "dictionaryBypassItems",
+                    help_text = _("What a long-press on a word runs in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Off: KOReader does its own thing. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be switched with a gesture.")
+                        .. "\n\n" .. _("With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary. The AI button under KOReader's dictionary in the Minimal Popup (Buttons in the Popup) runs this action too, whether the bypass is on or off."),
                 },
                 {
                     id = "dictionary_context_mode",
                     type = "submenu",
-                    quick = 3,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         -- Must match BookSettings.resolveDictionaryContext (D1: "sentence")
@@ -1881,12 +1798,6 @@ local SettingsSchema = {
                         local f = plugin.settings:readSetting("features") or {}
                         return f.dictionary_context_mode == "characters"
                     end,
-                    separator = true,
-                },
-                {
-                    id = "dictionary_answer_header",
-                    type = "header",
-                    text = _("The answer"),
                 },
                 {
                     id = "dictionary_show_excerpt",
@@ -1914,17 +1825,15 @@ local SettingsSchema = {
                 },
                 {
                     -- KOReader's dictionaries in the Minimal Popup (B832;
-                    -- koassistant/ui/dict_popup.lua reads it per lookup). A
-                    -- second door: the Minimal Popup screen's row (the same key).
+                    -- koassistant/ui/dict_popup.lua reads it per lookup).
                     -- On the tile's long-press panel under a shorter name (B921)
                     id = "dictionary_in_popup",
                     type = "toggle",
-                    quick = 2,
                     quick_text = _("KOReader's Dictionary in the Popup"),
                     text = _("Show KOReader's Dictionary in the Minimal Popup"),
                     path = "features.dictionary_in_popup",
                     default = false,
-                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup (hold one for the first or the last), swipe left or right, or tap the dictionary's name for the list. Tap a link to another entry to look it up. Tap anywhere else in the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Minimal Popup → Show KOReader's Dictionary in the Minimal Popup."),
+                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup (hold one for the first or the last), swipe left or right, or tap the dictionary's name for the list. Tap a link to another entry to look it up. Tap anywhere else in the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Dictionary Bypass is on, a long-press runs its action instead. Off by default."),
                 },
                 {
                     -- B895: the popup's own choice; the note's is Headword in the Note
@@ -1968,47 +1877,6 @@ local SettingsSchema = {
                     help_text = _("When KOReader's dictionary shows in the Minimal Popup, a row of buttons stands under the definition: Wikipedia, Search in the book, Translate, your AI action for a word (hold it for your other actions), and More… for the rest. The popup is then one row taller and always equally wide. Off by default. Which buttons, and in which order: Minimal Popup Buttons, the next row. Also in the menu of the popup's + (hold it)."),
                 },
                 {
-                    -- A second door to Menus & Buttons' row: the same list
-                    id = "dictionary_popup_buttons",
-                    type = "action",
-                    text_func = dictPopupButtonsText,
-                    callback = "showDictPopupButtons",
-                    keep_menu_open = true,
-                    depends_on = { { id = "dictionary_in_popup", value = true }, { id = "dict_popup_row", value = true } },
-                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup: tick the ones you want on the row and move them into your order. The same list as Menus & Buttons, Window buttons, Minimal Popup Buttons."),
-                    separator = true,
-                },
-                {
-                    id = "dictionary_keep_header",
-                    type = "header",
-                    text = _("Keeping"),
-                },
-                {
-                    -- One list, two doors: the same list as under Saved Answers & Anki
-                    id = "dictionary_auto_note",
-                    type = "submenu",
-                    quick = 3,
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local n = 0
-                        for _k in pairs(Constants.resolveAutoNoteActions(f.auto_note_actions)) do n = n + 1 end
-                        if n == 0 then return _("Auto-save Answers as Notes: Off") end
-                        return T(_("Auto-save Answers as Notes: %1"), n)
-                    end,
-                    callback = "buildAutoNoteActionsMenu",
-                    help_text = _("Tick Quick Define or Dictionary here and every such answer for a word you long-press is saved automatically as a note on that word, with no tap. The same list as under Saved Answers & Anki, Auto-save Answers as Notes."),
-                },
-                {
-                    -- A second door (B796) to Menus & Buttons' row: the same key
-                    id = "dictionary_show_note",
-                    type = "toggle",
-                    text = _("Show +Note"),
-                    path = "features.show_note_in_dictionary",
-                    default = true,
-                    depends_on = { id = "enable_dictionary_hook", value = true },
-                    help_text = _("A +Note button in KOReader's dictionary popup, for a word you looked up in a book: it saves the definition on screen as a note on that word. No AI is used. The same switch as Menus & Buttons, Dictionary popup, Show +Note."),
-                },
-                {
                     id = "dict_selection_saves_note",
                     type = "toggle",
                     text = _("Selecting Part of a Definition Saves It"),
@@ -2030,7 +1898,7 @@ local SettingsSchema = {
                         { value = "always", label = _("Always") },
                         { value = "never", label = _("Never") },
                     },
-                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When you save a definition from KOReader's dictionary popup, the headword can stand above it in the note, on a line of its own: only when it is not the word in the book, always, or never. It is not written twice (a definition that starts with its headword, a second part of the same entry).\n\nIn the file for Anki the headword is never part of the Back. It has a column of its own, Headword (Saved Answers & Anki, Anki Columns, unticked at first), filled by the same choice."),
+                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When you save a definition from KOReader's dictionary popup, the headword can stand above it in the note, on a line of its own: only when it is not the word in the book, always, or never. It is not written twice (a definition that starts with its headword, a second part of the same entry).\n\nIn the file for Anki the headword is never part of the Back. It has a column of its own, Headword (Anki Columns, unticked at first), filled by the same choice."),
                 },
                 {
                     id = "dictionary_note_content",
@@ -2067,17 +1935,18 @@ local SettingsSchema = {
                 {
                     id = "dictionary_disable_auto_save",
                     type = "toggle",
-                    text = _("Disable Auto-save for Dictionary"),
+                    text = _("Save Lookups as Chats"),
                     path = "features.dictionary_disable_auto_save",
+                    turned = true,
                     default = true,
-                    help_text = _("On: the answers of dictionary actions (the tick on an action's page) are not saved as chats by themselves. Save one from the chat window, or write a reply, and it is a chat like any other. Off: they follow your general chat saving settings."),
+                    help_text = _("Off (the default): the answers of dictionary actions (the tick on an action's page) are not saved as chats by themselves. Save one from the chat window, or write a reply, and it is a chat like any other. On: they are saved as Auto-save Chats says."),
                 },
                 {
-                    -- Under Keeping (B796): whether a looked-up word is kept
-                    -- in KOReader's Vocabulary Builder
+                    -- Whether a looked-up word is kept in KOReader's Vocabulary
+                    -- Builder (B796)
                     id = "dictionary_bypass_vocab_add",
                     type = "toggle",
-                    text = _("Bypass: Follow Vocab Builder Auto-add"),
+                    text = _("Dictionary Bypass: Follow Vocab Builder Auto-add"),
                     path = "features.dictionary_bypass_vocab_add",
                     default = true,
                     help_text = _("When enabled, dictionary bypass follows KOReader's Vocabulary Builder auto-add setting. Disable if you use bypass for analysis of words you already know and don't want them added."),
@@ -2085,27 +1954,16 @@ local SettingsSchema = {
             },
         },
 
-        -- Translate Settings
+        -- Translate
         {
-            id = "translate_settings",
-            type = "submenu",
-            text = _("Translate Settings"),
-            quick_text = _("Translate"),
-            emoji = Constants.SIGNS.translate,
             items = {
                 -- Who translates (B785): the AI model, or KOReader's translator
                 -- with no AI. One value for all books; a book's own is in Book
-                -- Settings ▸ Languages and one run's in the hold menu
+                -- Settings ▸ Language and one run's in the hold menu
                 -- (BookSettings.resolveTranslateEngine reads all three).
-                {
-                    id = "translate_engine_header",
-                    type = "header",
-                    text = _("Translator and language"),
-                },
                 {
                     id = "translate_engine",
                     type = "dropdown",
-                    quick = 1,
                     quick_choices = true,
                     text = _("Translate With"),
                     path = "features.translate_engine",
@@ -2124,7 +1982,7 @@ local SettingsSchema = {
                 {
                     id = "translation_language",
                     type = "submenu",
-                    quick = 1,
+                    name = _("Translation Language"),
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         if require("koassistant.prompts.system_prompts").translationFollowsPrimary(f) then
@@ -2144,32 +2002,18 @@ local SettingsSchema = {
                 {
                     id = "translate_takeover_koreader",
                     type = "toggle",
-                    quick = 2,
                     text = _("Take Over KOReader's Translate"),
                     path = "features.translate_takeover_koreader",
                     default = false,
                     help_text = _("KOReader has a Translate of its own: a button in the highlight menu, a long-press action and Translate current page. With this on, each of them shows its translation in KOAssistant's popup or window instead of KOReader's, where you can keep it as a note with one tap.\n\nIt still translates with Google Translate, whatever Translate With says, and into the Translation Language above. So Translate can be Google's and Translate (KOA) your AI model's, side by side.\n\nOff: KOReader's own translation window. The Translate button in KOReader's dictionary window always stays KOReader's."),
-                    separator = true,
-                },
-                {
-                    id = "translate_sent_header",
-                    type = "header",
-                    text = _("What is sent"),
                 },
                 {
                     id = "translate_use_context",
                     type = "toggle",
-                    quick = 2,
                     text = _("Include Surrounding Context"),
                     path = "features.translate_use_context",
                     default = false,
-                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the Surrounding Context mode from Highlight Settings (sentence when that is off). For words you select inside a window (a footnote, a looked-up entry, an answer) it sends that window's text, as much as Menus & Buttons → Text Sent Along from a Window says. Never applies to full-page translation, and Google Translate is never given it."),
-                    separator = true,
-                },
-                {
-                    id = "translate_answer_header",
-                    type = "header",
-                    text = _("The answer"),
+                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the mode picked under Surrounding Context (sentence when that is off). For words you select inside a window (a footnote, a looked-up entry, an answer) it sends that window's text, as much as Text Sent Along from a Window says. Never applies to full-page translation, and Google Translate is never given it."),
                 },
                 {
                     id = "translate_enable_streaming",
@@ -2199,7 +2043,7 @@ local SettingsSchema = {
                     default = "hide_long",
                     help_text = _("Whether the text you translated is shown above the translation."),
                     options = {
-                        { value = "follow_global", text = _("Follow Global (Display Settings)") },
+                        { value = "follow_global", text = _("Follow Global (Show Quote)") },
                         { value = "always_hide", text = _("Always Hide") },
                         { value = "hide_long", text = _("Hide Long (by character count)") },
                         { value = "never_hide", text = _("Never Hide") },
@@ -2227,19 +2071,12 @@ local SettingsSchema = {
                     path = "features.translate_hide_full_page",
                     default = true,
                     help_text = _("Always hide original text for full page translations. Overrides all other visibility settings when enabled. Disable to use your normal Original Text setting above."),
-                    separator = true,
                 },
                 {
-                    id = "translate_keep_header",
-                    type = "header",
-                    text = _("Keeping"),
-                },
-                {
-                    -- One value, two doors: Translate's place on the list under
-                    -- Saved Answers & Anki (Auto-save Answers as Notes)
+                    -- One value, two doors: Translate's place on the list of
+                    -- Auto-save Answers as Notes
                     id = "translate_auto_note",
                     type = "action",
-                    quick = 2,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         if Constants.resolveAutoNoteActions(f.auto_note_actions).translate then
@@ -2249,7 +2086,7 @@ local SettingsSchema = {
                     end,
                     callback = "toggleAutoNoteTranslate",
                     keep_menu_open = true,
-                    help_text = _("Every translation of text you select is saved automatically as a note on that text, with no tap. The same switch as Translate under Saved Answers & Anki, Auto-save Answers as Notes."),
+                    help_text = _("Every translation of text you select is saved automatically as a note on that text, with no tap. The same switch as Translate in the list of Auto-save Answers as Notes."),
                 },
                 {
                     id = "translate_note_content",
@@ -2287,20 +2124,17 @@ local SettingsSchema = {
                 {
                     id = "translate_disable_auto_save",
                     type = "toggle",
-                    text = _("Disable Auto-Save for Translate"),
+                    text = _("Save Translations as Chats"),
                     path = "features.translate_disable_auto_save",
+                    turned = true,
                     default = true,
-                    help_text = _("Translations are not auto-saved. Save manually via → Chat button."),
+                    help_text = _("Off (the default): a translation is not saved as a chat by itself; the → Chat button opens it as one. On: translations are saved as Auto-save Chats says."),
                 },
             },
         },
 
         -- Minimal Popup (chrome-less anchored response popup — registered actions only)
         {
-            id = "minimal_popup_settings",
-            type = "submenu",
-            text = _("Minimal Popup"),
-            emoji = "💭",
             items = {
                 {
                     id = "minimal_popup_mode",
@@ -2313,7 +2147,6 @@ local SettingsSchema = {
                     -- written once, in Constants, and Constants.minimalPopupMode
                     -- is the one read.
                     default = Constants.DEFAULT_MINIMAL_POPUP_MODE,
-                    quick = 1,
                     quick_choices = true,
                     options = {
                         { value = "off", label = _("Off") },
@@ -2328,7 +2161,6 @@ local SettingsSchema = {
                     text = _("Popup Style"),
                     path = "features.minimal_popup_style",
                     default = "box",
-                    quick = 1,
                     quick_choices = true,
                     options = {
                         { value = "box", label = _("Floating box (near the selection)"), short = _("Floating box") },
@@ -2345,7 +2177,6 @@ local SettingsSchema = {
                     text = _("Popup Font Size"),
                     path = "features.minimal_popup_font_size",
                     default = "window",
-                    quick = 1,
                     options = {
                         { value = "window", label = _("As the chat window") },
                         { value = 14, label = "14" },
@@ -2362,34 +2193,8 @@ local SettingsSchema = {
                     help_text = _("The text size in the Minimal Popup alone. 'As the chat window' uses the chat window's Font Size. The popup's own menus (a long-press on its + or tick, the menu of a saved answer) set it too, in steps of one."),
                 },
                 {
-                    -- A second door to the saved answers' switch (the row
-                    -- kept_answer_popup of Saved Answers & Anki: the same
-                    -- key): it is about this popup, and it holds whatever the
-                    -- view above says, which is why it stands beside it. Not
-                    -- in the window a long press on the popup's tile opens (no
-                    -- `quick`): it is set once
-                    id = "minimal_popup_kept_answers",
-                    type = "toggle",
-                    text = _("Show Saved Answers in the Minimal Popup"),
-                    path = "features.kept_answer_popup",
-                    default = true,
-                    help_text = _("A tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the minimal popup, beside the passage. It applies to every saved answer, also while the view above is Off: that one is about new answers. Off: KOReader's note window opens at once. The same switch as Saved Answers & Anki → Show Saved Answers in the Minimal Popup."),
-                },
-                {
-                    -- A second door to Dictionary Settings' row (B832: the
-                    -- same key). It holds whatever the view above says: that
-                    -- one is about the answers of actions
-                    id = "minimal_popup_dictionary",
-                    type = "toggle",
-                    text = _("Show KOReader's Dictionary in the Minimal Popup"),
-                    path = "features.dictionary_in_popup",
-                    default = false,
-                    help_text = _("A long-press on a word shows the definitions of KOReader's own dictionaries in the Minimal Popup, beside the word, in place of KOReader's dictionary window. No AI is asked and nothing is sent. With several dictionaries, tap the arrows at the bottom of the popup (hold one for the first or the last), swipe left or right, or tap the dictionary's name for the list. Tap a link to another entry to look it up. Tap anywhere else in the popup to open KOReader's dictionary window for the same word; tap outside to close it. The + keeps the definition as the word's note. Wikipedia, a word with no definition and a word looked up inside KOReader's dictionary window open KOReader's window as before. While Bypass KOReader Dictionary is on, a long-press runs its action instead. Off by default. The same switch as Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup."),
-                },
-                {
                     id = "minimal_popup_actions",
                     type = "submenu",
-                    quick = 1,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local n = 0
@@ -2403,22 +2208,9 @@ local SettingsSchema = {
             },
         },
 
-        -- Highlight Settings
+        -- Text selection: what goes along with it, and what it does
         {
-            id = "highlight_settings",
-            type = "submenu",
-            text = _("Highlight Settings"),
-            quick_text = _("Highlight"),
-            emoji = "✏️",
             items = {
-                -- Under two headings (B796): what goes along with a selection,
-                -- and what selecting text does. What is kept of an answer and
-                -- the file for Anki have their own section, Saved Answers & Anki.
-                {
-                    id = "highlight_sent_header",
-                    type = "header",
-                    text = _("What is sent"),
-                },
                 {
                     id = "highlight_context_mode",
                     type = "dropdown",
@@ -2433,7 +2225,7 @@ local SettingsSchema = {
                         { value = "paragraph", label = _("Paragraph(s)") },
                         { value = "characters", label = _("Characters") },
                     },
-                    help_text = _("The text around a selection in the book that goes along with a question or an action about it (Explain, ELI5, Quick Explain and the like), so the AI reads your words in their place.\n\nSentence (the default): the sentence the selection stands in and the one before it. Paragraph(s) and Characters send more, or a set amount. None: the selection alone.\n\nNever more than 2000 characters, and only where your privacy settings let the text around what you tap be sent. Dictionary lookups have their own Context Mode in Dictionary Settings, Translate has its own switch in Translate Settings, and an action with a scope selection of its own is not affected. A book can have its own choice in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Menus & Buttons → Text Sent Along from a Window takes this setting's place."),
+                    help_text = _("The text around a selection in the book that goes along with a question or an action about it (Explain, ELI5, Quick Explain and the like), so the AI reads your words in their place.\n\nSentence (the default): the sentence the selection stands in and the one before it. Paragraph(s) and Characters send more, or a set amount. None: the selection alone.\n\nNever more than 2000 characters, and only where your privacy settings let the text around what you tap be sent. Dictionary lookups have their own Context Mode, Translate has its own switch (Include Surrounding Context), and an action with a scope selection of its own is not affected. A book can have its own choice in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Text Sent Along from a Window takes this setting's place."),
                 },
                 {
                     id = "highlight_context_direction",
@@ -2445,7 +2237,7 @@ local SettingsSchema = {
                         { value = "both", label = _("Both sides") },
                         { value = "before", label = _("Before the selection only") },
                     },
-                    help_text = _("Which side of the selection surrounding context is taken from. Also applies to dictionary context. While spoiler protection is on for a book, the after side is additionally limited by the next setting."),
+                    help_text = _("Which side of the selection surrounding context is taken from. Also applies to dictionary context. While spoiler protection is on for a book, the after side is additionally limited by Context Under Spoiler Protection."),
                 },
                 {
                     id = "spoiler_context_limit",
@@ -2454,9 +2246,9 @@ local SettingsSchema = {
                     path = "features.spoiler_context_limit",
                     default = "paragraph",
                     options = {
-                        { value = "selection", label = _("Nothing after the selection") },
-                        { value = "sentence", label = _("To the end of its sentence") },
-                        { value = "paragraph", label = _("To the end of its paragraph") },
+                        { value = "selection", label = _("Nothing after the selection"), short = _("Nothing after it") },
+                        { value = "sentence", label = _("To the end of its sentence"), short = _("Its sentence") },
+                        { value = "paragraph", label = _("To the end of its paragraph"), short = _("Its paragraph") },
                         { value = "off", label = _("No limit") },
                     },
                     help_text = _("How far past the selection context may reach while spoiler protection is on. The context window can otherwise include up to 1000 characters after the selection, which may be text you have not read yet; the sentence or paragraph you are selecting from is on the page in front of you. Applies to highlight and dictionary context."),
@@ -2490,12 +2282,6 @@ local SettingsSchema = {
                         local f = plugin.settings:readSetting("features") or {}
                         return f.highlight_context_mode == "characters"
                     end,
-                    separator = true,
-                },
-                {
-                    id = "highlight_selecting_header",
-                    type = "header",
-                    text = _("Selecting text"),
                 },
                 {
                     id = "highlight_bypass_enabled",
@@ -2503,7 +2289,7 @@ local SettingsSchema = {
                     text = _("Enable Highlight Bypass"),
                     path = "features.highlight_bypass_enabled",
                     default = false,
-                    help_text = _("Selecting text runs the Bypass Action at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Turn it off and KOReader does its own thing again. A very long press still opens the highlight menu. Can also be toggled with a gesture."),
+                    help_text = _("Selecting text runs the action you pick here at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Turn it off and KOReader does its own thing again. A very long press still opens the highlight menu. Can also be toggled with a gesture."),
                     on_change = function(new_value, plugin)
                         if new_value and plugin.warnIfLongPressBlocks then
                             plugin:warnIfLongPressBlocks("highlight")
@@ -2524,6 +2310,16 @@ local SettingsSchema = {
                     help_text = _("The action selected text runs while the highlight bypass is on."),
                 },
                 {
+                    -- (highlightBypassItems, as dictionary_bypass above)
+                    id = "highlight_bypass",
+                    type = "submenu",
+                    text_func = function(plugin) return plugin:bypassLabel("highlight") end,
+                    name = _("Highlight Bypass"),
+                    of = { "highlight_bypass_enabled", "highlight_bypass_action" },
+                    callback = "highlightBypassItems",
+                    help_text = _("What selecting text runs at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Off: KOReader does its own thing. A very long press still opens the highlight menu. Can also be switched with a gesture."),
+                },
+                {
                     -- What counts as a word (B791). KOReader has no count: a
                     -- word held in place is looked up, anything dragged is a
                     -- selection. Read through ChatGPTViewer.countsAsWord.
@@ -2537,11 +2333,6 @@ local SettingsSchema = {
                     help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it applies whatever KOReader's own Long-press on text is set to; a very long press still opens the highlight menu."),
                 },
                 {
-                    -- (B1099: what the small panel of its button in Quick Actions and
-                    -- in the highlight menu shows is made from this screen)
-                    id = "select_from_page_settings",
-                    type = "submenu",
-                    text = _("Select from Page"),
                     items = {
                         {
                             -- (B1039, koassistant/ui/page_hold.lua: a book can have its own,
@@ -2569,28 +2360,21 @@ local SettingsSchema = {
                             path = "features.picture_model",
                             default = false,
                             options = PICTURE_MODEL_OPTIONS,
-                            quick = 1,
                             help_text = _("The model for what you pick from a page with Select from Page: the actions you run on it, the chats you start about it, and the reading of a word for the dictionary.\n\nChat model (the default): the model you chat with. Another model…: any model that reads pictures, of a provider you have set up, from your favorites, your recent picks or the full list. A small, cheap one is often enough here. It does the whole job, from reading the picture to writing the answer, and the picture goes to its provider.\n\nAn action that has a model of its own keeps it, and so does a run or a chat you pick one for. A picture you attach to a chat goes to that chat's model."),
                         },
                     },
                 },
-                -- (Highlight-menu visibility toggles + actions manager live in
-                -- Menus & Buttons; behavior settings stay here)
             },
         },
 
-        -- Saved Answers & Anki (B796): what is kept as a highlight's note, how
-        -- a kept answer is shown again, and the file for Anki. These rows stood
-        -- in Highlight Settings; their ids, keys and values are as they were.
+        -- What is kept of an answer as a highlight's note, how a kept answer is
+        -- shown again, and the file for Anki (B796)
         {
-            id = "saved_answers_settings",
-            type = "submenu",
-            text = _("Saved Answers & Anki"),
-            emoji = "\u{1F516}",
             items = {
                 {
                     id = "auto_note_actions",
                     type = "submenu",
+                    name = _("Auto-save Answers as Notes"),
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local n = 0
@@ -2610,12 +2394,6 @@ local SettingsSchema = {
                     path = "features.kept_answer_popup",
                     default = true,
                     help_text = _("A tap on a highlighted passage whose note holds an answer KOAssistant saved shows the note in the minimal popup, beside the passage, with its formatting. It applies to every saved answer, whatever action it came from and whether or not the popup is on for new answers. Tap the popup for the note's menu: Edit note, Delete note, Highlight menu, KOReader's own note window, and where the answer came from. Off: KOReader's note window opens at once."),
-                    separator = true,
-                },
-                {
-                    id = "anki_file_header",
-                    type = "header",
-                    text = _("File for Anki"),
                 },
                 {
                     -- Which saved answers go into a book's file for Anki
@@ -2623,6 +2401,7 @@ local SettingsSchema = {
                     -- the file is in the Book Hub's menu)
                     id = "anki_export_actions",
                     type = "submenu",
+                    name = _("Answers Exported for Anki"),
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local n = 0
@@ -2659,12 +2438,8 @@ local SettingsSchema = {
             },
         },
 
-        -- Actions & Prompts submenu
+        -- Actions, behaviors and domains
         {
-            id = "actions_and_prompts",
-            type = "submenu",
-            text = _("Actions & Prompts"),
-            emoji = "🔧",
             items = {
                 {
                     id = "manage_actions",
@@ -2676,18 +2451,10 @@ local SettingsSchema = {
                 {
                     id = "manage_behaviors",
                     type = "action",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local selected = f.selected_behavior or "standard"
-                        -- Get display name for selected behavior
-                        local SystemPrompts = require("koassistant.prompts.system_prompts")
-                        local behavior = SystemPrompts.getBehaviorById(selected, f.custom_behaviors)
-                        local name = behavior and behavior.display_name or selected
-                        return T(_("Manage Behaviors (%1)"), name)
-                    end,
+                    text = _("Manage Behaviors"),
                     callback = "showBehaviorManager",
                     keep_menu_open = true,
-                    info_text = _("Select or create AI behavior styles that define how the AI communicates."),
+                    help_text = _("Select or create AI behavior styles that define how the AI communicates."),
                 },
                 {
                     id = "manage_domains",
@@ -2695,7 +2462,22 @@ local SettingsSchema = {
                     text = _("Manage Domains..."),
                     callback = "showDomainManager",
                     keep_menu_open = true,
-                    info_text = _("Manage knowledge domains. The selected domain applies globally or per book."),
+                    help_text = _("Manage knowledge domains. The selected domain applies globally or per book."),
+                },
+                {
+                    -- The behavior every request goes out with: its list is the
+                    -- manager's, where a tap picks one
+                    id = "default_behavior",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        local selected = f.selected_behavior or "standard"
+                        local behavior = require("koassistant.prompts.system_prompts").getBehaviorById(selected, f.custom_behaviors)
+                        return T(_("Behavior: %1"), behavior and behavior.display_name or selected)
+                    end,
+                    callback = "showBehaviorManager",
+                    keep_menu_open = true,
+                    help_text = _("How the AI writes and speaks: pick one of the behaviors, or make your own. An action can have its own."),
                 },
                 {
                     id = "default_domain",
@@ -2708,47 +2490,33 @@ local SettingsSchema = {
                             local d = DomainLoader.getDomainById(f.selected_domain, f.custom_domains or {})
                             name = d and (d.display_name or d.name) or f.selected_domain
                         end
-                        return T(_("Default Domain (%1)"), name)
+                        return T(_("Domain: %1"), name)
                     end,
                     callback = "showDomainSettingsEntry",
                     keep_menu_open = true,
-                    info_text = _("The default domain for AI requests. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
+                    help_text = _("The default domain for AI requests. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
                 },
                 {
                     -- What a text is (B973): the word the AI is told, the shape of a
                     -- new X-Ray, research, spoiler protection (books/work_type.lua)
                     id = "default_type",
                     type = "action",
+                    name = _("Type"),
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
-                        return T(_("Default Type (%1)"), require("koassistant.books.work_type").label(
+                        return T(_("Type: %1"), require("koassistant.books.work_type").label(
                             require("koassistant.books.book_settings").pickedType(nil, f).value))
                     end,
                     callback = "showDefaultTypePicker",
                     keep_menu_open = true,
-                    info_text = _("What your texts are: books, papers, articles, manuals, or a word of your own. The AI is told that word, and it decides what a new X-Ray holds and whether there is anything to spoil. Automatic goes by what the file itself says (a DOI, an ISBN, where it was saved from). A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
+                    help_text = _("What your texts are: books, papers, articles, manuals, or a word of your own. The AI is told that word, and it decides what a new X-Ray holds and whether there is anything to spoil. Automatic goes by what the file itself says (a DOI, an ISBN, where it was saved from). A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
                 },
             },
         },
 
-        -- Notebook Settings submenu
+        -- Notebook
         {
-            id = "notebooks",
-            type = "submenu",
-            text = _("Notebook Settings"),
-            quick_text = _("Notebook"),
-            emoji = "📓",
             items = {
-                {
-                    -- Not "browse_notebooks" — that id belongs to the main-menu
-                    -- row and getItemById requires uniqueness across the schema
-                    id = "browse_notebooks_settings",
-                    type = "action",
-                    text = _("Browse Notebooks..."),
-                    callback = "showNotebookBrowser",
-                    keep_menu_open = true,
-                    separator = true,
-                },
                 {
                     id = "notebook_content_format",
                     type = "dropdown",
@@ -2773,7 +2541,6 @@ local SettingsSchema = {
                         { value = "reader", label = _("KOReader") },
                     },
                     help_text = _("Chat Viewer shows notebook with editing and export buttons. KOReader opens as a full document with navigation."),
-                    separator = true,
                 },
                 -- Save Location
                 {
@@ -2819,19 +2586,11 @@ local SettingsSchema = {
                         end
                     end,
                 },
-                -- (Notebook entry-point toggles — highlight menu / file browser —
-                -- live in Menus & Buttons)
             },
         },
 
-        -- (Library Settings moved to Reading & Library section above)
-
-        -- Privacy & Data submenu
+        -- Privacy & Data
         {
-            id = "privacy_data",
-            type = "submenu",
-            text = _("Privacy & Data"),
-            emoji = "🔒",
             items = {
                 -- Trusted Providers
                 {
@@ -2840,17 +2599,12 @@ local SettingsSchema = {
                     text_func = function(plugin)
                         return plugin:trustedProvidersLabel()
                     end,
-                    help_text = _("Providers you trust (a local Ollama, say) follow their own column of values, \"What trusted providers may use\", Allow for everything unless you change it, so nothing is asked for requests that go to them. A book's own Never still wins.\n\nA standing Allow is also what background features (Automatic X-Ray, checkpoint builds) need: with a trusted provider they build without a question."),
+                    help_text = _("Providers you trust (a local Ollama, say) follow their own values (the rows below), Allow for everything unless you change it, so nothing is asked for requests that go to them. A book's own Never still wins.\n\nA standing Allow is also what background features (Automatic X-Ray, checkpoint builds) need: with a trusted provider they build without a question."),
                     callback = "showTrustedProvidersDialog",
                     keep_menu_open = true,
                 },
                 -- The trusted column (ruling 19 of 2026-10-14, shape B)
                 {
-                    id = "trusted_column",
-                    type = "submenu",
-                    text = _("What trusted providers may use"),
-                    quick_text = _("Trusted Providers"),
-                    help_text = _("The value of each kind of data for requests that go to a trusted provider. Allow by default: nothing is asked. Ask or Never here applies to trusted providers only; every other provider follows the rows below."),
                     items = {
                         { id = "trusted_book_text", type = "dropdown", text = _("Book text"), path = "features.trusted_book_text",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
@@ -2869,7 +2623,6 @@ local SettingsSchema = {
                         { id = "trusted_nearby_text", type = "dropdown", text = _("Text around what you tap"), path = "features.trusted_nearby_text",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                     },
-                    separator = true,
                 },
                 -- The presets (ruling 10 of 2026-10-14; one row since B499): the
                 -- row names the preset the values match, or Custom
@@ -2884,7 +2637,6 @@ local SettingsSchema = {
                     help_text = _("One tap sets every kind of data below for all books. Default (Ask) puts every value back to the one it ships with: Ask, with reading position and the text around what you tap sent, and Allow for trusted providers. Allow everything sends every kind without a question, book text included (it raises token costs). Block everything sets every kind to Never: only your question, the selected text and the book info go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Allow everything and Block everything leave the trusted providers' own values alone, and every preset keeps the books' own values and Book info. The row names the preset your values match, or Custom."),
                     callback = "showPrivacyPresetPicker",
                     keep_menu_open = true,
-                    separator = true,
                 },
                 -- The per-book values, made explicit (device note 2026-08-13)
                 {
@@ -2974,8 +2726,7 @@ local SettingsSchema = {
                     options = TRUSTED_VALUE_OPTIONS,
                     help_text = _("The bounded text around a selection (the context of a highlight or a dictionary lookup), your current page (page translate, the Scope chip's \"Current page\"), a picture of the page or a part of it (Select from Page) and the text around an image prompt: a few sentences or one page, never more. Allow by default; independent of book text, so a book can keep its text to itself while these still work."),
                 },
-                -- What the AI is told about the book (B500: from Chat & Export
-                -- Settings). Never asked; the presets leave it alone.
+                -- What the AI is told about the book (B500). Never asked; the presets leave it alone.
                 {
                     id = "book_info_in_chat",
                     type = "dropdown",
@@ -2989,18 +2740,9 @@ local SettingsSchema = {
                         { value = "full", label = _("Title, author & position") },
                     },
                     help_text = _("What the AI is told about the book with every request: the title, the author, and with \"Title, author & position\" your reading progress, chapter and page (when Reading position is on). Never asked, and the presets leave it alone. None sends nothing that names the book: no line with its title, and an action's own prompt says \"this text\" where it would name the title; actions that answer from what the AI knows about the book (About, Find Similar, Reviews…) cannot run then, and say so. Image prompts follow it too. Override per book in Book Settings → Privacy & Data; one chat can switch it with the gear menu's Send book info, one run with the hold menu's Without book info."),
-                    separator = true,
                 },
-                -- Text Extraction settings (moved from Advanced)
+                -- The book's own text: whether it may go, and how much of it
                 {
-                    id = "text_extraction",
-                    type = "submenu",
-                    text_func = function(plugin)
-                        local f = plugin.settings:readSetting("features") or {}
-                        local state = require("koassistant.request.privacy_gates").summary({ features = f }).book_text.state
-                        return T(_("Text Extraction (book text: %1)"),
-                            require("koassistant.books.book_settings").privacyStateLabel(state))
-                    end,
                     items = {
                         {
                             id = "enable_book_text_extraction",
@@ -3081,27 +2823,11 @@ local SettingsSchema = {
             },
         },
 
-        -- Menus & Buttons submenu (entry-points audit 2026-07-16, Option A): every
-        -- surface where KOAssistant appears gets one block — its visibility toggles
-        -- plus a link to its action manager. Settings PATHS are unchanged (placement
-        -- only); behavior-shaped settings stay in their feature sections.
+        -- Which buttons show where: for each surface KOAssistant appears on, its
+        -- switches and the list of its buttons. What a touch DOES is its feature's
         {
-            id = "menus_and_buttons",
-            type = "submenu",
-            text = _("Menus & Buttons"),
-            emoji = "🔌",
             items = {
-                {
-                    id = "integration_info",
-                    type = "header",
-                    text = _("Control where KOAssistant appears in KOReader"),
-                },
                 -- Highlight menu
-                {
-                    id = "highlight_menu_header",
-                    type = "header",
-                    text = _("Highlight menu"),
-                },
                 -- (No button of this menu has a switch of its own: each is an entry of
                 -- Highlight Menu Actions below. Generate Image's switch went on
                 -- 2026-08-13, Chat/Action's and Add to Notebook's with v0.27
@@ -3130,14 +2856,8 @@ local SettingsSchema = {
                     callback = "showHighlightMenuManager",
                     keep_menu_open = true,
                     help_text = _("Choose which of KOAssistant's buttons appear in the highlight menu, and in which order: your actions, Chat/Action, Add to Notebook, the model button (Switch model), Quick Answer and Select from Page. Changes take effect the next time the menu opens (up to 32 shown)."),
-                    separator = true,
                 },
                 -- Dictionary popup
-                {
-                    id = "dictionary_popup_header",
-                    type = "header",
-                    text = _("Dictionary popup"),
-                },
                 {
                     id = "enable_dictionary_hook",
                     type = "toggle",
@@ -3172,16 +2892,10 @@ local SettingsSchema = {
                     callback = "showDictionaryPopupManager",
                     keep_menu_open = true,
                     help_text = _("Configure which actions appear in the dictionary popup"),
-                    separator = true,
                 },
                 -- Input dialogs (A9 round 2 2026-08-17: the utility buttons
                 -- were the only input-dialog rows without a settings surface —
                 -- action rows have the managers, chips have Toolbar Buttons)
-                {
-                    id = "input_dialog_header",
-                    type = "header",
-                    text = _("Input dialogs"),
-                },
                 {
                     id = "show_artifacts_in_input",
                     type = "toggle",
@@ -3219,14 +2933,8 @@ local SettingsSchema = {
                     callback = "showToolbarButtons",
                     keep_menu_open = true,
                     help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every input window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Text, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
-                    separator = true,
                 },
                 -- File browser
-                {
-                    id = "file_browser_header",
-                    type = "header",
-                    text = _("File browser"),
-                },
                 {
                     id = "show_in_file_browser",
                     type = "toggle",
@@ -3252,29 +2960,25 @@ local SettingsSchema = {
                         end
                     end,
                 },
-                -- Utility-button toggles in POPUP ORDER (File Browser Items
-                -- round 2026-08-13); the File Browser Items manager mirrors
-                -- these rows — same features.* keys, both surfaces in sync
+                -- The menu's own buttons, in its order: switched in the list of File
+                -- Browser Items alone (`of` of that row; prompts_manager.lua has their
+                -- names)
                 {
                     id = "show_chat_action_in_file_browser",
                     type = "toggle",
-                    text = _("Show Chat/Action button"),
                     path = "features.show_chat_action_in_file_browser",
                     default = true,
-                    help_text = _("Show 'Chat/Action' button when long-pressing books in the file browser."),
                 },
                 {
                     id = "show_notebook_in_file_browser",
                     type = "toggle",
-                    text = _("Show Notebook button"),
                     path = "features.show_notebook_in_file_browser",
                     default = true,
-                    help_text = _("Show 'Notebook' button when long-pressing books in the file browser."),
                 },
                 {
                     id = "notebook_button_require_existing",
                     type = "toggle",
-                    text = _("Only for books with notebooks"),
+                    text = _("Notebook button only for books with notebooks"),
                     path = "features.notebook_button_require_existing",
                     default = true,
                     depends_on = { id = "show_notebook_in_file_browser", value = true },
@@ -3283,36 +2987,28 @@ local SettingsSchema = {
                 {
                     id = "show_chat_history_in_file_browser",
                     type = "toggle",
-                    text = _("Show Chat History button"),
                     path = "features.show_chat_history_in_file_browser",
                     default = true,
-                    help_text = _("Show 'Chat History' button when long-pressing books in the file browser. Only appears for books with saved chats."),
                 },
                 {
                     id = "show_artifacts_in_file_browser",
                     type = "toggle",
-                    text = _("Show View Artifacts button"),
                     path = "features.show_artifacts_in_file_browser",
                     default = true,
-                    help_text = _("Show 'View Artifacts' button when long-pressing books in the file browser. Only appears for books with artifacts."),
                 },
                 {
                     -- A4 follow-up (2026-08-11): the Book Hub utility button gets
                     -- the Notebook button's visibility-toggle shape
                     id = "show_book_hub_in_file_browser",
                     type = "toggle",
-                    text = _("Show Book Hub button"),
                     path = "features.show_book_hub_in_file_browser",
                     default = true,
-                    help_text = _("Show 'Book Hub' button when long-pressing books in the file browser."),
                 },
                 {
                     id = "show_book_settings_in_file_browser",
                     type = "toggle",
-                    text = _("Show Book Settings button"),
                     path = "features.show_book_settings_in_file_browser",
                     default = true,
-                    help_text = _("Show 'Book Settings' button when long-pressing books in the file browser."),
                 },
                 {
                     id = "show_folder_buttons_in_file_browser",
@@ -3335,17 +3031,15 @@ local SettingsSchema = {
                     id = "file_browser_actions",
                     type = "action",
                     text = _("File Browser Items"),
+                    of = {
+                        "show_chat_action_in_file_browser", "show_notebook_in_file_browser", "show_chat_history_in_file_browser",
+                        "show_artifacts_in_file_browser", "show_book_hub_in_file_browser", "show_book_settings_in_file_browser",
+                    },
                     callback = "showFileBrowserActionsManager",
                     keep_menu_open = true,
                     help_text = _("Choose which buttons and actions appear in the file browser long-press menu."),
-                    separator = true,
                 },
                 -- Panels
-                {
-                    id = "panels_header",
-                    type = "header",
-                    text = _("Panels"),
-                },
                 {
                     id = "all_panels",
                     type = "action",
@@ -3353,14 +3047,8 @@ local SettingsSchema = {
                     callback = "showPanels",
                     keep_menu_open = true,
                     help_text = _("Quick Settings, Quick Actions and panels of your own: what is on each (settings, actions, pages, chats and KOReader's own functions), in which order, and its gesture. New Panel… makes one. Each panel's own gear has the same."),
-                    separator = true,
                 },
                 -- Gestures
-                {
-                    id = "gestures_header",
-                    type = "header",
-                    text = _("Gestures"),
-                },
                 {
                     id = "show_in_gesture_menu",
                     type = "toggle",
@@ -3375,14 +3063,8 @@ local SettingsSchema = {
                             text = _("Please restart KOReader for this change to take effect."),
                         })
                     end,
-                    separator = true,
                 },
                 -- KOReader viewers
-                {
-                    id = "viewers_header",
-                    type = "header",
-                    text = _("Text selection in viewers"),
-                },
                 {
                     id = "enhance_text_selection",
                     type = "toggle",
@@ -3400,7 +3082,7 @@ local SettingsSchema = {
                     text = _("Selection Menu Actions"),
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as the next setting says, and its answer opens beside the selection where the Minimal Popup is on for it. Until you add or remove an action it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define, Quick Explain and Simplify by default), or the highlight menu's actions if you tick that row instead; moving rows changes their order alone. A long-press on a row of the menu itself runs the action another way once, or removes it from the menu."),
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as Text Sent Along from a Window says, and its answer opens beside the selection where the Minimal Popup is on for it. Until you add or remove an action it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define, Quick Explain and Simplify by default), or the highlight menu's actions if you tick that row instead; moving rows changes their order alone. A long-press on a row of the menu itself runs the action another way once, or removes it from the menu."),
                 },
                 {
                     -- How much of a window's own text goes along with a chat
@@ -3412,22 +3094,16 @@ local SettingsSchema = {
                     path = "features.window_selection_context",
                     default = "auto",
                     options = {
-                        { value = "auto", label = _("Whole text when short, else the paragraph") },
+                        { value = "auto", label = _("Whole text when short, else the paragraph"), short = _("Whole when short") },
                         { value = "whole", label = _("Whole text") },
                         { value = "paragraph", label = _("Paragraph") },
                         { value = "sentence", label = _("Sentence") },
                         { value = "none", label = _("Nothing") },
                     },
-                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 8,000 characters; up to 2,000 for a footnote, which is the book's own text) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none unless its own Include Surrounding Context is on, and dictionary actions take the words' sentence as Dictionary Settings say. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
-                    separator = true,
+                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 8,000 characters; up to 2,000 for a footnote, which is the book's own text) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none unless its own Include Surrounding Context is on, and dictionary actions take the words' sentence as their Context Mode says. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
                 },
                 -- The buttons under an answer (B744): which stand on the
                 -- window's row and in which order (window_buttons.lua)
-                {
-                    id = "window_buttons_header",
-                    type = "header",
-                    text = _("Window buttons"),
-                },
                 {
                     id = "chat_window_buttons",
                     type = "action",
@@ -3482,10 +3158,11 @@ local SettingsSchema = {
                     -- Minimal Popup (B1009): one row, there where it is switched on
                     id = "dict_popup_buttons",
                     type = "action",
+                    name = _("Minimal Popup Buttons"),
                     text_func = dictPopupButtonsText,
                     callback = "showDictPopupButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup (Dictionary Settings, Buttons in the Popup: off by default, and also switched at the foot of this list). Tick the ones you want on the row and move them into your order. As shipped: Wikipedia, Search, Translate, your AI action and More…. The AI action is the Bypass Action of Dictionary Settings: tap it to run it, hold it for your other actions for a word. What is not ticked, or does not fit on the row, is under More… in the popup: Highlight, Copy, +Vocab, another word, a chat about the definition, KOReader's own window. This list is also in the menu of the popup's + (a long press), and a long press on More… opens it."),
+                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup (Buttons in the Popup: off by default, and also switched at the foot of this list). Tick the ones you want on the row and move them into your order. As shipped: Wikipedia, Search, Translate, your AI action and More…. The AI action is the one of Dictionary Bypass: tap it to run it, hold it for your other actions for a word. What is not ticked, or does not fit on the row, is under More… in the popup: Highlight, Copy, +Vocab, another word, a chat about the definition, KOReader's own window. This list is also in the menu of the popup's + (a long press), and a long press on More… opens it."),
                 },
                 {
                     id = "window_button_rows",
@@ -3510,20 +3187,15 @@ local SettingsSchema = {
                     path = "features.window_button_icons",
                     default = true,
                     help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation, a generated image and KOReader's dictionary in the Minimal Popup. The buttons are equally wide then, whatever your language; Reply, → Chat, MD ON and your AI action keep their words. Hold an icon to see its name, or the choices behind it; More… in a window and the lists above show each icon beside its name. Turn this off for words on every button. The window an answer arrives in always has words. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
-                    separator = true,
                 },
-                -- (The old tail "Input dialog" header + gear-pointer info row is
-                -- gone since round 4 2026-08-17: superseded by the Input dialogs
-                -- section above — its id also collided with that section's header.)
             },
         },
 
-        -- Gestures (B489, 2026-10-19): the Gestures screen, a top-level row
+        -- Gestures (B489): the page of them all
         {
             id = "gestures_screen",
             type = "action",
-            text = _("Gestures"),
-            emoji = "👆",
+            text = _("Gestures…"),
             callback = "showGesturesScreen",
             keep_menu_open = true,
             help_text = _("Every panel, page, setting and action of KOAssistant that KOReader's gestures can open or run, with the gestures it has now. Tap one to give it any KOReader gesture (a gesture in use shows what holds it and can be replaced) or to remove one. Changes apply at once while KOReader's gesture plugin is loaded."),
@@ -3538,12 +3210,8 @@ local SettingsSchema = {
             keep_menu_open = true,
             help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows what it is set to."),
         },
-        -- Backup, Sync & Reset submenu
+        -- Backup, sync and reset
         {
-            id = "backup_and_reset",
-            type = "submenu",
-            text = _("Backup, Sync & Reset"),
-            emoji = "💾",
             items = {
                 {
                     id = "create_backup",
@@ -3565,22 +3233,12 @@ local SettingsSchema = {
                     id = "manage_backups",
                     type = "action",
                     text = _("View Backups"),
-                    help_text = _("Shows the backups on this device with their date and size. Tap one to view, restore or delete it."),
+                    help_text = _("Shows the backups on this device with their date and size. Tap one to view, restore or delete it. The files are in the folder koassistant_backups, in KOReader's own folder."),
                     callback = "showBackupListDialog",
                     keep_menu_open = true,
                 },
-                {
-                    id = "backup_settings_info",
-                    type = "header",
-                    text = _("Backups are stored in: koassistant_backups/"),
-                    separator = true,
-                },
                 -- Sync through a cloud folder (koassistant/storage/cloud_sync.lua)
                 {
-                    id = "device_sync",
-                    type = "submenu",
-                    text = _("Sync Between Devices"),
-                    separator = true,
                     items = {
                         {
                             id = "cloud_folder",
@@ -3647,13 +3305,9 @@ local SettingsSchema = {
                     path = "features.index_rebuild_on_start",
                     default = false,
                     help_text = _("Also run the index rebuild automatically after KOReader starts: at most once per day, only when scan folders are configured, quietly in the background."),
-                    separator = true,
                 },
-                -- Reset Settings submenu
+                -- Reset
                 {
-                    id = "reset_settings",
-                    type = "submenu",
-                    text = _("Reset Settings..."),
                     items = {
                         -- Quick: Settings only
                         {
@@ -3684,7 +3338,6 @@ local SettingsSchema = {
                             confirm = true,
                             confirm_text = _("Fresh start?\n\nResets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions, and the panels you made\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups.\n\nThe Setup Wizard is offered when it is done."),
                             callback = "quickResetFreshStart",
-                            separator = true,
                         },
                         -- Custom reset
                         {
@@ -3694,7 +3347,6 @@ local SettingsSchema = {
                             help_text = _("Opens a checklist to choose exactly what to reset:\n• Settings (all toggles and preferences)\n• Custom actions\n• Action edits\n• Action menus\n• Custom providers & models\n• Behaviors & domains\n• API keys (with warning)"),
                             callback = "showCustomResetDialog",
                             keep_menu_open = true,
-                            separator = true,
                         },
                         -- Clear chat history
                         {
@@ -3715,20 +3367,13 @@ local SettingsSchema = {
             },
         },
 
-        -- Advanced submenu
+        -- The model and what it may do, images, providers, debugging
         {
-            id = "advanced",
-            type = "submenu",
-            text = _("Advanced"),
-            emoji = "⚙️",
             items = {
                 -- Reasoning / Thinking — per-model reasoning system.
                 -- Global Minimal/Default/Maximum stance + optional per-model overrides
                 -- (features.reasoning_prefs), resolved in koassistant/request/model_constraints.lua.
                 {
-                    id = "reasoning_submenu",
-                    type = "submenu",
-                    text = _("Reasoning"),
                     items = {
                         -- Global stance (base layer for every model)
                         {
@@ -3750,7 +3395,6 @@ local SettingsSchema = {
                                 { value = "default", text = _("Default (let each model decide)"), short = _("Default") },
                                 { value = "maximum", text = _("Maximum (most reasoning)"), short = _("Maximum") },
                             },
-                            separator = true,
                         },
                         -- Per-model overrides (dynamic, callback-built submenu)
                         {
@@ -3758,17 +3402,16 @@ local SettingsSchema = {
                             type = "submenu",
                             text = _("Per-model reasoning"),
                             callback = "buildReasoningModelProviderMenu",
-                            separator = true,
                         },
                         -- The link at an answer's end (display only; More… has Show Reasoning whatever it says)
                         {
                             id = "show_reasoning_indicator",
                             type = "toggle",
-                            text = _("Show Link Under Answers"),
+                            text = _("Reasoning"),
+                            quick_text = _("Reasoning Link Under Answers"),
                             help_text = _("An answer the model reasoned for ends with the link \"Reasoning\". A tap on it shows what the model thought.\n\nOff: no link. Show Reasoning under More… still has it."),
                             path = "features.show_reasoning_indicator",
                             default = true,
-                            separator = true,
                         },
                     },
                 },
@@ -3801,7 +3444,6 @@ local SettingsSchema = {
                     -- the Model row without leaving the menu. The live per-model state rides on
                     -- suffix_func above, which is re-evaluated on every render.
                     help_text = _("Applies to free-form chat: most built-in actions set their own temperature.\nSome models ignore this setting or accept only a fixed value; the row says so when the current model is one of them."),
-                    separator = true,
                 },
                 -- Per-action model tiers (feature plan item 18e): actions carrying a
                 -- model_tier hint switch to a faster model of the SAME provider for
@@ -3826,19 +3468,10 @@ local SettingsSchema = {
                     type = "submenu",
                     text = _("Tier Models (Global)"),
                     callback = "buildGlobalTierMenu",
-                    separator = true,
                 },
-                -- Web Search submenu
+                -- Web Search
                 {
-                    id = "web_search_submenu",
-                    type = "submenu",
-                    text = _("Web Search"),
                     items = {
-                        {
-                            type = "info",
-                            text = T(_("Supported: %1 (other providers currently ignore this)"),
-                                ModelConstraints.getWebSearchProvidersLabel()),
-                        },
                         {
                             id = "enable_web_search",
                             type = "toggle",
@@ -3876,29 +3509,22 @@ local SettingsSchema = {
                                 { value = "thorough", text = _("Thorough (most searches)") },
                             },
                             depends_on = { id = "enable_web_search", value = true },
-                            separator = true,
                         },
                         {
                             id = "show_web_search_indicator",
                             type = "toggle",
-                            text = _("Show Link Under Answers"),
+                            text = _("Web Search"),
+                            quick_text = _("Web Search Link Under Answers"),
                             help_text = _("An answer the model searched the web for ends with the link \"Sources\" and their number. A tap on it lists the searches and the pages they found.\n\nOff: no link. Show Sources under More… still has them."),
                             path = "features.show_web_search_indicator",
                             default = true,
                         },
                     },
                 },
-                -- Text Search submenu (B950): the AI searches the open text itself
+                -- Text Search (B950): the AI searches the open text itself
                 -- (the book tools of the code; the keys keep their first names)
                 {
-                    id = "text_search_submenu",
-                    type = "submenu",
-                    text = _("Text Search"),
                     items = {
-                        {
-                            type = "info",
-                            text = Constants.textSearchLine(),
-                        },
                         {
                             -- Binary since the 2026-08-12 collapse (web-search model);
                             -- the old 3-way tools_posture migrates via _tools_binary_migrated
@@ -3984,12 +3610,12 @@ local SettingsSchema = {
                                 { value = true, text = _("Medium (64,000 characters)") },
                                 { value = "large", text = _("Large (128,000 characters)") },
                             },
-                            separator = true,
                         },
                         {
                             id = "show_book_tools_indicator",
                             type = "toggle",
-                            text = _("Show Link Under Answers"),
+                            text = _("Text Search"),
+                            quick_text = _("Text Search Link Under Answers"),
                             help_text = _("An answer the AI searched the text for ends with the link \"Text search\" and the number of lookups. A tap on it lists them.\n\nOff: no link. Show Sources under More… still has them."),
                             path = "features.show_book_tools_indicator",
                             default = true,
@@ -4004,16 +3630,9 @@ local SettingsSchema = {
                         },
                     },
                 },
-                -- Image Generation submenu (PR #96 polish)
+                -- Images
                 {
-                    id = "image_generation_submenu",
-                    type = "submenu",
-                    text = _("Image Generation"),
                     items = {
-                        {
-                            type = "info",
-                            text = _("Pictures from a highlight or your own words"),
-                        },
                         {
                             -- A list built when opened (main.lua
                             -- imageProviderItems): these choices, the reader's
@@ -4022,13 +3641,14 @@ local SettingsSchema = {
                             -- listed choices for the generated reference
                             id = "image_gen_provider",
                             type = "submenu",
+                            name = _("Provider"),
                             callback = "imageProviderItems",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
                                     .providerOptionText(f, f.image_gen_provider, plugin))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under Settings → API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image, or NanoGPT with z-image-turbo), and ends with Add custom provider..., for a server you have not added yet. Apart from Z.AI and NanoGPT, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Other provider model. A provider outside the four is never used for images unless you pick it.\n\nWhen nobody can make a picture yet (the provider in effect has no API key, or your chat provider is not one of those four), the first tap of Generate Image or Illustrate… asks who makes your images. You can add an API key right there, and the answer is saved here."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image, or NanoGPT with z-image-turbo), and ends with Add custom provider..., for a server you have not added yet. Apart from Z.AI and NanoGPT, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Model. A provider outside the four is never used for images unless you pick it.\n\nWhen nobody can make a picture yet (the provider in effect has no API key, or your chat provider is not one of those four), the first tap of Generate Image or Illustrate… asks who makes your images. You can add an API key right there, and the answer is saved here."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             options = {
@@ -4039,7 +3659,6 @@ local SettingsSchema = {
                                 { value = "openrouter", text = "OpenRouter" },
                                 { value = "replicate", text = "Replicate" },
                             },
-                            separator = true,
                         },
                         {
                             id = "image_gen_model_openai",
@@ -4107,19 +3726,13 @@ local SettingsSchema = {
                             end,
                             help_text = _("Replicate runs many makers' image models behind one API token. FLUX Schnell is the fastest; Z-Image Turbo, a small model of Alibaba's, is quick too (half a cent at Draft); Nano Banana 2.1 is Google's; FLUX 3.1 Image is Black Forest Labs' newest (about 1.5 cents at Draft), FLUX.2 Pro the one before; Seedream 5 Lite and Seedream 4.5 (4 cents) are ByteDance's; GPT Image 2.6 Flare is OpenAI's fast model; Qwen Image 3 Pro is Alibaba's.\n\nEnter a model ID… takes any other model by its ID on Replicate (owner/name): it is sent the prompt and an aspect ratio only, and Detail does not apply to it. Shape and Detail adapt to what a listed model takes."),
                             enabled_func = function(plugin) return imageRowsProvider(plugin) == "replicate" end,
-                            separator_func = function(plugin)
-                                -- the model rows end here unless the open provider's row follows
-                                return not imageOpenModelRowShown(plugin)
-                            end,
                         },
                         {
                             -- An open provider's image model (a custom provider,
                             -- B845 and PR #130; another provider of the reader's,
                             -- B851): the id its server names it by, or none (the
                             -- server's own). A submenu built when opened (main.lua
-                            -- customImageModelItems). Shown to a reader who has a
-                            -- custom provider that could draw or picked another
-                            -- provider.
+                            -- customImageModelItems)
                             id = "image_gen_model_custom",
                             type = "submenu",
                             callback = "customImageModelItems",
@@ -4129,9 +3742,35 @@ local SettingsSchema = {
                                     .customModelLabel(pick and f["image_gen_model_" .. pick]))
                             end,
                             help_text = _("The image model of a provider picked under Another provider…, or of a custom provider picked as Provider above, by the ID its server knows it by.\n\nServer default names no model, for a server that draws with its own (LocalAI). Most services need the ID."),
-                            visible_func = imageOpenModelRowShown,
                             enabled_func = function(plugin) return imageOpenProvider(plugin) ~= nil end,
-                            separator = true,
+                        },
+                        {
+                            -- One row for the six above: the model of the provider that
+                            -- draws, with that provider's own list. (The picture popup
+                            -- reads the six: image_options.lua)
+                            id = "image_gen_model",
+                            type = "submenu",
+                            name = _("Model"), quick_text = _("Image Model"),
+                            of = {
+                                "image_gen_model_openai", "image_gen_model_xai", "image_gen_model_gemini",
+                                "image_gen_model_openrouter", "image_gen_model_replicate", "image_gen_model_custom",
+                            },
+                            text_func = function(plugin)
+                                local provider, row = imageModelOf(plugin)
+                                if not provider then return T(_("Model: %1"), _("None")) end
+                                local stored = (plugin.settings:readSetting("features") or {})["image_gen_model_" .. provider]
+                                return T(_("Model: %1"), row == "image_gen_model_custom"
+                                    and require("koassistant.images.image_options").customModelLabel(stored)
+                                    or imageModelLabel(provider, stored))
+                            end,
+                            -- (whose list opens: the settings decide)
+                            list_of = function(plugin) return select(2, imageModelOf(plugin)) end,
+                            enabled_func = function(plugin) return imageModelOf(plugin) ~= nil end,
+                            help_text = function(plugin)
+                                local row = plugin and select(2, imageModelOf(plugin))
+                                if row then return require("koassistant.ui.settings_schema"):getItemById(row).help_text end
+                                return _("The model that draws, from the list of the provider picked above. Grayed out while no provider draws: none is picked, and your chat provider makes no images.")
+                            end,
                         },
                         {
                             id = "image_gen_shape",
@@ -4157,18 +3796,6 @@ local SettingsSchema = {
                             default = "draft",
                             options = IMAGE_DETAIL_OPTIONS,
                             enabled_func = function(plugin) return imageDetailApplies(plugin) end,
-                        },
-                        {
-                            -- A door to Provider Settings → Content Filter:
-                            -- the same value, choices and help text
-                            id = "image_content_filter",
-                            type = "radio",
-                            text_func = contentFilterLabel,
-                            help_text = CONTENT_FILTER_HELP,
-                            path = "features.gemini_safety",
-                            default = "relaxed",
-                            options = CONTENT_FILTER_OPTIONS,
-                            separator = true,
                         },
                         -- The prompt writer (image round S5, ruling R5: on by
                         -- default) and the style (S6). Opt-out: read ~= false
@@ -4239,7 +3866,6 @@ local SettingsSchema = {
                             path = "features.image_gen_layout",
                             default = "scene",
                             options = IMAGE_LAYOUT_OPTIONS,
-                            separator = true,
                         },
                         -- Prompt framing (2026-08-13): what surrounds the raw
                         -- selection in the prompt sent to the image API. Both
@@ -4268,7 +3894,6 @@ local SettingsSchema = {
                             callback = "showImageGenPromptTemplate",
                             keep_menu_open = true,
                             help_text = _("Shows what goes to the models, with your current settings applied: the prompt writer's instructions and the material it reads when Write the prompt with AI is on, and the plain prompt (the writer's fallback, or the prompt itself with the writer off). The prompt for a picture in your own words follows."),
-                            separator = true,
                         },
                         {
                             id = "generated_images_browser",
@@ -4282,9 +3907,6 @@ local SettingsSchema = {
                 },
                 -- Provider-specific settings
                 {
-                    id = "provider_settings",
-                    type = "submenu",
-                    text = _("Provider Settings"),
                     items = {
                         -- NOTE: the zai/qwen/kimi region rows and the Z.AI
                         -- search engine row are MIRRORED in the provider/model
@@ -4336,9 +3958,10 @@ local SettingsSchema = {
                         {
                             -- Every provider whose filter a request can loosen
                             -- (B879); it was Gemini's alone, and named so,
-                            -- until v0.27. Its door: Image Generation
+                            -- until v0.27
                             id = "gemini_safety",
                             type = "radio",
+                            name = _("Content Filter"),
                             text_func = contentFilterLabel,
                             help_text = CONTENT_FILTER_HELP,
                             path = "features.gemini_safety",
@@ -4446,7 +4069,6 @@ local SettingsSchema = {
                     default = "names",
                     help_text = _("How much of each request Show Debug in Chat shows."),
                     depends_on = { id = "show_debug_in_chat", value = true },
-                    separator = true,
                     options = {
                         { value = "minimal", text = _("Minimal (messages only)") },
                         { value = "names", text = _("Names (config summary)") },
@@ -4461,7 +4083,6 @@ local SettingsSchema = {
                     path = "features.debug_truncate_content",
                     default = true,
                     depends_on = { id = "debug", value = true },
-                    separator = true,
                 },
                 -- Asked at every page (request/right_to_left.lua): no restart, no cache to clear
                 {
@@ -4471,7 +4092,6 @@ local SettingsSchema = {
                     help_text = _("Puts Arabic, Persian, Urdu and Hebrew words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page lets a model read the picture. Turn it off if a page reads worse with it."),
                     path = "features.repair_right_to_left",
                     default = true,
-                    separator = true,
                 },
                 -- Story guides from BookOrbit (B840): the import's row on the X-Ray button.
                 -- Off since BookOrbit stopped sharing guide files (2026-12-11); a guide
@@ -4483,7 +4103,6 @@ local SettingsSchema = {
                     help_text = _("Adds Import a story guide… to the X-Ray button of a book that has no X-Ray of its own. A story guide describes a book's people chapter by chapter; BookOrbit, a self-hosted library app, saved its guides as .storyguide files. BookOrbit stopped sharing guide files in December 2026, so work on this is paused, but a guide file you already have can be imported. A guide you imported stays until you remove it from its menu."),
                     path = "features.story_guide_import",
                     default = false,
-                    separator = true,
                 },
                 {
                     id = "test_connection",
@@ -4530,26 +4149,16 @@ local SettingsSchema = {
     },
 
     -- Helper functions for schema usage
-    getItemById = function(self, item_id, items_list)
-        items_list = items_list or self.items
-        for _idx, item in ipairs(items_list) do
-            if item.id == item_id then
-                return item
-            end
-            -- Check submenu items
-            if item.type == "submenu" and item.items then
-                local found = self:getItemById(item_id, item.items)
-                if found then
-                    return found
-                end
-            end
-        end
-        return nil
+
+    --- A row or a page by its id: the one table there is of it. Also a setting that is
+    --- changed on another row (`of`)
+    getItemById = function(self, item_id)
+        return self.by_id[item_id]
     end,
 
     -- Get the path for dependency resolution
-    getItemPath = function(self, item_id, items_list)
-        local item = self:getItemById(item_id, items_list)
+    getItemPath = function(self, item_id)
+        local item = self:getItemById(item_id)
         if item then
             return item.path or item.id
         end
@@ -4613,7 +4222,7 @@ function SettingsSchema.getDefaults()
         end
     end
 
-    extractFromItems(SettingsSchema.items)
+    extractFromItems(SettingsSchema.rows)
     return defaults, unset
 end
 
@@ -4659,6 +4268,71 @@ function SettingsSchema.applyDefaults(features, preserve)
     new_features.behavior_migrated = true
 
     return new_features
+end
+
+-- The menu, laid out of the rows (settings_order.lua): `items` is all of it, `settings` the
+-- settings without what a tap opens (the plugin's own Settings window), by_id, above and
+-- holder as SettingsOrder.lay says
+do
+    local laid = require("koassistant.ui.settings_order").lay(SettingsSchema.rows)
+    SettingsSchema.settings = laid.settings
+    SettingsSchema.by_id, SettingsSchema.above, SettingsSchema.holder = laid.by_id, laid.above, laid.holder
+    SettingsSchema.items = laid.open
+    for _idx, item in ipairs(laid.settings) do table.insert(SettingsSchema.items, item) end
+end
+
+--- What a row or a page is called, without the value it may show behind its name
+--- ("Chapter Quiz: Off", "API Keys (2)"): a page's title, a tile's name, a path
+-- @param plugin nil: a row whose name is said with its value alone gets its id
+function SettingsSchema.nameOf(item, plugin)
+    if item.name or item.text then return item.name or item.text end
+    local text = plugin and item.text_func and item.text_func(plugin) or item.id
+    return ((text:match("^(.-): ") or text):gsub(" %([^)]*$", ""))
+end
+
+--- What a row's `depends_on` asks for, by the rows a reader sees.
+-- @return table { { row, needs = the entries of depends_on that are about it, and
+--   value = what it has to be on, or option = the choice that is all of that, where the
+--   row stands for several settings (nil: it has no such choice) }, ... }
+function SettingsSchema.needsOf(item)
+    local all = item.depends_on
+    all = type(all) == "table" and (all[1] and all or { all }) or {}
+    local out, about = {}, {}
+    for _idx, need in ipairs(all) do
+        local holder = SettingsSchema.holder[need.id]
+        local row = holder or SettingsSchema.by_id[need.id]
+        if not about[row] then
+            about[row] = { row = row, needs = {} }
+            out[#out + 1] = about[row]
+        end
+        table.insert(about[row].needs, need)
+        if not holder then about[row].value = need.value end
+    end
+    for _idx, one in ipairs(out) do
+        for _i, option in ipairs(one.value == nil and one.row.options or {}) do
+            local fits = true
+            for _j, need in ipairs(one.needs) do fits = fits and option.set[need.id] == need.value end
+            if fits and not one.option then one.option = option end
+        end
+    end
+    return out
+end
+
+--- Where a row or a page is, for a text that sends the reader there: "Settings → Dictionary
+--- → Notes & Saving". A setting that is changed on another row is there where that row is.
+--- Never typed by hand: a row that moves takes the texts with it, and in every language
+--- they are the menu's own words.
+-- @param id a row's or a page's; one whose words are worked out has a `name`
+function SettingsSchema.pathOf(id)
+    local item = SettingsSchema.holder[id] or SettingsSchema.by_id[id]
+    local names = { _("Settings") }
+    local function add(row)
+        -- (without the dots of a row that opens something)
+        names[#names + 1] = (SettingsSchema.nameOf(row):gsub("%.%.%.$", ""):gsub("…$", ""))
+    end
+    for _idx, page in ipairs(SettingsSchema.above[item.id] or {}) do add(page) end
+    add(item)
+    return table.concat(names, " → ")
 end
 
 return SettingsSchema
