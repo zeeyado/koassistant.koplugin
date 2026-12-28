@@ -72,9 +72,11 @@ local function reader(doc, page, toc)
     return { document = doc, view = { state = { page = page } }, toc = toc or { toc = {} } }
 end
 
--- KOReader's two number windows, as far as the module uses them: the buttons in `layout`, laid
--- out anew at every change of a number, close_callback at every way out, after the window is gone
+-- KOReader's two number windows, as far as the module uses them: the buttons, laid out anew at
+-- every change of a number, close_callback at every way out, after the window is gone. The rows go
+-- through mergeLayoutInVertical, into the window's `layout` on a device with a D-pad alone (`keys`)
 local shown = {}
+local keys = false
 local function top() return shown[#shown] end
 local Spin = {}
 Spin.__index = Spin
@@ -89,8 +91,15 @@ function Spin:onClose()
     if self.close_callback then self.close_callback() end
     return true
 end
+function Spin:mergeLayoutInVertical(rows)
+    for _idx, row in ipairs(rows.layout or {}) do self.layout[#self.layout + 1] = row end
+end
+function Spin:build(rows)
+    self.layout, self.buttons = {}, rows
+    self:mergeLayoutInVertical({ buttons_layout = rows, layout = keys and rows or nil })
+end
 function Spin:press(text)
-    for _idx, row in ipairs(self.layout) do
+    for _idx, row in ipairs(self.buttons) do
         for _j, button in ipairs(row) do
             if button.text == text then return button.callback() end
         end
@@ -99,7 +108,7 @@ function Spin:press(text)
 end
 function Spin:rows()
     local out = {}
-    for _idx, row in ipairs(self.layout) do
+    for _idx, row in ipairs(self.buttons) do
         for _j, button in ipairs(row) do out[#out + 1] = button.text end
     end
     return table.concat(out, " | ")
@@ -107,32 +116,33 @@ end
 local Double = Spin:extend{}
 function Double:update(left, right)
     self.left, self.right = left or self.left_value, right or self.right_value
-    self.layout = {}
+    local rows = {}
     if self.left_default and self.right_default then
-        self.layout[#self.layout + 1] = { { text = self.default_text,
+        rows[#rows + 1] = { { text = self.default_text,
             callback = function() self:update(self.left_default, self.right_default) end } }
     end
     if self.extra_text then
-        self.layout[#self.layout + 1] = { { text = self.extra_text, callback = function()
+        rows[#rows + 1] = { { text = self.extra_text, callback = function()
             self.extra_callback(self.left, self.right)
             self:onClose()
         end } }
     end
-    self.layout[#self.layout + 1] = {
+    rows[#rows + 1] = {
         { text = self.cancel_text, callback = function() self:onClose() end },
         { text = self.ok_text, callback = function()
             self.callback(self.left, self.right)
             self:onClose()
         end },
     }
+    self:build(rows)
 end
 local Single = Spin:extend{}
 function Single:update(value)
     self.value = value or self.value
-    self.layout = { {
+    self:build({ {
         { text = self.cancel_text, callback = function() self:onClose() end },
         { text = self.ok_text, callback = function() self.callback(self) self:onClose() end },
-    } }
+    } })
 end
 local DOUBLE, SINGLE = "ui/widget/doublespinwidget", "ui/widget/spinwidget"
 local had = { [DOUBLE] = package.loaded[DOUBLE], [SINGLE] = package.loaded[SINGLE],
@@ -286,7 +296,10 @@ TestRunner:test("its rows and its numbers", function()
     end
 end)
 
-TestRunner:test("each of the two rows picks in one tap, also after a number was changed", function()
+for _idx, with_keys in ipairs({ false, true }) do
+TestRunner:test("each of the two rows picks in one tap, also after a number was changed, on a device "
+        .. (with_keys and "with keys" or "with touch alone"), function()
+    keys = with_keys
     local ui = reader(document(60, { pdf = true }), 24)
     local w, got = open(ui)
     w:press("Up to my page (1–24)")
@@ -301,6 +314,8 @@ TestRunner:test("each of the two rows picks in one tap, also after a number was 
     TestRunner:assertEqual(said(got.entry), "Pages 1–24 [1-24]")
     TestRunner:assertEqual(got.picks .. " " .. got.cancelled, "1 0", "a pick is no way back")
 end)
+end
+keys = false
 
 TestRunner:test("the button takes the numbers as they stand", function()
     local w, got = open(reader(document(60, { pdf = true }), 24), { done = 15 })

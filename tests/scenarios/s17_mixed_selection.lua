@@ -15,6 +15,10 @@ cannot: that this KOReader hands the page's letters over (the selection
 module reads them from MuPDF itself), that the chat window's text widget has
 the corrected selection, and that a finger on every stretch of letters of
 every word then gives that word.
+
+And a table (B1190): each cell is a line of the page of its own, and KOReader's
+walk stayed in the first one that is as high as the finger. Beside a cell of
+two lines every word of the next column gave the last word of the one before.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local UIManager = require("ui/uimanager")
@@ -33,24 +37,26 @@ local ANSWER = table.concat({
     "A plain English line with no other script in it at all.",
 }, "\n\n")
 
-local h = MessageHistory:new("system prompt")
-h:addUserMessage("ctx", true)
-h:addUserMessage("What is it called?", false)
-h:addAssistantMessage(ANSWER, "model-x")
-local config = { features = {} }
-local v = Viewer:new{
-    title = "mixed lines",
-    text = h:createResultText(nil, config),
-    configuration = config,
-    original_history = h,
-    _message_history = h,
-    render_markdown_override = true,
-}
-UIManager:show(v)
-S.settle()
-UIManager:forceRePaint()
-
-local box = v.scroll_text_w and v.scroll_text_w.htmlbox_widget
+local function open(title, answer)
+    local h = MessageHistory:new("system prompt")
+    h:addUserMessage("ctx", true)
+    h:addUserMessage("What is it called?", false)
+    h:addAssistantMessage(answer, "model-x")
+    local config = { features = {} }
+    local v = Viewer:new{
+        title = title,
+        text = h:createResultText(nil, config),
+        configuration = config,
+        original_history = h,
+        _message_history = h,
+        render_markdown_override = true,
+    }
+    UIManager:show(v)
+    S.settle()
+    UIManager:forceRePaint()
+    return v, v.scroll_text_w and v.scroll_text_w.htmlbox_widget
+end
+local v, box = open("mixed lines", ANSWER)
 if not S.check(box ~= nil and box.document ~= nil, "the chat opens in the Markdown view") then
     S.finish()
     return
@@ -162,6 +168,30 @@ if S.check(first ~= nil and second ~= nil, "the letters of مضاف and of إل�
     Own.updateHighlight(box)
     S.note("KOReader's own hit test for a finger on إليه: " .. tostring(box.highlight_text))
 end
+box:clearHighlight()
+UIManager:close(v)
+S.settle(1)
+
+-- 3. A table with cells of two and more lines: a finger on each word
+v, box = open("a table", table.concat({
+    "| Name | Meaning | Where it stands |", "|---|---|---|",
+    "| Ferry | a boat that takes people and carts over the water | the harbour in the north, below the old bridge |",
+    "| Toll | money for the way | beside the bridge |",
+}, "\n"))
+hold({ x = 1, y = 1 }) -- (KOReader reads the page's words at the first hold)
+local words, others = 0, {}
+for _i, line in ipairs(box.page_boxes or {}) do
+    for _j, word in ipairs(line) do
+        words = words + 1
+        local text = hold({ x = math.floor((word.x0 + word.x1) / 2), y = math.floor((line.y0 + line.y1) / 2) })
+        if text ~= word.word then others[#others + 1] = word.word .. " -> " .. tostring(text) end
+    end
+end
+S.check(words > 30 and #others == 0, "a table: a finger on each of its " .. words .. " words gives that word"
+    .. (#others > 0 and " (" .. table.concat(others, ", ") .. ")" or ""))
+UIManager:setDirty(v, "ui")
+S.settle(1)
+S.shot("table")
 box:clearHighlight()
 UIManager:close(v)
 S.settle(1)

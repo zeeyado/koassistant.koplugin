@@ -15,6 +15,9 @@
 -- and the three widgets of the plugin that get it. The real widget is run by
 -- the local real-app scenario.
 --
+-- A third fault (B1190): in a table, and in a row that MuPDF took apart, the words of the later
+-- pieces could not be marked; a finger there gave the last word of the first piece.
+--
 -- A second report (B828): in "muḍāf ilayhi (مضاف إليه, genitive complement)"
 -- the word إليه could not be marked at all. The page gives each word one box
 -- around all of its letters, and the bracket glued to مضاف is drawn on the far
@@ -110,9 +113,9 @@ TestRunner:test("the direction of a line: one way, the other, or mixed", functio
     TestRunner:assertEqual(HS.direction(lines[3]), 0, "Arabic with English inside")
     TestRunner:assertEqual(HS.direction(lines[4]), -1, "Arabic alone")
     TestRunner:assertEqual(HS.direction(line(0, 10, { { "one", 5, 20 } })), 1)
-    TestRunner:assertTrue(HS.onMixedLine(lines, centre(lines[3], 4)))
-    TestRunner:assertTrue(not HS.onMixedLine(lines, centre(lines[4], 2)))
-    TestRunner:assertTrue(not HS.onMixedLine(lines, { x = 400, y = 120 }), "between two lines")
+    TestRunner:assertTrue(HS.corrects(lines, centre(lines[3], 4)))
+    TestRunner:assertTrue(not HS.corrects(lines, centre(lines[4], 2)))
+    TestRunner:assertTrue(not HS.corrects(lines, { x = 400, y = 120 }), "between two lines")
 end)
 
 TestRunner:test("a finger on a word gives that word, in every kind of line", function()
@@ -160,7 +163,7 @@ TestRunner:test("KOReader's own hit test: wrong on the lines that mix directions
     for y = 0, 230, 3 do
         for x = -20, 1000, 7 do
             local pos = { x = x, y = y }
-            if HS.onMixedLine(lines, pos) then
+            if HS.corrects(lines, pos) then
                 on_mixed = on_mixed + 1
             else
                 points = points + 1
@@ -177,6 +180,61 @@ TestRunner:test("KOReader's own hit test: wrong on the lines that mix directions
     for _i, l in ipairs(lines) do
         TestRunner:assertEqual(HS.direction(l), their_direction(l), "the direction rule is KOReader's own")
     end
+end)
+
+-- One row to the eye, several lines of the page (their words' places are the app's own): a table's
+-- row whose second cell takes two lines, KOReader having joined what follows each other; and a line
+-- that starts with "(البقرة 2:255) too.", which MuPDF ends where the bracket goes back to the right
+local function rows()
+    return {
+        line(182, 209, { { "Name", 11, 71 }, { "Meaning", 92, 180 }, { "Where", 289, 354 }, { "it", 359, 374 }, { "stands", 379, 446 } }),
+        line(221, 248, { { "Ferry", 11, 59 }, { "a", 92, 103 }, { "boat", 108, 151 }, { "that", 156, 194 } }),
+        line(247, 274, { { "crosses", 92, 161 } }),
+        line(221, 248, { { "the", 289, 320 }, { "harbour", 325, 402 }, { "in", 407, 425 }, { "the", 430, 461 } }),
+        line(247, 274, { { "north", 289, 342 } }),
+        line(286, 313, { { "Toll", 11, 43 }, { "money", 92, 156 }, { "for", 161, 188 } }),
+    }, {
+        line(339, 385, { { "One", 0, 51 }, { "word", 58, 120 }, { "alone,", 212, 287 }, { "verse", 545, 611 } }),
+        line(373, 419, { { "2:255", 9, 75 } }),
+        line(375, 410, { { ")", 132, 140 }, { "too.", 147, 195 } }),
+        line(419, 466, { { "The", 0, 60 }, { "word", 71, 155 } }),
+    }
+end
+
+TestRunner:test("a finger in a table's later column, and behind a phrase that was drawn backwards, gives its own word", function()
+    local _direction, their_word = koreaderOwn()
+    local given = {}
+    for n, lines in ipairs({ rows() }) do
+        local wrong = {}
+        for li, l in ipairs(lines) do
+            for wi = 1, #l do
+                -- (a third from the top: the rows of the second page reach into each other)
+                local pos = { x = math.floor((l[wi].x0 + l[wi].x1) / 2), y = l.y0 + math.floor((l.y1 - l.y0) * 0.4) }
+                local got_line, got_word = HS.wordAt(lines, pos)
+                TestRunner:assertEqual(lines[got_line][got_word].word .. " " .. got_line, l[wi].word .. " " .. li)
+                if their_word then
+                    got_line, got_word = their_word(lines, pos)
+                    if got_line ~= li or got_word ~= wi then wrong[#wrong + 1] = l[wi].word .. ">" .. lines[got_line][got_word].word end
+                end
+            end
+        end
+        given[n] = table.concat(wrong, " ")
+    end
+    -- the control (should KOReader correct its own, these fail)
+    if their_word then
+        TestRunner:assertEqual(given[1], "the>that harbour>that in>that the>that north>crosses", "KOReader's own in the table")
+        TestRunner:assertEqual(given[2], ")>2:255 too.>2:255", "and behind the phrase")
+    end
+    -- from one cell to the next, dragged either way; and what stays KOReader's
+    local lines = rows()
+    local text, rects = HS.select(lines, centre(lines[2], 3), centre(lines[4], 2))
+    TestRunner:assertEqual(text, "boat that crosses the harbour", "in the order of the page")
+    TestRunner:assertEqual(#rects, 3)
+    TestRunner:assertEqual(HS.select(lines, centre(lines[4], 2), centre(lines[2], 3)), text)
+    TestRunner:assertEqual(HS.corrects(lines, centre(lines[2], 3)), false)
+    TestRunner:assertEqual(HS.corrects(lines, { x = 210, y = 230 }), false, "between two cells, nearer to the first")
+    TestRunner:assertEqual(HS.corrects(lines, { x = 280, y = 230 }), true, "and nearer to the second")
+    TestRunner:assertEqual(HS.corrects(lines, { x = 30, y = 265 }), false, "under a cell of one line")
 end)
 
 TestRunner:test("a selection between two words is the text between them, in reading order", function()
@@ -371,7 +429,7 @@ TestRunner:test("a bracket glued to a phrase: two words' boxes cover each other,
     TestRunner:assertEqual(first.x0 .. "-" .. first.x1, "381-531", "the bracket's word spans the whole phrase")
     TestRunner:assertEqual(second.x0 .. "-" .. second.x1, "393-541", "and so does the comma's")
     TestRunner:assertEqual(HS.direction(l), 1, "the boxes start one after the other: no sign of a mixed line")
-    TestRunner:assertEqual(HS.onMixedLine(lines, at(l, 416)), false)
+    TestRunner:assertEqual(HS.corrects(lines, at(l, 416)), false)
     -- so the hit test is KOReader's, and a finger on إليه (393 to 439) gives the other word
     local _line, word = HS.wordAt(lines, at(l, 416))
     TestRunner:assertEqual(l[word].word, "(مضاف", "without the letters' places: the report")
@@ -395,7 +453,7 @@ TestRunner:test("with the letters' places a finger on a word of the phrase gives
     TestRunner:assertEqual(spans(l[wordIndex(l, "genitive")]), "550-685", "a word in one piece: one stretch")
     TestRunner:assertEqual(l.apart, true)
     TestRunner:assertEqual(HS.isMixed(l), true, "a line with a word in two pieces is a mixed one")
-    TestRunner:assertEqual(HS.onMixedLine(lines, at(l, 416)), true)
+    TestRunner:assertEqual(HS.corrects(lines, at(l, 416)), true)
     local function word(line, x)
         local _i, w = HS.wordAt(lines, at(line, x))
         return line[w].word

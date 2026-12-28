@@ -304,7 +304,9 @@ function PictureActions.change(item, ctx, opts)
             input = state.words,
             input_hint = _("For example: without the beard, at night, as a pencil sketch"),
             allow_newline = true,
-            text_height = Screen:scaleBySize(wide and 52 or 96),
+            -- (sideways, as many lines as the keyboard leaves room for)
+            text_height = not wide and Screen:scaleBySize(96) or nil,
+            use_available_height = wide or nil,
             buttons = require("koassistant.ui.window_buttons").overKeyboard(buttons, function() return dialog end),
         }
         UIManager:show(dialog)

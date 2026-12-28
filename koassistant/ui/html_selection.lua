@@ -33,6 +33,14 @@ letters its `parts`, the stretches its letters stand on (`attachParts`). A
 line with a word whose letters stand apart is treated as a mixed one, and the
 hit test and the marks of every mixed line go by the parts.
 
+A third: one row to the eye can be several lines of the page, side by side,
+and KOReader's walk stays in the first one that is as high as the finger. The
+cells of a table's row are such lines, and so is what follows a right-to-left
+phrase that was drawn backwards ("(البقرة 2:255) too." is two). KOReader puts
+lines together only where they follow each other and are equally high; where a
+cell takes two lines, a finger on the next column gave the last word of the
+column before. So a point goes to the line of its row that is nearest to it.
+
 Pure but for `install` and `readChars`. tests/unit/test_html_selection.lua
 holds it against KOReader's own functions, cut from the installed app.
 --]]
@@ -85,10 +93,27 @@ local function nearestWord(line, x)
     return best or 1
 end
 
--- The line whose rows hold y (the first one, as KOReader takes it)
-local function lineAt(lines, y)
-    for line_index, line in ipairs(lines) do
-        if y >= line.y0 and y < line.y1 then return line_index, line end
+-- Whether two lines of the page stand side by side in one row
+local function sameRow(a, b)
+    local shared = math.min(a.y1, b.y1) - math.max(a.y0, b.y0)
+    return shared * 2 > math.min(a.y1 - a.y0, b.y1 - b.y0)
+end
+
+-- The line under a point: the first one that is as high as the point (KOReader's answer) or, where
+-- others stand beside it, the one nearest to it. The third value: it is another than KOReader's.
+local function lineAt(lines, pos)
+    for first, line in ipairs(lines) do
+        if pos.y >= line.y0 and pos.y < line.y1 then
+            local best, best_distance = first, distanceTo(pos.x, line.x0, line.x1)
+            for i, other in ipairs(lines) do
+                if best_distance == 0 then break end
+                if i ~= first and sameRow(line, other) then
+                    local distance = distanceTo(pos.x, other.x0, other.x1)
+                    if distance < best_distance then best, best_distance = i, distance end
+                end
+            end
+            return best, lines[best], best ~= first
+        end
     end
 end
 
@@ -98,24 +123,24 @@ function HtmlSelection.isMixed(line)
     return #line >= 1 and (line.apart == true or HtmlSelection.direction(line) == 0)
 end
 
---- Whether a point lies on a line that mixes directions: the only place where
---- KOReader's own answer is not kept.
-function HtmlSelection.onMixedLine(lines, pos)
-    local _index, line = lineAt(lines, pos.y)
-    return line ~= nil and HtmlSelection.isMixed(line)
+--- Whether KOReader's own answer for a point is not kept: on a line that
+--- mixes directions, and on one beside the line KOReader takes.
+function HtmlSelection.corrects(lines, pos)
+    local _index, line, beside = lineAt(lines, pos)
+    return line ~= nil and (beside or HtmlSelection.isMixed(line))
 end
 
 --- The word under a point: its line and its place in that line. KOReader's
---- own walk (htmlboxwidget.lua, getWordIndices), but for a line that mixes
---- directions.
+--- own walk (htmlboxwidget.lua, getWordIndices), but where `corrects` says so.
 function HtmlSelection.wordAt(lines, pos)
+    if HtmlSelection.corrects(lines, pos) then
+        local line_index, line = lineAt(lines, pos)
+        return line_index, nearestWord(line, pos.x)
+    end
     local last_checked
     for line_index, line in ipairs(lines) do
         if pos.y >= line.y0 then
             if pos.y < line.y1 then
-                if HtmlSelection.isMixed(line) then
-                    return line_index, nearestWord(line, pos.x)
-                end
                 local rtl_line = HtmlSelection.direction(line) < 0
                 if pos.x >= line.x0 and pos.x < line.x1 then
                     if #line >= 1 then
@@ -416,7 +441,7 @@ function HtmlSelection.install(box)
             -- (KOReader's answer once more where this hold's word had one)
             if rtl and HtmlSelection.dropMarks(lines) then own(self) end
         end
-        if not (HtmlSelection.onMixedLine(lines, a) or HtmlSelection.onMixedLine(lines, b)) then
+        if not (HtmlSelection.corrects(lines, a) or HtmlSelection.corrects(lines, b)) then
             return changed
         end
         local text, rects = HtmlSelection.select(lines, a, b)

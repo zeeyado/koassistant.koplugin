@@ -134,10 +134,10 @@ function PageRange.show(opts)
     local DoubleSpinWidget = require("ui/widget/doublespinwidget")
     local Window = DoubleSpinWidget:extend{}
     -- KOReader's row of default values only sets the two numbers; here it picks them, as the row
-    -- under it does. The window lays itself out anew at every change of a number.
-    function Window:update(...)
-        DoubleSpinWidget.update(self, ...)
-        for _idx, row in ipairs(self.layout) do
+    -- under it does. Every layout of the window (one at each change of a number) hands its rows of
+    -- buttons over here; into the window's own `layout` they go on a device with a D-pad alone.
+    function Window:mergeLayoutInVertical(rows, ...)
+        for _idx, row in ipairs(rows.buttons_layout or {}) do
             for _j, button in ipairs(row) do
                 if self.default_text and button.text == self.default_text then
                     button.callback = function()
@@ -147,6 +147,7 @@ function PageRange.show(opts)
                 end
             end
         end
+        return DoubleSpinWidget.mergeLayoutInVertical(self, rows, ...)
     end
     UIManager:show(Window:new(window))
 end
