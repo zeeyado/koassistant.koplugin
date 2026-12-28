@@ -263,9 +263,9 @@ local ProviderDefaults = {
     -- Their fallback is for a model with no ceiling entry in ModelConstraints._max_output_tokens
     -- and none in its provider's own list, and it is everybody's 16384: with the 4096 these had, a
     -- model that thinks first could spend the whole answer on thinking. Some models take less (by
-    -- the lists of 2026-12-27 34 of 332 at Vercel, one of 41 at Novita, none of 41 at Chutes; a
-    -- third of Featherless's have a window of 16384 or less). Such a request is refused in words
-    -- that state the limit, goes out once more as it fits, and the limit is kept:
+    -- the lists of 2026-12-27 34 of 332 at Vercel, 49 of 384 at TrustedRouter, one of 41 at Novita,
+    -- none of 41 at Chutes; a third of Featherless's have a window of 16384 or less). Such a request
+    -- is refused in words that state the limit, goes out once more as it fits, and the limit is kept:
     -- ModelConstraints.parseMaxTokensError, which reads what the servers behind these hosts say
     -- (each sentence with its source: tests/unit/test_error_wordings.lua).
     cerebras = {
@@ -328,6 +328,12 @@ local ProviderDefaults = {
         provider = "vercel",
         model = getDefaultModel("vercel"),
         base_url = "https://ai-gateway.vercel.sh/v1/chat/completions",
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
+    },
+    trustedrouter = {
+        provider = "trustedrouter",
+        model = getDefaultModel("trustedrouter"),
+        base_url = "https://api.trustedrouter.com/v1/chat/completions",
         additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     -- NanoGPT (B888, 2026-12-24): the api. host, which takes long requests (the

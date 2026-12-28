@@ -1,10 +1,10 @@
 # Providers and Models
 
-KOAssistant works with 34 built-in AI providers and with any OpenAI-compatible service you add yourself. This page lists the providers and what each can do, what is free, how to use a subscription instead of API credits, how API keys work, and how to choose, add and rank models.
+KOAssistant works with 35 built-in AI providers and with any OpenAI-compatible service you add yourself. This page lists the providers and what each can do, what is free, how to use a subscription instead of API credits, how API keys work, and how to choose, add and rank models.
 
 ## Supported providers
 
-KOAssistant has **34 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin and *Docs-based* below) implemented from provider documentation. You can add any number of custom OpenAI-compatible providers yourself ([Custom providers](#custom-providers)). OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login. The name in brackets is the provider's id, which `apikeys.lua` (for its key) and `custom_models.lua` use. Please test and give feedback: fixes are quickly implemented.
+KOAssistant has **35 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin and *Docs-based* below) implemented from provider documentation. You can add any number of custom OpenAI-compatible providers yourself ([Custom providers](#custom-providers)). OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login. The name in brackets is the provider's id, which `apikeys.lua` (for its key) and `custom_models.lua` use. Please test and give feedback: fixes are quickly implemented.
 
 | Provider | Description | Status | Get API key |
 |----------|-------------|--------|-------------|
@@ -39,6 +39,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **Chutes** (`chutes`) | Decentralized GPU marketplace | Docs-based* | [chutes.ai](https://chutes.ai/) |
 | **Featherless** (`featherless`) | Huge open-model catalog | Docs-based* | [featherless.ai](https://featherless.ai/) |
 | **Vercel AI Gateway** (`vercel`) | 200+ models behind one key | Docs-based* | [vercel.com](https://vercel.com/) |
+| **TrustedRouter** (`trustedrouter`) | Gateway to many makers' models behind one key | Docs-based* | [trustedrouter.com](https://trustedrouter.com/console/api-keys) |
 | **NanoGPT** (`nanogpt`) | 500+ models behind one key; prepaid credit or a monthly plan ([more](#nanogpt-pro)) | Tested | [nano-gpt.com](https://nano-gpt.com/) |
 | **OpenCode Zen** (`opencode`) | Pay-as-you-go credit; open-weight models (GLM, DeepSeek, Kimi, MiniMax, Qwen). GPT, Claude and Gemini through OpenCode are not supported yet (they use other endpoints). Sends the conversation header OpenCode requires | Tested | [opencode.ai/auth](https://opencode.ai/auth) |
 | **OpenCode Go** (`opencode_go`) | The monthly subscription with its own model list. Same account key as Zen, entered separately under `opencode_go` ([more](#opencode-go)) | Tested | [opencode.ai/docs/go](https://opencode.ai/docs/go/) |
@@ -271,7 +272,7 @@ Some providers can't ship as presets because signup or auth is restricted. **Sil
 
 ## Fetching and testing models
 
-Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two things fill the gap once the provider has its key ([Adding a provider](#adding-a-provider)):
+Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway, TrustedRouter and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two things fill the gap once the provider has its key ([Adding a provider](#adding-a-provider)):
 
 - **All Models at Groq…** (or whichever provider it is), under the provider's models, reads its live model list into a picker. Tap a model to add it to your list (✓ marks the ones you already have). Many lists also say what each model takes (whether its reasoning can be turned off, its effort levels, tools, the longest answer). KOAssistant keeps that for the models you add, and for the ones you already have there that it has not tested itself ([Custom models](#custom-models)). **Filter models...** narrows a long list (the picker shows the first 30), and **Add all (N)** appears when 20 or fewer are listed. Every provider has it except the OpenAI Subscription, which has no model list, and Ollama, whose list is what is installed (**Refresh Installed Models**). Gemini needs a key to list its models. While the list is fetched a waiting message shows the seconds; tap it to stop.
 - **Test Model** tries a model and finds out how to ask it. **Settings → Model & Keys → Test Model** tests the model in use; a long press on any other model, in any list of models, has the same row. It sends a few small requests (about a dozen for a model KOAssistant does not know) one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; as soon as the model has answered once, it says so. Tap it to stop: what was found until then is shown, and what its finished parts found is kept. The report has a line for each:
@@ -412,6 +413,7 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Chutes** | `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.4` |
 | **Featherless** | `Qwen/Qwen3.8-27B`, `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `Qwen/Qwen3-32B` |
 | **Vercel AI Gateway** | `openai/gpt-6-luna`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-haiku-5.5`, `deepseek/deepseek-v4.1-flash`, `openai/gpt-5.5`, `anthropic/claude-sonnet-5` |
+| **TrustedRouter** | `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5.6` |
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `global.amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5-6`, `global.anthropic.claude-sonnet-5` and 7 more |
 <!-- /generated: community -->
 
@@ -450,7 +452,7 @@ A named tier is exact: when your provider has no model for it, the request keeps
 
 For a pin that overrides the tier system everywhere (not just one provider), **Settings → Model & Keys → Tier Models (Global)** locks a tier to one specific provider and model for every tier-hinted request. A pin applies only when an action or Quick Answer asks for a speed tier, and only to that request; normal chats and the models you pick are never affected. Each tier reads "Follow active provider" (the default) or the pinned provider and model, and **Clear all pins** removes them. An unusable pin (missing key) is ignored automatically. A provider's **Tier Models** names the global pins that outrank it.
 
-Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless and Vercel AI Gateway. You can add your own with **Tier Models** or `custom_models.lua`, custom providers included.
+Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway and TrustedRouter. You can add your own with **Tier Models** or `custom_models.lua`, custom providers included.
 
 ### Current tier picks
 

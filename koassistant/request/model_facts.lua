@@ -556,6 +556,7 @@ local ONE_MODEL = {
     chutes = false,
     deepinfra = false,
     requesty = false,
+    trustedrouter = false,
 }
 
 --- The address of one model's entry, for a provider that has one.

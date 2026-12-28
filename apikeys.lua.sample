@@ -178,6 +178,10 @@ return {
     -- Get from: https://vercel.com/
     vercel = "YOUR_VERCEL_API_KEY",
 
+    -- TrustedRouter (gateway to many makers' models behind one key)
+    -- Get from: https://trustedrouter.com/console/api-keys
+    trustedrouter = "YOUR_TRUSTEDROUTER_API_KEY",
+
     ----------------------------------------------------------------------
     -- Image generation only (not a chat provider)
     ----------------------------------------------------------------------

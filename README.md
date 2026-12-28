@@ -280,7 +280,7 @@ Tap a line to see it in action.
 **Customization and data**
 
 - **[Custom actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus)**: new actions with a prompt and a model of their own, changes to the built-in ones, and a choice of what stands in every menu. [Prompts, behaviors and domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains) set how the AI answers.
-- **[34 AI providers](#supported-providers)** with an API key, a ChatGPT plan or a model on a computer at home.
+- **[35 AI providers](#supported-providers)** with an API key, a ChatGPT plan or a model on a computer at home.
 - **[Privacy controls](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)**: highlights, notes, the notebook, the book's text, the library and reading habits are sent only with permission, given once, for a book or for all books.
 - **[Sync between devices](wiki/Sync-Between-Devices.md)**: the same chats, X-Rays and other saved results on every device, through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
 - **[Updates and backups](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates)**: updates with one tap, backup and restore.
@@ -454,12 +454,12 @@ The full model, the double-gating of book text, what each action accesses, and t
 
 ## Supported providers
 
-KOAssistant has **34 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin, *Docs-based* below) implemented from provider documentation; plus any number of custom OpenAI-compatible providers you add yourself. OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login.
+KOAssistant has **35 built-in providers**: a **curated set** the maintainer tests with real keys and automated probes, and a **community set** (marked `*` in the plugin, *Docs-based* below) implemented from provider documentation; plus any number of custom OpenAI-compatible providers you add yourself. OpenAI is listed twice: once for API keys, once for the ChatGPT-subscription login.
 
 **Free:** Groq, Gemini, Ollama, OpenRouter's `:free` models, Z.AI, NVIDIA, a free ChatGPT account through OpenAI Subscription, and the API credits of Claude Max and Team plans.
 
 <details>
-<summary><b>All 34 providers, with where to get a key</b> (Anthropic, OpenAI with a key or a ChatGPT plan, Gemini, DeepSeek, Ollama, Groq, OpenRouter and 27 more)</summary>
+<summary><b>All 35 providers, with where to get a key</b> (Anthropic, OpenAI with a key or a ChatGPT plan, Gemini, DeepSeek, Ollama, Groq, OpenRouter and 28 more)</summary>
 
 | Provider | Description | Status | Get API key |
 |----------|-------------|--------|-------------|
@@ -494,6 +494,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **Chutes** | Decentralized GPU marketplace | Docs-based* | [chutes.ai](https://chutes.ai/) |
 | **Featherless** | Huge open-model catalog | Docs-based* | [featherless.ai](https://featherless.ai/) |
 | **Vercel AI Gateway** | 200+ models behind one key | Docs-based* | [vercel.com](https://vercel.com/) |
+| **TrustedRouter** | Gateway to many makers' models behind one key | Docs-based* | [trustedrouter.com](https://trustedrouter.com/console/api-keys) |
 | **NanoGPT** | 500+ models behind one key; prepaid credit or a monthly plan | Tested | [nano-gpt.com](https://nano-gpt.com/) |
 | **OpenCode Zen** | Pay-as-you-go credit; open-weight models (GLM, DeepSeek, Kimi, MiniMax, Qwen) | Tested | [opencode.ai/auth](https://opencode.ai/auth) |
 | **OpenCode Go** | The monthly subscription with its own model list; the same account key, entered under `opencode_go` | Tested | [opencode.ai/docs/go](https://opencode.ai/docs/go/) |

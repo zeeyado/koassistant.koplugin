@@ -1596,7 +1596,7 @@ ModelAudit.CATALOGUE = {
     mistral = "mistral", nanogpt = "nano-gpt", nebius = "nebius", novita = "novita-ai", nvidia = "nvidia",
     openai = "openai", opencode = "opencode", opencode_go = "opencode-go", openrouter = "openrouter",
     perplexity = "perplexity-agent", qwen = "alibaba", requesty = "requesty", sambanova = "sambanova",
-    together = "togetherai", vercel = "vercel", xai = "xai", zai = "zai",
+    together = "togetherai", trustedrouter = "trustedrouter", vercel = "vercel", xai = "xai", zai = "zai",
 }
 -- What it states of a model (whether it must look something up when told to, and whether it
 -- reasons without being asked, it does not)

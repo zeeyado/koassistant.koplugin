@@ -278,6 +278,7 @@ ToolWire.adapters.nebius = ToolWire.adapters.openai
 ToolWire.adapters.chutes = ToolWire.adapters.openai
 ToolWire.adapters.featherless = ToolWire.adapters.openai
 ToolWire.adapters.vercel = ToolWire.adapters.openai
+ToolWire.adapters.trustedrouter = ToolWire.adapters.openai
 ToolWire.adapters.sambanova = ToolWire.adapters.openai
 ToolWire.adapters.requesty = ToolWire.adapters.openai
 ToolWire.adapters.doubao = ToolWire.adapters.openai
