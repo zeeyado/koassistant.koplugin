@@ -35,6 +35,12 @@ local function fnBody(src, name)
     return src:sub(a, b)
 end
 local main = read("main.lua")
+-- the menus of providers, models and keys, and the windows behind them
+local pages = read("koassistant/ui/provider_pages.lua")
+local function pageBody(name)
+    local a = assert(pages:find("\nfunction ProviderPages." .. name .. "(self", 1, true), name)
+    return pages:sub(a, pages:find("\nfunction ProviderPages.", a + 10, true) or #pages)
+end
 
 print("Running: test_sweep_guards")
 print("")
@@ -80,10 +86,10 @@ print("")
 print("  [custom models in another provider's panel]")
 
 TestRunner:test("Add custom model goes through switchModel; the removals guard the provider", function()
-    TestRunner:assertTrue(main:find("self_ref:switchModel(provider, new_model, provider_display_name)", 1, true) ~= nil, "the Add callback switches")
+    TestRunner:assertTrue(pages:find("self_ref:switchModel(provider, new_model, provider_display_name)", 1, true) ~= nil, "the Add callback switches")
     local body = fnBody(main, "removeCustomModel")
     TestRunner:assertTrue(body:find("if self:getCurrentProvider() == provider and self:getCurrentModel() == model then", 1, true) ~= nil, "remove guards the provider")
-    TestRunner:assertTrue(main:find("local was_custom = self_ref:getCurrentProvider() == provider\n            and self_ref:isCustomModel(provider, current_model)", 1, true) ~= nil, "Clear all guards the provider")
+    TestRunner:assertTrue(pages:find("local was_custom = self_ref:getCurrentProvider() == provider\n            and self_ref:isCustomModel(provider, current_model)", 1, true) ~= nil, "Clear all guards the provider")
 end)
 
 print("")
@@ -208,7 +214,7 @@ TestRunner:test("Generate (complete) from a closed book's dialog runs to 100% wi
 end)
 
 TestRunner:test("the first key switches the provider only for a reader who has none in use", function()
-    local fn = main:match("(local function firstKeySwitches%(current, provider, current_configured, other_keys%)\n.-\nend\n)")
+    local fn = pages:match("(local function firstKeySwitches%(current, provider, current_configured, other_keys%)\n.-\nend\n)")
     TestRunner:assertTrue(fn ~= nil, "the rule")
     local switches = assert(load(fn .. "\nreturn firstKeySwitches", "firstKeySwitches"))()
     TestRunner:assertTrue(switches("anthropic", "gemini", false, false), "a fresh install: the first key is the provider")
@@ -217,14 +223,14 @@ TestRunner:test("the first key switches the provider only for a reader who has n
     TestRunner:assertFalse(switches("anthropic", "anthropic", true, false), "re-saving the current provider's own key")
     TestRunner:assertFalse(switches("anthropic", "gemini", false, true), "another key exists already")
     TestRunner:assertFalse(switches("anthropic", "replicate", false, false), "a key that only draws pictures never switches")
-    local body = fnBody(main, "showApiKeyDialog")
+    local body = pageBody("showApiKeyDialog")
     TestRunner:assertTrue(body:find("firstKeySwitches(current, provider,\n                self_ref:isProviderConfigured(current), hasAnyApiKeys(f.api_keys, provider))", 1, true) ~= nil, "the Save asks the rule")
     TestRunner:assertTrue(body:find("f.model = self_ref:getEffectiveDefaultModel(provider)", 1, true) ~= nil, "the switch picks the new provider's default model")
     TestRunner:assertTrue(body:find("f.model = nil", 1, true) == nil)
 end)
 
 TestRunner:test("a key that only draws pictures is listed with the keys but is no chat provider in use", function()
-    local any = main:match("(local function hasAnyApiKeys%(gui_keys, exclude_provider%)\n.-\nend\n)")
+    local any = pages:match("(local function hasAnyApiKeys%(gui_keys, exclude_provider%)\n.-\nend\n)")
     TestRunner:assertTrue(any ~= nil, "hasAnyApiKeys")
     local helpers = "local ModelLists = require('koassistant.request.model_lists')\n"
         .. "local function guiKeyCount(v) return type(v) == 'string' and v ~= '' and 1 or 0 end\n"
@@ -232,7 +238,7 @@ TestRunner:test("a key that only draws pictures is listed with the keys but is n
     local hasAny = assert(load(helpers .. any .. "\nreturn hasAnyApiKeys", "hasAnyApiKeys"))()
     TestRunner:assertFalse(hasAny({ replicate = "r8_real" }, "gemini"), "a Replicate token is not another chat key")
     TestRunner:assertTrue(hasAny({ anthropic = "sk-real" }, "gemini"))
-    local menu = fnBody(main, "buildApiKeysMenu")
+    local menu = pageBody("buildApiKeysMenu")
     TestRunner:assertTrue(menu:find("for _i, provider in ipairs(ModelLists.getImageOnlyProviders()) do", 1, true) ~= nil,
         "the API keys menu lists the image-only keys")
     TestRunner:assertTrue(menu:find('status = " " .. _("(images only)") .. status,', 1, true) ~= nil, "and says what they are for")
@@ -253,7 +259,8 @@ end)
 
 TestRunner:test("no surface reads the provider as features.provider or anthropic (the main provider is one read)", function()
     local offenders = {}
-    for _idx, rel in ipairs({ "main.lua", "koassistant/ui/settings_schema.lua", "koassistant/ui/panel_tiles.lua" }) do
+    for _idx, rel in ipairs({ "main.lua", "koassistant/ui/settings_schema.lua", "koassistant/ui/panel_tiles.lua",
+            "koassistant/ui/provider_pages.lua" }) do
         local n = 0
         for line in read(rel):gmatch("[^\n]+") do
             n = n + 1

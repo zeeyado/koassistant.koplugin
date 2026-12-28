@@ -1,5 +1,5 @@
 -- Flow tests for the Setup Wizard's dialogs (docs/test_automation_plan.md
--- layer 1): the real showApiKeyDialog cut from main.lua, the wizard's
+-- layer 1): the real showApiKeyDialog cut from provider_pages.lua, the wizard's
 -- provider step driven through the UI recorder.
 --
 -- The first setup asks six questions (B1063): the provider, privacy, the
@@ -64,22 +64,22 @@ end
 print("Running: test_flow_setup_wizard")
 print("")
 
--- the real key dialog, cut from main.lua and bound to stubs for its upvalues
+-- the real key dialog, cut from its file and bound to stubs for its upvalues
 local function keyDialog()
-    local src = read("main.lua")
-    local s = src:find("function AskGPT:showApiKeyDialog", 1, true)
+    local src = read("koassistant/ui/provider_pages.lua")
+    local s = src:find("function ProviderPages.showApiKeyDialog(self", 1, true)
     local e = src:find("\nend\n", s, true)
     local body = src:sub(s, e + 4)
-    local chunk = "local AskGPT, UIManager, InfoMessage, T, _, maskApiKey, hasFileApiKey, hasAnyApiKeys, firstKeySwitches = ...\n" .. body
+    local chunk = "local ProviderPages, UIManager, InfoMessage, T, _, maskApiKey, hasFileApiKey, hasAnyApiKeys, firstKeySwitches = ...\n" .. body
     local fn = assert(load(chunk, "=showApiKeyDialog"))
-    local AskGPT = {}
-    fn(AskGPT, require("ui/uimanager"), require("ui/widget/infomessage"), require("ffi/util").template,
+    local pages = {}
+    fn(pages, require("ui/uimanager"), require("ui/widget/infomessage"), require("ffi/util").template,
         function(x) return x end,
         function(k) return k ~= "" and "****" or "" end,
         function() return false end,
         function() return false end,
         function(current, provider, configured, others) return current ~= provider and not configured and not others end)
-    return AskGPT.showApiKeyDialog
+    return pages.showApiKeyDialog
 end
 
 TestRunner:test("a key entry cancelled from the wizard's provider list comes back to the list", function()

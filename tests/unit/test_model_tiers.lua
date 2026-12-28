@@ -378,10 +378,10 @@ print("== The model menu's tier tags follow the tiers requests use (B362) ==")
 -- on the curated model, and the two screens disagreed
 do
     local plugin_dir = select(1, setupPaths())
-    local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
-    local main_src = f:read("*a")
+    local f = assert(io.open(plugin_dir .. "/koassistant/ui/provider_pages.lua", "r"))
+    local pages_src = f:read("*a")
     f:close()
-    local loop = main_src:match('local model_tiers = {}\n(.-)\n  end\n')
+    local loop = pages_src:match('local model_tiers = {}\n(.-)\n  end\n')
     TestRunner.assert(loop ~= nil, "the tag loop is found")
     TestRunner.assert(loop and loop:find("ModelLists.getModelForTier(provider, tier_name, false)", 1, true) ~= nil,
         "the tags resolve through getModelForTier (GUI and custom_models.lua picks included)")

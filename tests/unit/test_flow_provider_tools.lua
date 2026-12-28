@@ -5,8 +5,8 @@
 -- screen update stopped mid-request until a touch, and nothing could be
 -- stopped.
 --
--- main.lua's own functions, cut from the source and run on a stand-in plugin
--- with the dialogs recorded (tests/lib/ui_recorder.lua) and the fetch
+-- main.lua's own functions (and provider_pages.lua's for what the menu shows),
+-- cut from the source and run on a stand-in plugin with the dialogs recorded (tests/lib/ui_recorder.lua) and the fetch
 -- replaced: every request is held until the test answers it, which is what
 -- lets it see the message that is up meanwhile and tap it.
 --
@@ -93,12 +93,13 @@ local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
 local logger = require("koassistant.core.logger")
 
-local main_src
-do
-    local f = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
-    main_src = f:read("*a")
+local function source(rel)
+    local f = assert(io.open(PLUGIN_DIR .. "/" .. rel, "r"))
+    local s = f:read("*a")
     f:close()
+    return s
 end
+local main_src, pages_src = source("main.lua"), source("koassistant/ui/provider_pages.lua")
 -- A method of the plugin, from its first line to the "end" at the margin
 local function cut(name)
     local s = main_src:find("\nfunction AskGPT:" .. name .. "(", 1, true)
@@ -106,14 +107,21 @@ local function cut(name)
     local e = assert(main_src:find("\nend\n", s, true))
     return main_src:sub(s + 1, e + 4)
 end
+-- The same of the menus and their windows, which take the plugin first
+local function cutPage(name)
+    local s = assert(pages_src:find("\nfunction ProviderPages." .. name .. "(self", 1, true), "provider_pages.lua has no " .. name)
+    local e = assert(pages_src:find("\nend\n", s, true))
+    return pages_src:sub(s + 1, e + 4)
+end
 local chunk = table.concat({
     "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen, SettingsSchema = ...",
     "local AskGPT = {}",
+    "local ProviderPages = AskGPT",
     cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
     cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
     cut("providerSupportsTest"),
     cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
-    cut("showFetchedModelsPicker"), cut("showRefusedSettings"), cut("showProviderTestReport"),
+    cut("showFetchedModelsPicker"), cutPage("showRefusedSettings"), cut("showProviderTestReport"),
     cut("reasoningModels"), cut("reasoningCapableProviders"),
     "return AskGPT",
 }, "\n")
@@ -1122,7 +1130,7 @@ end)
 
 TestRunner:test("the model menu lists the model a server of the reader's own was set up with", function()
     -- the list's own lines of buildModelMenu
-    local block = cut("buildModelMenu"):match("\n(  local all_models = {}\n.-)\n  if provider == \"ollama\" then\n    %-%- Keep the SELECTED")
+    local block = cutPage("buildModelMenu"):match("\n(  local all_models = {}\n.-)\n  if provider == \"ollama\" then\n    %-%- Keep the SELECTED")
     TestRunner:assertTrue(block ~= nil, "buildModelMenu has the list's block, before Ollama's own")
     local build = assert(load("local is_custom_provider, system_default, custom_models, models = ...\n" .. block
         .. "\nreturn all_models", "=the list (cut)"))
@@ -1141,7 +1149,7 @@ end)
 
 TestRunner:test("the model menu shows the row while there is a lesson, and only then", function()
     -- the row's own lines of buildModelMenu, run on a stand-in menu
-    local body = cut("buildModelMenu")
+    local body = cutPage("buildModelMenu")
     local row = body:match("\n(    local taught = #require%(\"koassistant%.request%.model_overrides\"%)%.learnedModels%(provider%)\n"
         .. ".-\n    end)\n    %-%- Tier GUI")
     TestRunner:assertTrue(row ~= nil, "buildModelMenu has the row's block, before Model tiers")

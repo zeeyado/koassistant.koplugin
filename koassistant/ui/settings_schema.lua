@@ -3960,7 +3960,7 @@ local SettingsSchema = {
                     items = {
                         -- NOTE: the zai/qwen/kimi region rows and the Z.AI
                         -- search engine row are MIRRORED in the provider/model
-                        -- hub panels (main.lua buildModelMenu
+                        -- hub panels (provider_pages.lua buildModelMenu
                         -- provider_radio_rows) — same features keys; keep the
                         -- option lists in sync in both places.
                         {
