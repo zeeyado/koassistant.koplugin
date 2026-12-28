@@ -86,6 +86,58 @@ function DictButtons.shouldShow(popup, action, has_document, has_xray_fn)
     return true
 end
 
+-- What goes along with a lookup, left on KOReader's dictionary module: KOReader
+-- is handed the word alone and builds the window for it later, so all else
+-- waits there for whatever answers the lookup (that window, the dictionary's
+-- small popup, the dictionary bypass's run)
+local LOOKUP_MARKS = {
+    "_koassistant_non_reader_lookup",  -- the word stood in a window, not on the page
+    "_koassistant_lookup_book",        -- whose window that is
+    "_koassistant_lookup_window",      -- what the window is, for the word's sentence (lookupWindowFor)
+    "_koassistant_lookup_spot",        -- where the word stands on the screen (DictPopup.spotFor)
+    "_koassistant_keep_selection",     -- the passage a definition is kept on (takeKeepSelection)
+}
+
+--- Take what a lookup left on the dictionary module away: it was answered, or
+--- another one starts.
+function DictButtons.dropMarks(dict)
+    for _idx, mark in ipairs(LOOKUP_MARKS) do dict[mark] = nil end
+end
+
+--- Start a lookup of the plugin's own, with what goes along with it and with
+--- nothing an earlier one left (B1019).
+-- @param dict KOReader's dictionary module
+-- @param marks table what goes along, by the names in LOOKUP_MARKS
+-- @param lookup function starts it
+-- @return boolean, any pcall's: a lookup that failed leaves nothing behind
+function DictButtons.withMarks(dict, marks, lookup)
+    for _idx, mark in ipairs(LOOKUP_MARKS) do dict[mark] = marks[mark] end
+    dict._koassistant_own_lookup = true  -- for this one call (startClean)
+    local ok, err = pcall(lookup)
+    dict._koassistant_own_lookup = nil
+    if not ok then DictButtons.dropMarks(dict) end
+    return ok, err
+end
+
+--- A lookup starts on KOReader's dictionary module, whoever asked for it:
+--- called by main.lua's wrapper of its onLookupWord, before a mark is read.
+--- Not every lookup ends in a window that takes its marks: KOReader can answer
+--- with a box of its own ("No results found": its fuzzy search is off, or the
+--- reader has dictionary presets) and the reader taps Cancel there, or taps the
+--- search away, or has another app for a dictionary. So a lookup the plugin did
+--- not start itself (withMarks) starts clean: what lies there is an earlier
+--- one's, and no word of the page is to go out as a word of that window
+--- (B1019). One call alone goes ON with the lookup before it, the box's own
+--- Search with preset: a word that needs no cleaning, no selection, something
+--- to do at the end.
+-- @param is_sane, highlight, close_callback as KOReader hands them to onLookupWord
+function DictButtons.startClean(dict, is_sane, highlight, close_callback)
+    local own = dict._koassistant_own_lookup
+    dict._koassistant_own_lookup = nil
+    if own or (is_sane == true and highlight == nil and close_callback ~= nil) then return end
+    DictButtons.dropMarks(dict)
+end
+
 -- How long a window's description, handed over with a lookup, waits on the
 -- dictionary module for that lookup's window (KOReader looks a word up off
 -- the main loop; a slow device takes seconds)
@@ -98,13 +150,15 @@ local LOOKUP_WINDOW_SECONDS = 30
 --- window (cancelled while KOReader searched) leaves its description behind;
 --- it must not become the context of a later lookup of the same word on the
 --- book's page. Pure.
--- @param window any what stands there
+-- @param window any what stands there (`for_word` = the word as it was selected, `looked_up` = as
+--   KOReader looks it up, without the comma after it: ChatGPTViewer.lookupFromWindow)
 -- @param word string the word being looked up
 -- @param now number|nil the time, to judge its age by (nil = not judged: it
 --   was taken over by its window already)
 -- @return table|nil
 function DictButtons.lookupWindowFor(window, word, now)
-    if type(window) ~= "table" or window.for_word ~= word then return nil end
+    if type(window) ~= "table" or type(word) ~= "string"
+        or (window.for_word ~= word and window.looked_up ~= word) then return nil end
     if now and type(window.at) == "number" and now - window.at > LOOKUP_WINDOW_SECONDS then return nil end
     return window
 end
@@ -116,15 +170,18 @@ end
 --- book, set by chat-viewer/selection-popup lookups) so the X-Ray button can
 --- target the chat's book instead of whatever the reader has open, and
 --- `_koassistant_lookup_window` (what window the word stands in, B857).
+--- A Wikipedia window gets none of them: a module of its own looks articles up,
+--- and what lies on the dictionary's may be an earlier lookup's (B1019).
 --- Returns the captured boolean.
 function DictButtons.consumeNonReader(popup, dict)
     if popup._koassistant_non_reader == nil then
-        popup._koassistant_non_reader = (dict and dict._koassistant_non_reader_lookup) or false
-        popup._koassistant_lookup_book = dict and dict._koassistant_lookup_book or nil
+        local from = not popup.is_wiki and dict or nil
+        popup._koassistant_non_reader = (from and from._koassistant_non_reader_lookup) or false
+        popup._koassistant_lookup_book = from and from._koassistant_lookup_book or nil
         -- what window the looked-up word stands in, where its window said
         -- (B857: a button's run gets the word's sentence from that window)
-        popup._koassistant_lookup_window = dict and DictButtons.lookupWindowFor(
-            dict._koassistant_lookup_window, popup.word, os.time()) or nil
+        popup._koassistant_lookup_window = from and DictButtons.lookupWindowFor(
+            from._koassistant_lookup_window, popup.word, os.time()) or nil
         if dict then
             dict._koassistant_non_reader_lookup = nil
             dict._koassistant_lookup_book = nil
@@ -182,11 +239,12 @@ end
 --- else the passage of the dictionary window the lookup was made in, and the
 --- window then says so (`_koassistant_keep_onward`: its definition is of
 --- another word than the passage's own).
--- @param dict the dictionary module (nil where the caller has none: nothing sent is taken)
+-- @param dict the dictionary module (nil where the caller has none: nothing sent is taken;
+--   nor by a Wikipedia window, as in consumeNonReader)
 -- @param windows KOReader's list of the open dictionary windows (optional)
 function DictButtons.takeKeepSelection(popup, dict, windows)
     if popup._koassistant_keep_selection == nil then
-        local sent = dict and dict._koassistant_keep_selection or nil
+        local sent = dict and not popup.is_wiki and dict._koassistant_keep_selection or nil
         if dict then dict._koassistant_keep_selection = nil end
         if not sent and not liveSelection(popup) then
             sent = DictButtons.passageUnder(popup, windows)

@@ -21,6 +21,9 @@
 --     then its Send: the message went to the model from before
 --   (B1135, of 2026-12-27) a language picked in Quick Settings, then a passage
 --     selected with the highlight bypass on: translated into the one from before
+--   (B1019, of 2026-12-28; KOReader's dictionary module is the shared table there)
+--     a word of a chat that no dictionary has, then a word held on the page: it
+--     went out without its sentence, as a word of the chat's book
 -- A fix of this class gets its cell here.
 --
 -- Run: lua tests/unit/test_shared_state.lua  (or lua tests/run_tests.lua --unit)
@@ -1765,6 +1768,61 @@ TestRunner:test("a word looked up, then Explain from its window: the second is a
     end
     f = window({ features = { storage_key = "__GENERAL_CHATS__" } })
     TestRunner:assertEqual(f.storage_key, "__GENERAL_CHATS__", "a store the action names stays")
+end)
+
+-- ── What a lookup leaves on KOReader's dictionary module (B1019) ────────────
+-- Do A: a word selected in another book's chat that KOReader finds nowhere (its
+-- box "No results found", Cancel: no window takes what the chat sent along).
+-- Then B: a word held on the page. main.lua's own wrapper runs the pair, for
+-- each kind of B, in tests/unit/test_dictionary_row.lua; here the two doors of
+-- the plugin's windows, and that there is no third.
+TestRunner:test("a lookup in a window that found nothing leaves nothing to the next lookup, and only two doors leave marks", function()
+    local Viewer = require("koassistant.ui.chatgptviewer")
+    local DictButtons = require("koassistant.ui.dict_buttons")
+    -- KOReader's dictionary module, with the wrapper's first line before it
+    local at_start = {}
+    local dict = {}
+    function dict:onLookupWord(_word, is_sane, _boxes, highlight, _link, close_callback)
+        DictButtons.startClean(self, is_sane, highlight, close_callback)
+        at_start = { window = self._koassistant_non_reader_lookup, book = self._koassistant_lookup_book,
+            passage = self._koassistant_keep_selection }
+    end
+    local function said()
+        return table.concat({ tostring(at_start.window), tostring(at_start.book), tostring(at_start.passage and at_start.passage.text) }, " ")
+    end
+    local PASSAGE = { pos0 = "a", pos1 = "b", text = "ledger" }
+    -- A: the chat's word; B: the page's
+    Viewer.lookupFromWindow(dict, nil, function() dict:onLookupWord("zorblat") end, nil, "zorblat", OTHER_BOOK)
+    TestRunner:assertEqual(said(), "true " .. OTHER_BOOK .. " nil", "the chat's word brings its window's book")
+    dict:onLookupWord("lantern", false, {}, {})
+    TestRunner:assertEqual(said(), "nil nil nil", "the page's word nothing")
+    -- A: an answer's Open KOReader's dictionary, for the word it is about; B: a chat's word
+    local liveUI = Viewer.liveUI
+    Viewer.liveUI = function() return { dictionary = dict } end
+    local ok, err = pcall(Viewer.lookupNative, "zorblat", nil, PASSAGE)
+    Viewer.liveUI = liveUI
+    TestRunner:assertTrue(ok, tostring(err))
+    TestRunner:assertEqual(said(), "nil nil ledger", "that answer's passage, for +Note")
+    Viewer.lookupFromWindow(dict, nil, function() dict:onLookupWord("lantern") end, nil, "lantern", OTHER_BOOK)
+    TestRunner:assertEqual(said(), "true " .. OTHER_BOOK .. " nil", "never the passage of another word's answer")
+
+    -- nobody writes a mark on the dictionary module by hand (it would be gone
+    -- when KOReader's lookup starts, or stay for the next one): but for the
+    -- small popup, which gives them back to the window it opens itself
+    local by_hand = {}
+    for _i, rel in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua", "koassistant/ui/dict_buttons.lua",
+        "koassistant/ui/dict_popup.lua", "koassistant/ui/minimal_popup.lua", "koassistant/quiz/quiz_viewer.lua",
+        "koassistant/xray/xray_browser.lua", "koassistant/xray/xray_card.lua" }) do
+        for line in read(rel):gmatch("[^\n]+") do
+            local object, mark, value = line:match("([%w_%.]+)%._koassistant_([%w_]+)%s*=%s*([^=%s].*)")
+            if object and (mark:find("^lookup_") or mark == "non_reader_lookup" or mark == "keep_selection")
+                and mark ~= "lookup_place" and object:find("dict") and object ~= "dict_popup" and value:sub(1, 3) ~= "nil" then
+                by_hand[#by_hand + 1] = rel:match("[^/]+$") .. " " .. mark
+            end
+        end
+    end
+    TestRunner:assertEqual(table.concat(by_hand, ", "), "dict_popup.lua non_reader_lookup, dict_popup.lua lookup_book, "
+        .. "dict_popup.lua keep_selection, dict_popup.lua lookup_window")
 end)
 
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))

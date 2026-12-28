@@ -1724,7 +1724,7 @@ TestRunner:test("a lookup from a window hands the word's place along, for that w
     TestRunner:assertEqual(dict._koassistant_lookup_spot, nil)
     -- every caller says the word
     local quiz = io.open(PLUGIN_DIR .. "/koassistant/quiz/quiz_viewer.lua"):read("*a")
-    TestRunner:assertTrue(quiz:find("onLookupWord(text) end, nil, text)", 1, true) ~= nil, "the quiz window, which has no description")
+    TestRunner:assertTrue(quiz:find("onLookupWord(text) end, nil, text, book)", 1, true) ~= nil, "the quiz window, which has no description")
 end)
 
 TestRunner:test("the switch: off as shipped, with KOReader's dictionary and with the Minimal Popup, one row", function()

@@ -5329,18 +5329,20 @@ function AskGPT:installDictButtonRegistration()
       if new_api then self_ref:syncDictButtons() end
     end
     local function after(dict_self)
+      local DictButtons = require("koassistant.ui.dict_buttons")
       if new_api and type(dict_self.dict_window) == "table" then
-        require("koassistant.ui.dict_buttons").takeKeepSelection(dict_self.dict_window, dict_self,
+        DictButtons.takeKeepSelection(dict_self.dict_window, dict_self,
           require("ui/widget/dictquicklookup").window_list)
       end
-      dict_self._koassistant_non_reader_lookup = nil
-      dict_self._koassistant_lookup_book = nil
-      dict_self._koassistant_keep_selection = nil
-      dict_self._koassistant_lookup_window = nil
-      dict_self._koassistant_lookup_spot = nil
+      DictButtons.dropMarks(dict_self)
     end
     local hooks = { before = before, after = after }
     dictionary.showDict = function(dict_self, ...)
+      -- A word held on the page (KOReader's highlight module goes along) has
+      -- no flags: what lies there was left by an earlier lookup that no window
+      -- answered. The wrapper of onLookupWord has dropped it (startClean),
+      -- where there is one: not with the bypass and the X-Ray's card both off
+      if dict_self.highlight then require("koassistant.ui.dict_buttons").dropMarks(dict_self) end
       before(dict_self)
       local show = AskGPT.nativeMethod(dict_self, "showDict", dictionary._koassistant_original_showDict)
       if not show then return after(dict_self) end
@@ -18825,6 +18827,8 @@ function AskGPT:syncDictionaryBypass()
       end
     end
     dictionary.onLookupWord = function(dict_self, word, is_sane, boxes, highlight, link, dict_close_callback)
+      -- (nothing an earlier lookup left counts for this one)
+      require("koassistant.ui.dict_buttons").startClean(dict_self, is_sane, highlight, dict_close_callback)
       -- KOReader's own window, past the X-Ray intercept and the bypass, for a
       -- lookup the reader asked KOReader's dictionary for by name (B716) and
       -- for a word under the Vocabulary Builder's review, whose Forgot and
@@ -18882,8 +18886,7 @@ function AskGPT:syncDictionaryBypass()
         if hit_word then
           logger.dbg("KOAssistant: X-Ray intercept - word matches entity, opening X-Ray")
           local lookup_book = lookup_owner.book
-          dict_self._koassistant_non_reader_lookup = nil
-          dict_self._koassistant_lookup_book = nil
+          require("koassistant.ui.dict_buttons").dropMarks(dict_self)
           -- No dict window will ever exist to clear the reader's selection
           -- on close (stock clears it from DictQuickLookup; the bypass
           -- path below clears it too) — without this the word stays stuck
@@ -19016,10 +19019,8 @@ function AskGPT:syncDictionaryBypass()
       -- was handed over with alone.
       local lookup_window = require("koassistant.ui.dict_buttons").lookupWindowFor(
         dict_self._koassistant_lookup_window, word, os.time())
-      dict_self._koassistant_non_reader_lookup = nil  -- Consume flags
-      dict_self._koassistant_lookup_book = nil
+      require("koassistant.ui.dict_buttons").dropMarks(dict_self)  -- Consume flags
       dict_self._koassistant_lookup_place = nil
-      dict_self._koassistant_lookup_window = nil
 
       -- IMPORTANT: Extract context BEFORE clearing highlight
       -- The highlight object contains the selection state needed for context extraction.
@@ -22381,7 +22382,6 @@ function AskGPT:patchTextSelectionHandlers()
       -- Single word + short hold: dictionary lookup. The dictionary bypass's
       -- answer is shown beside the word where it stands in this window, the
       -- word kept marked meanwhile (B819); any other lookup clears the mark
-      reader_ui.dictionary._koassistant_non_reader_lookup = true
       local viewer = self
       local function clear() clearViewerHighlight(viewer) end
       -- (a run that takes the lookup over gets the word's sentence from this
@@ -22456,13 +22456,12 @@ function AskGPT:patchTextSelectionHandlers()
         local as_word = ChatGPTViewer.countsAsWord(text, features_now)
 
         -- A word + short hold: original dictionary/Wikipedia behavior.
-        -- The word came from inside a dictionary popup, not the book — mark it so that
-        -- if the resulting lookup's KOAssistant action runs, it won't pull the open
-        -- book's surrounding context/identity into the request (B3).
+        -- The word came from inside a dictionary popup, not the book: lookupFromWindow
+        -- marks it so that if the resulting lookup's KOAssistant action runs, it won't
+        -- pull the open book's surrounding context/identity into the request (B3).
         if as_word and not ChatGPTViewer.isLongHold(hold_duration) then
           local reader_ui = ReaderUI.instance
           if reader_ui and reader_ui.dictionary then
-            reader_ui.dictionary._koassistant_non_reader_lookup = true
             -- The dictionary bypass's answer is shown beside the word where
             -- it stands in this window (B819). A lookup that stays KOReader's
             -- own takes nothing over, and the word's mark stays KOReader's
@@ -22600,7 +22599,6 @@ function AskGPT:patchTextSelectionHandlers()
         -- callback takes the mark off). The word is selected in the popup,
         -- not on the page, so an action that takes the lookup over gets no
         -- sentence of the book, and its answer stands beside the word (B819).
-        reader_ui.dictionary._koassistant_non_reader_lookup = true
         ChatGPTViewer.lookupFromWindow(reader_ui.dictionary,
           ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(textWidget()), clear),
           function() orig_args(text, hold_duration) end,

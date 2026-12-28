@@ -402,11 +402,7 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
         keep_selection = dict._koassistant_keep_selection,
         lookup_window = DictButtons.lookupWindowFor(dict._koassistant_lookup_window, word, os.time()),
     }
-    dict._koassistant_non_reader_lookup = nil
-    dict._koassistant_lookup_book = nil
-    dict._koassistant_keep_selection = nil
-    dict._koassistant_lookup_window = nil
-    dict._koassistant_lookup_spot = nil
+    DictButtons.dropMarks(dict)
     -- The passage a definition is kept on: the word's own where KOReader
     -- holds it selected (a word held on the page), else the one of the popup
     -- the lookup was made in (B800's rule)

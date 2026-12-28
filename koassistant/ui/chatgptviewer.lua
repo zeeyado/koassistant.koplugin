@@ -4913,9 +4913,11 @@ function ChatGPTViewer.lookupNative(word, ui, selection)
   local dict = live and live.dictionary
   if not dict or type(word) ~= "string" or not word:find("%S") then return false end
   dict._koassistant_explicit_dictionary = true
-  dict._koassistant_keep_selection = type(selection) == "table" and selection or nil
-  dict:onLookupWord(word, false)
+  local ok, err = require("koassistant.ui.dict_buttons").withMarks(dict, {
+    _koassistant_keep_selection = type(selection) == "table" and selection or nil,
+  }, function() dict:onLookupWord(word, false) end)
   dict._koassistant_explicit_dictionary = nil
+  if not ok then error(err, 0) end
   return true
 end
 
@@ -5036,12 +5038,10 @@ function ChatGPTViewer:handleTextSelection(text, hold_duration, start_idx, end_i
     -- A word (one, or up to the reader's number) + short hold: dictionary lookup
     local ui = ChatGPTViewer.liveUI(self._ui or (self.configuration and self.configuration._rerun_ui))
     if ui and ui.dictionary then
-      ui.dictionary._koassistant_non_reader_lookup = true
       -- Carry this chat's book so a bypass / dict-popup X-Ray lookup targets
       -- it, not whatever the reader has open (device 2026-08-13)
       local book = self.configuration and self.configuration.document_path
       if book == "__GENERAL_CHATS__" or book == "__LIBRARY_CHATS__" then book = nil end
-      ui.dictionary._koassistant_lookup_book = book
       -- The bypass's answer is shown beside the word where it stands in this
       -- window, the word kept marked meanwhile (B819); a lookup nobody takes
       -- over (KOReader's own dictionary) clears the mark at once, as before
@@ -5053,7 +5053,7 @@ function ChatGPTViewer:handleTextSelection(text, hold_duration, start_idx, end_i
       local widget = (elsewhere and elsewhere.widget) or (not elsewhere and self:_selectionWidget() or nil)
       if not ChatGPTViewer.lookupFromWindow(ui.dictionary, ChatGPTViewer.windowSelection(boxes, clear), function()
         ui.dictionary:onLookupWord(text)
-      end, ChatGPTViewer.windowAt(ChatGPTViewer.windowDescription(self), widget, text)) then
+      end, ChatGPTViewer.windowAt(ChatGPTViewer.windowDescription(self), widget, text), nil, book) then
         clear()
       end
       return
@@ -5284,7 +5284,9 @@ end
 --- the word's sentence from that window's text, B857). The description stays
 --- on the dictionary module for a lookup that becomes KOReader's own window,
 --- which takes it over when its buttons are built; main.lua's wrappers drop
---- what nobody took.
+--- what nobody took. The same way go that the word stood in a window and not on
+--- the page (`_koassistant_non_reader_lookup`), and whose window it is (`book`):
+--- all of it is written here, for this one lookup (DictButtons.withMarks).
 --- @param dict table the dictionary module the lookup goes through
 --- @param selection table|nil ChatGPTViewer.windowSelection's
 --- @param lookup function starts the lookup
@@ -5294,24 +5296,30 @@ end
 --- Popup (DictPopup.take, B832), and is dropped when a run takes the lookup.
 --- @param window table|nil ChatGPTViewer.windowAt's
 --- @param word string|nil the selected word, where no window description says it
+--- @param book string|nil the window's own book, where the window knows it (else
+---   the windows under it say: AskGPT:_lookupOwner)
 --- @return boolean a run took the selection over: it takes the window's mark
 ---   off when it ends. false = nobody did (KOReader's own dictionary window,
 ---   an X-Ray card, no place known): the mark is still the caller's
-function ChatGPTViewer.lookupFromWindow(dict, selection, lookup, window, word)
+function ChatGPTViewer.lookupFromWindow(dict, selection, lookup, window, word, book)
   dict._koassistant_lookup_place = selection
-  dict._koassistant_lookup_window = window
   word = word or (type(window) == "table" and window.for_word) or nil
-  dict._koassistant_lookup_spot = selection and type(word) == "string"
-    and { boxes = selection.boxes, word = word, at = os.time() } or nil
-  local ok, err = pcall(lookup)
+  -- (the window that answers knows the word as KOReader cleaned it: "brass" of
+  -- a selected "brass,", B1160)
+  if type(window) == "table" and type(window.for_word) == "string" and type(dict.cleanSelection) == "function" then
+    window.looked_up = dict:cleanSelection(window.for_word)
+  end
+  local ok, err = require("koassistant.ui.dict_buttons").withMarks(dict, {
+    _koassistant_non_reader_lookup = true,
+    _koassistant_lookup_book = book,
+    _koassistant_lookup_window = window,
+    _koassistant_lookup_spot = selection and type(word) == "string"
+      and { boxes = selection.boxes, word = word, at = os.time() } or nil,
+  }, lookup)
   local taken = selection ~= nil and dict._koassistant_lookup_place == nil
   dict._koassistant_lookup_place = nil
   if taken then dict._koassistant_lookup_spot = nil end
-  if not ok then
-    dict._koassistant_lookup_window = nil
-    dict._koassistant_lookup_spot = nil
-    error(err, 0)
-  end
+  if not ok then error(err, 0) end
   return taken
 end
 
@@ -5672,19 +5680,17 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
           return
         end
         if dialog_ref.dialog then UIManager:close(dialog_ref.dialog) end
-        dui.dictionary._koassistant_non_reader_lookup = true
-        -- Carry the surface's own book for bypass / dict-popup X-Ray lookups
-        dui.dictionary._koassistant_lookup_book = book_path
         -- Dictionary picked by name: the reader's dictionary flow, never the
         -- X-Ray card (a name that is an entry opened its card from here, with
         -- "Look up in X-Ray" one row away). Set for this one call: the
         -- wrapper clears it, and so does this row when no wrapper is installed.
         dui.dictionary._koassistant_skip_xray = true
         -- (the bypass's answer stands beside the selection, which stays
-        -- marked until then; any other lookup clears the mark at once)
+        -- marked until then; any other lookup clears the mark at once; the
+        -- surface's own book goes along for bypass / dict-popup X-Ray lookups)
         local taken = ChatGPTViewer.lookupFromWindow(dui.dictionary, selection, function()
           dui.dictionary:onLookupWord(text)
-        end, ChatGPTViewer.windowAt(opts.window, nil, text))
+        end, ChatGPTViewer.windowAt(opts.window, nil, text), nil, book_path)
         dui.dictionary._koassistant_skip_xray = nil
         if not taken and clear_highlight then clear_highlight() end
       end,

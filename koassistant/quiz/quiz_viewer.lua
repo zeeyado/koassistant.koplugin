@@ -724,18 +724,16 @@ function QuizViewer:handleTextSelection(text, hold_duration)
     if word_count == 1 and not ChatGPTViewer.isLongHold(hold_duration) then
         -- Single word + short hold: auto dictionary lookup (fast path)
         if ui and ui.dictionary then
-            ui.dictionary._koassistant_non_reader_lookup = true
             -- Carry the quiz's book so a bypass / dict-popup X-Ray lookup
             -- targets it, not whatever the reader has open
-            ui.dictionary._koassistant_lookup_book =
-                (self.opts and self.opts.document_path) or nil
+            local book = (self.opts and self.opts.document_path) or nil
             -- the dictionary bypass's answer is shown beside the word where it
             -- stands in this window (B819); any other lookup clears the mark
             local function clear() self_ref:clearTextHighlight() end
             if not ChatGPTViewer.lookupFromWindow(ui.dictionary,
                     ChatGPTViewer.windowSelection(ChatGPTViewer.selectionBoxes(
                         self._html_widget and self._html_widget.htmlbox_widget), clear),
-                    function() ui.dictionary:onLookupWord(text) end, nil, text) then
+                    function() ui.dictionary:onLookupWord(text) end, nil, text, book) then
                 clear()
             end
             return

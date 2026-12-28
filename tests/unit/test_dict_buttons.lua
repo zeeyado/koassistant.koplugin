@@ -233,6 +233,66 @@ function T:runAll()
         self:assertEquals(p._koassistant_lookup_book, nil)
     end)
 
+    -- ---- what goes along with a lookup (B1019) ----
+    -- (KOReader hands on the word alone: all else waits on its dictionary
+    -- module, and not every lookup ends in a window that takes it)
+    local function marks(dict)
+        local out = {}
+        for key in pairs(dict) do out[#out + 1] = (key:gsub("^_koassistant_", "")) end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local PASSAGE = { pos0 = "a", pos1 = "b", text = "lantern" }
+
+    self:test("withMarks: a lookup of the plugin's own brings its own marks and nothing an earlier one left", function()
+        local dict = { _koassistant_keep_selection = PASSAGE, _koassistant_lookup_book = "/books/other.epub" }
+        local during
+        local ok = DictButtons.withMarks(dict, { _koassistant_non_reader_lookup = true }, function() during = marks(dict) end)
+        self:assertEquals(ok, true)
+        self:assertEquals(during, "non_reader_lookup own_lookup", "in the call: its own marks, and the word that they are")
+        self:assertEquals(marks(dict), "non_reader_lookup", "after it they wait for the window")
+        -- a lookup that fails has no window to come
+        local err
+        ok, err = DictButtons.withMarks(dict, { _koassistant_keep_selection = PASSAGE }, function() error("no dictionary", 0) end)
+        self:assertEquals(ok, false)
+        self:assertEquals(err, "no dictionary")
+        self:assertEquals(marks(dict), "")
+    end)
+
+    self:test("startClean: only the plugin's own lookup, and the way on from KOReader's box, keep the marks", function()
+        local highlight, close = {}, function() end
+        local function after(own, is_sane, hl, callback)
+            local dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_book = "/books/other.epub",
+                _koassistant_lookup_window = {}, _koassistant_lookup_spot = {}, _koassistant_keep_selection = PASSAGE,
+                _koassistant_own_lookup = own or nil }
+            DictButtons.startClean(dict, is_sane, hl, callback)
+            return marks(dict)
+        end
+        local ALL = "keep_selection lookup_book lookup_spot lookup_window non_reader_lookup"
+        self:assertEquals(after(true, false, nil, nil), ALL, "the plugin's own (the word that it is, is for this one call)")
+        self:assertEquals(after(true, nil, nil, close), ALL, "and through a window of KOReader's, with that window's callback")
+        self:assertEquals(after(false, true, nil, close), ALL, "the box's Search with preset goes on with the same lookup")
+        self:assertEquals(after(false, false, highlight, nil), "", "a word held on the page")
+        self:assertEquals(after(false, true, highlight, close), "", "Search with preset for a word of the page")
+        self:assertEquals(after(false, true, nil, nil), "", "a typed word, a row of the history, the Vocabulary builder")
+        self:assertEquals(after(false, nil, nil, nil), "", "a result's word held in KOReader's window, another plugin's lookup")
+        self:assertEquals(after(false, nil, nil, close), "", "a word held in a window of KOReader's while the plugin leaves those alone")
+    end)
+
+    self:test("a Wikipedia window takes nothing of a dictionary lookup, and it is gone", function()
+        local dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_book = "/books/other.epub",
+            _koassistant_lookup_window = { for_word = "lantern" }, _koassistant_keep_selection = PASSAGE }
+        local p = { is_wiki = true, word = "lantern" }
+        self:assertEquals(DictButtons.consumeNonReader(p, dict), false)
+        self:assertEquals(p._koassistant_lookup_book, nil, "not that window's book")
+        self:assertEquals(p._koassistant_lookup_window, nil)
+        self:assertEquals(DictButtons.takeKeepSelection(p, dict, {}), nil, "nor its passage")
+        self:assertEquals(marks(dict), "")
+        -- the passage of the dictionary window it was opened from, as before (B800)
+        p = { is_wiki = true, word = "lantern" }
+        self:assertEquals(DictButtons.takeKeepSelection(p, {}, { { _koassistant_keep_selection = PASSAGE } }), PASSAGE)
+    end)
+
     -- ---- splitRows ----
     local function rowSizes(rows)
         local sizes = {}
