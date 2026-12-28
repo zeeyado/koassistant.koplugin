@@ -28,7 +28,9 @@ local unsaved = setmetatable({}, { __mode = "k" })
 
 -- What goes back in one request, the newest answers' first (bytes; a search's own bundle is
 -- capped in book_tool_runner.lua). A text given whole is not counted: it stands once in a
--- chat, and the questions after it are asked about it.
+-- chat, and the questions after it are asked about it. Over this the oldest go until half of
+-- it is left: a provider that has kept a request's start reads the next one back only up to
+-- the first that is gone, and with one gone at every message it is paid for each time (B1154).
 MessageHistory.PASSAGES_BUDGET = 64000
 
 -- Debug truncation settings for chat view (smaller than terminal for readability)
@@ -368,16 +370,28 @@ end
 
 -- What was looked up for the answers so far, each in front of its answer
 local function withPassages(messages, fits)
-    local room, held, kept = MessageHistory.PASSAGES_BUDGET, 0, nil
+    -- Told from the chat's start, so that the same ones stay out until the budget is full again
+    local at, oldest, sum = {}, 1, 0
+    for i, message in ipairs(messages) do
+        local found = looked_up[message]
+        if found and not found.whole then
+            at[#at + 1] = i
+            sum = sum + #found.text
+            if sum > MessageHistory.PASSAGES_BUDGET then
+                while sum > MessageHistory.PASSAGES_BUDGET / 2 and oldest < #at do
+                    sum = sum - #looked_up[messages[at[oldest]]].text
+                    oldest = oldest + 1
+                end
+            end
+        end
+    end
+    local held, kept = 0, nil
     for i = #messages, 1, -1 do
         local found = looked_up[messages[i]]
-        if found then
-            if not found.whole then room = room - #found.text end
-            if (found.whole or room >= 0) and (not fits or fits(held + #found.text)) then
-                held = held + #found.text
-                kept = kept or {}
-                kept[i] = found.text
-            end
+        if found and (found.whole or i >= at[oldest]) and (not fits or fits(held + #found.text)) then
+            held = held + #found.text
+            kept = kept or {}
+            kept[i] = found.text
         end
     end
     if not kept then return messages end

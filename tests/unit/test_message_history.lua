@@ -1000,27 +1000,42 @@ local function runWireMessagesTests()
         TestRunner:assertEqual(MessageHistory.wireMessages(h.messages), h.messages)
     end)
 
-    TestRunner:test("the newest answers' passages first, as far as there is room", function()
+    TestRunner:test("over the budget the oldest go in one go, and the same stay out until it is full again", function()
         local budget = MessageHistory.PASSAGES_BUDGET
-        local h = searchedChat(("a"):rep(1000), ("b"):rep(budget - 2500), ("c"):rep(2000))
-        h:addUserMessage("and now", false)
-        local wire, at = MessageHistory.wireMessages(h.messages), {}
-        for i, m in ipairs(wire) do if m.content:find(HEAD, 1, true) then at[#at + 1] = i .. m.content:sub(-1) end end
-        TestRunner:assertEqual(table.concat(at, " "), "4b 7c", "the oldest stays out")
+        local h, kept, last = MessageHistory:new(), {}, nil
+        for i = 1, 9 do
+            h:addUserMessage("question " .. i, false)
+            h:addAssistantMessage("answer " .. i, "m", nil, nil,
+                { book_tools = { lookups = 1, passages = tostring(i):rep(budget * 7 / 32) } })
+            local wire, at = MessageHistory.wireMessages(h.messages), {}
+            for _i, m in ipairs(wire) do if m.content:find(HEAD, 1, true) then at[#at + 1] = m.content:sub(-1) end end
+            local text = contents(wire)
+            kept[i] = table.concat(at) .. (last and text:sub(1, #last) == last and "+" or "")
+            last = text
+        end
+        TestRunner:assertEqual(table.concat(kept, " "), "1 12+ 123+ 1234+ 45 456+ 4567+ 78 789+",
+            "(+ = the request begins with all of the one before)")
+        h = searchedChat(("a"):rep(budget / 2 + 1), ("b"):rep(budget / 2 + 1))
+        TestRunner:assertEqual(#MessageHistory.wireMessages(h.messages), #h.messages + 1, "the newest stays, whatever its size")
     end)
 
     TestRunner:test("a text given whole always goes back, and takes no room from what was looked up since", function()
         local budget = MessageHistory.PASSAGES_BUDGET
-        local h = MessageHistory:new()
-        h:addUserMessage("question", false)
-        h:addAssistantMessage("answer", "m", nil, nil,
-            { book_tools = { lookups = 0, whole_text = true, passages = ("w"):rep(budget + 5) } })
-        h:addUserMessage("question 2", false)
-        h:addAssistantMessage("answer 2", "m", nil, nil, { book_tools = { lookups = 1, passages = ("p"):rep(budget) } })
-        h:addUserMessage("and now", false)
-        local wire = MessageHistory.wireMessages(h.messages)
-        TestRunner:assertEqual(#wire, #h.messages + 2)
-        TestRunner:assertEqual(wire[2].content:sub(-3) .. wire[5].content:sub(-3), "wwwppp")
+        for _i, size in ipairs({ budget / 2, budget + 5 }) do
+            local h = MessageHistory:new()
+            h:addUserMessage("question", false)
+            h:addAssistantMessage("answer", "m", nil, nil,
+                { book_tools = { lookups = 0, whole_text = true, passages = ("w"):rep(size) } })
+            for _j, letter in ipairs({ "p", "q" }) do
+                h:addUserMessage("question " .. letter, false)
+                h:addAssistantMessage("answer " .. letter, "m", nil, nil,
+                    { book_tools = { lookups = 1, passages = letter:rep(budget / 2) } })
+            end
+            h:addUserMessage("and now", false)
+            local wire = MessageHistory.wireMessages(h.messages)
+            TestRunner:assertEqual(#wire, #h.messages + 3)
+            TestRunner:assertEqual(wire[2].content:sub(-2) .. wire[5].content:sub(-2) .. wire[8].content:sub(-2), "wwppqq")
+        end
     end)
 
     TestRunner:test("only as much goes back as the request takes, asked with all that goes with it", function()
