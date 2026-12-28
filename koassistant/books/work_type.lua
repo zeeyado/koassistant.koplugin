@@ -27,20 +27,23 @@ WorkType.MAX_WORD = 60
 -- research        its requests are handled as a paper's (BookSettings.resolveResearch)
 -- nothing_to_spoil  spoiler protection is off where a reader picked it (where only
 --                 the file says so: BookSettings.resolveType)
+-- emoji           stands before the name of such a text in a list (none: a book's)
 WorkType.LIST = {
     { id = "book", word = "book" },
     -- (a novel and a biography are named as what they are to anybody: a book)
     { id = "fiction", word = "book", xray = "fiction" },
     { id = "nonfiction", word = "book", xray = "nonfiction" },
-    { id = "academic_book", word = "academic book", xray = "nonfiction", nothing_to_spoil = true },
-    { id = "textbook", word = "textbook", xray = "nonfiction", nothing_to_spoil = true },
-    { id = "paper", word = "paper", xray = "academic", research = true, nothing_to_spoil = true },
-    { id = "article", word = "article", xray = "nonfiction", nothing_to_spoil = true },
-    { id = "manual", word = "manual", xray = "nonfiction", nothing_to_spoil = true },
+    { id = "academic_book", word = "academic book", xray = "nonfiction", nothing_to_spoil = true, emoji = "🎓" },
+    { id = "textbook", word = "textbook", xray = "nonfiction", nothing_to_spoil = true, emoji = "🎒" },
+    { id = "paper", word = "paper", xray = "academic", research = true, nothing_to_spoil = true, emoji = "🔬" },
+    { id = "article", word = "article", xray = "nonfiction", nothing_to_spoil = true, emoji = "📰" },
+    { id = "manual", word = "manual", xray = "nonfiction", nothing_to_spoil = true, emoji = "🛠️" },
 }
 
 local BY_ID = {}
 for _idx, t in ipairs(WorkType.LIST) do BY_ID[t.id] = t end
+
+local BOOK_EMOJI, OWN_EMOJI = "📖", "📃"
 
 local LABELS = {
     auto = _("Automatic"),
@@ -125,6 +128,12 @@ function WorkType.isOwn(value) return ownWord(value) ~= nil end
 --- A value as the screen names it.
 function WorkType.label(value)
     return LABELS[value] or ownWord(value) or LABELS.auto
+end
+
+--- The emoji before a text's name in a list (BookSettings.withTypeEmoji); a book's
+--- too where nothing is known about the text.
+function WorkType.emoji(value)
+    return BY_ID[value] and BY_ID[value].emoji or ownWord(value) and OWN_EMOJI or BOOK_EMOJI
 end
 
 --- The word a request uses for the text inside a sentence ("the paper"); a

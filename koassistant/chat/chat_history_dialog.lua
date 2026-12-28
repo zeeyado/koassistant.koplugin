@@ -54,6 +54,13 @@ local function refreshEntries(entries, path, chat_history_manager)
     end
 end
 
+-- A row that names a text, with the emoji of its Type
+local function withTypeEmoji(row, path, ui, config)
+    local features = config and config.features or {}
+    return require("koassistant.books.book_settings").withTypeEmoji(row, path, {
+        ui = ui, features = features, enable_emoji = features.enable_emoji_icons == true })
+end
+
 -- Helper to close all tracked dialogs
 function ChatHistoryDialog:closeAllDialogs()
     safeClose(self.current_options_dialog)
@@ -574,9 +581,8 @@ function ChatHistoryDialog:_showFound(ui, chat_history_manager, config, nav_cont
         local documents = only_here and {} or chat_history_manager:getAllDocumentsUnified(ui)
         for i, doc in ipairs(ChatSearch.books(typed, documents)) do
             local date = (doc.last_modified or 0) > 0 and os.date("%Y-%m-%d", doc.last_modified) or nil
-            rows[i] = {
-                text = Constants.getEmojiText("📖", doc.title,
-                    config and config.features and config.features.enable_emoji_icons == true),
+            rows[i] = withTypeEmoji({
+                text = doc.title,
                 list_row = {
                     right = tostring(doc.count) .. " " .. (doc.count == 1 and _("chat") or _("chats")),
                     detail = table.concat({ doc.author or date, doc.author and date or nil }, " \u{00B7} "),
@@ -587,7 +593,7 @@ function ChatHistoryDialog:_showFound(ui, chat_history_manager, config, nav_cont
                         up = function() again(doc.path) end,
                     })
                 end,
-            }
+            }, doc.path, ui, config)
         end
         return rows
     end
@@ -747,8 +753,6 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
             display_text = Constants.getEmojiText("💬", display_text, enable_emoji)
         elseif doc.path == "__LIBRARY_CHATS__" then
             display_text = Constants.getEmojiText("📚", display_text, enable_emoji)
-        else
-            display_text = Constants.getEmojiText("📖", display_text, enable_emoji)
         end
 
         local right_text = tostring(chat_count) .. " " .. (chat_count == 1 and _("chat") or _("chats")) .. " • " .. date_str
@@ -766,7 +770,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
             help_text = doc.path
         end
 
-        table.insert(menu_items, {
+        local row = {
             text = display_text,
             mandatory = right_text,
             mandatory_dim = true,
@@ -785,7 +789,11 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
             hold_callback = not nav_context.select_mode and function()
                 self_ref:showDocumentHoldOptions(ui, captured_doc, chat_history_manager, config, nav_context)
             end or nil,
-        })
+        }
+        if doc.path ~= "__GENERAL_CHATS__" and doc.path ~= "__LIBRARY_CHATS__" then
+            withTypeEmoji(row, doc.path, ui, config)
+        end
+        table.insert(menu_items, row)
     end
 
     local function find()

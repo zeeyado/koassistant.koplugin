@@ -303,6 +303,9 @@ function ArtifactBrowser:showArtifactBrowser(opts)
         })
     end
 
+    local plugin = enable_emoji and self:getAskGPTInstance()
+    local for_emoji = { enable_emoji = enable_emoji, ui = plugin and plugin.ui,
+        features = plugin and plugin.settings:readSetting("features") }
     for _idx, doc in ipairs(docs) do
         local captured_doc = doc
         local date_str = doc.modified > 0 and Constants.formatRelativeTime(doc.modified) or _("Unknown")
@@ -314,9 +317,8 @@ function ArtifactBrowser:showArtifactBrowser(opts)
         if doc.author and doc.author ~= "" then
             display_text = display_text .. " \u{00B7} " .. doc.author
         end
-        display_text = Constants.getEmojiText("\u{1F4D6}", display_text, enable_emoji)
 
-        table.insert(menu_items, {
+        table.insert(menu_items, require("koassistant.books.book_settings").withTypeEmoji({
             text = display_text,
             mandatory = right_text,
             mandatory_dim = true,
@@ -329,7 +331,7 @@ function ArtifactBrowser:showArtifactBrowser(opts)
             hold_callback = not (opts and opts.select_mode) and function()
                 self_ref:showDocumentOptions(captured_doc, opts)
             end or nil,
-        })
+        }, doc.path, for_emoji))
     end
 
     -- Close existing menu if re-showing (e.g., after delete)

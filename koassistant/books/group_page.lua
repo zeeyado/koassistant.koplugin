@@ -322,6 +322,8 @@ local function hubBuild(ctx)
         if ok_held and type(set) == "table" then held = set end
     end
     local authors, seen = {}, {}
+    local for_emoji = { enable_emoji = em, ui = ctx.ui,
+        features = ctx.plugin and ctx.plugin.settings and ctx.plugin.settings:readSetting("features") }
     for i, path in ipairs(group.books) do
         local captured = path
         local raw_title, author = BookGroups.displayProps(captured, ctx.ui)
@@ -357,8 +359,8 @@ local function hubBuild(ctx)
                 title = raw_title, author = author, enable_emoji = em,
             })
         end
-        items[#items + 1] = {
-            text = E("\u{1F4D6}", i .. ". " .. title, em),
+        items[#items + 1] = require("koassistant.books.book_settings").withTypeEmoji({
+            text = i .. ". " .. title,
             mandatory = mark,
             callback = held[captured]
                 and function() GroupsUI.confirmLaterVolume(raw_title, openHub) end
@@ -366,7 +368,7 @@ local function hubBuild(ctx)
             hold_callback = function()
                 GroupsUI.showMoveDialog(ctx.group_id, captured, flow_opts)
             end,
-        }
+        }, captured, for_emoji)
     end
     if #group.books == 0 then
         items[#items + 1] = {

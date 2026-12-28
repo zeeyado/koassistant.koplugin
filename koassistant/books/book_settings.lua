@@ -4244,6 +4244,28 @@ function BookSettings.typeLabel(doc_settings, features)
     return layerLabel(t.layer, t.source, label) or label
 end
 
+--- A row of a list that names a text: with the icons on, the emoji of its Type goes
+--- before the name. KOReader asks for the words when it draws the row, so of a list
+--- of hundreds the files of the page on the screen are read, no others; what it
+--- measures every row by, `text`, has a book's emoji.
+--- @param row table the list item, the name alone in its `text`
+--- @param file string the text
+--- @param ctx table { ui, features, enable_emoji }
+--- @return table row
+function BookSettings.withTypeEmoji(row, file, ctx)
+    if not ctx.enable_emoji then return row end
+    local getEmojiText = require("koassistant.core.constants").getEmojiText
+    local name = row.text
+    row.text = getEmojiText(WorkType.emoji(), name, true)
+    row.text_func = function()
+        local ok, t = pcall(function()
+            return BookSettings.resolveType(resolveDocSettings(ctx.ui, file), ctx.features)
+        end)
+        return getEmojiText(WorkType.emoji(ok and t.type or nil), name, true)
+    end
+    return row
+end
+
 --- The shape of new X-Rays for the row in an X-Ray's settings: the one set there
 --- before texts had a Type, or what the Type gives ("Nonfiction (Type: Article)").
 function BookSettings.xrayTypeRowLabel(doc_settings, features)

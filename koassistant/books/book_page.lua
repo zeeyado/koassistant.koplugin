@@ -279,10 +279,23 @@ local function buildItems(ctx)
         }
     end
 
-    -- Book Settings ("(N customized)" mirrors the settings screen's own count)
     local BookSettings = require("koassistant.books.book_settings")
     local SafeDocSettings = require("koassistant.storage.doc_settings")
     local ds = SafeDocSettings.resolve(file, ui)
+
+    -- What the text is, and who says so (B973)
+    local features = plugin.settings and plugin.settings:readSetting("features") or {}
+    items[#items + 1] = {
+        text = Constants.getEmojiText(
+            require("koassistant.books.work_type").emoji(BookSettings.resolveType(ds, features).type),
+            T(_("Type: %1"), BookSettings.typeLabel(ds, features)), ctx.enable_emoji),
+        callback = function()
+            BookSettings.showTypePicker({ plugin = plugin, ui = ui, document_path = file,
+                target_override = "book", on_close = BookPage.refresh })
+        end,
+    }
+
+    -- Book Settings ("(N customized)" mirrors the settings screen's own count)
     local customized = ds and BookSettings.countCustomized(ds) or 0
     items[#items + 1] = {
         text = Constants.getEmojiText("📕", _("Book Settings"), ctx.enable_emoji),

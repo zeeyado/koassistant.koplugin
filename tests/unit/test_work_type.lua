@@ -15,6 +15,7 @@ the picker for a text, a group, a folder and all of them, and what a request say
 - a pick: what it writes and what it ends; a group's brings its books along
 - the words of a request: the naming line, {type}, the short reminder; the reader's
   place stays home where "Reading position" is off (cut from dialogs.lua)
+- a list that names texts: each Type's emoji, read when the row is drawn
 
 Run: lua tests/unit/test_work_type.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -802,6 +803,66 @@ test("with Reading position off, no action names the reader's place, whatever it
     eq(reminder({}, off), Templates.SPOILER_FREE_NUDGE_NO_PROGRESS)
     eq(reminder({}, off, "40%"), Templates.SPOILER_FREE_NUDGE_NO_PROGRESS)
     eq(reminder({ [TYPE] = "manual" }, off, "40%"), Templates.NOTHING_TO_SPOIL_NUDGE_NO_PROGRESS)
+end)
+
+-- ------------------------------------------------------------------ in a list
+print("\n  [in a list]")
+
+test("each Type has an emoji of its own; what is a book, or not known, has a book's", function()
+    local seen = {}
+    for _idx, t in ipairs(WorkType.LIST) do
+        local emoji = WorkType.emoji(t.id)
+        eq(emoji == "📖", t.word == "book", t.id)
+        ok(emoji == "📖" or not seen[emoji], "twice: " .. emoji)
+        seen[emoji] = true
+    end
+    ok(not seen[WorkType.emoji("own:Sermon")], "a typed word has one too")
+    for _idx, value in ipairs({ "auto", "sculpture" }) do eq(WorkType.emoji(value), "📖", value) end
+    eq(WorkType.emoji(nil), "📖")
+end)
+
+test("a row's emoji is read when the row is drawn, never for the rows of the other pages", function()
+    fresh({ ["/lib/Papers"] = { [TYPE] = "article" } })
+    files["/elsewhere/novel.epub"] = true
+    local opened = 0
+    local DocSettings = package.loaded["docsettings"]
+    local open_file = DocSettings.open
+    DocSettings.open = function(...) opened = opened + 1 return open_file(...) end
+    local function row(path, icons)
+        return BS.withTypeEmoji({ text = "A Name", mandatory = "3" }, path, { features = features, enable_emoji = icons })
+    end
+    local plain = row(A, false)
+    ok(plain.text == "A Name" and plain.text_func == nil, "without icons the row is the name")
+    local inside, outside = row(A, true), row("/elsewhere/novel.epub", true)
+    eq(inside.text, "📖 A Name", "what KOReader measures every row by")
+    eq(opened, 0, "building the list opens no file")
+    eq(inside.text_func(), "📰 A Name", "its folder says so")
+    eq(outside.text_func(), "📖 A Name", "nobody said anything")
+    bookOf():saveSetting(TYPE, "own:Sermon")
+    eq(inside.text_func(), WorkType.emoji("own:Sermon") .. " A Name", "a pick made since, at the next draw")
+    given(B, DOI, 12)
+    bookOf(B):saveSetting(TYPE, "auto")
+    eq(row(B, true).text_func(), "🔬 A Name", "a sign in the file")
+    DocSettings.open = function() error("cannot be read") end
+    eq(outside.text_func(), "📖 A Name", "a file that cannot be read costs its emoji alone")
+    DocSettings.open = open_file
+end)
+
+test("every list that names texts asks for the emoji: a book's stands nowhere before a name by hand", function()
+    local found = {}
+    local p = assert(io.popen('cd "' .. plugin_dir .. '" && find main.lua koassistant -name "*.lua"'))
+    for path in p:lines() do
+        local f = assert(io.open(plugin_dir .. "/" .. path, "r"))
+        for line in f:lines() do
+            local at = line:find('%f[%w]getEmojiText%("📖"') or line:find('%f[%w]E%("📖"')
+                or line:find('%f[%w]getEmojiText%("\\u{1F4D6}"') or line:find('%f[%w]E%("\\u{1F4D6}"')
+            if at then found[#found + 1] = path .. ": " .. line end
+        end
+        f:close()
+    end
+    p:close()
+    eq(#found, 1, table.concat(found, "\n"))
+    ok(found[1]:find("book_page.lua", 1, true) and found[1]:find('_("Open Book")', 1, true), found[1])
 end)
 
 -- ------------------------------------------------------------------ restore everything

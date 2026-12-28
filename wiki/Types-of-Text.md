@@ -28,9 +28,11 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 
 **Research.** Actions treat a **Paper** as research, whether you picked it or Automatic found it, and a long text with a DOI too: see [Papers](#papers).
 
+**In lists.** With [Emoji Menu Icons](Actions-and-Menus#emoji--icons) on, the chat history, the artifact browser and a group's hub show the Type before each name: 📖 a book, or a text nothing is known about; 🎓 an academic book; 🎒 a textbook; 🔬 a paper; 📰 an article; 🛠️ a manual; 📃 a word of your own.
+
 ## Setting it
 
-- **For the open text:** the **Domain** button under the text box of a chat about it (or the **Domain** tile in Quick Settings) → **Type: … ▾**. Or Book Settings → **Type**. Or, when you are about to build an X-Ray, the **Type** button of that window. All of them open the same picker.
+- **For the open text:** the **Domain** button under the text box of a chat about it (or the **Domain** tile in Quick Settings) → **Type: … ▾**. Or Book Settings → **Type**, or the **Type** row of its [Book Hub](Book-Settings-and-Book-Hub#the-book-hub). Or, when you are about to build an X-Ray, the **Type** button of that window. All of them open the same picker.
 - **For a group:** Group Settings → **Type**. For books of one kind in a project, or a series.
 - **For a folder:** Folder Settings → **Type**. The quick way for a folder of papers or manuals: it counts for what you add later too.
 - **For everything:** **Settings → How the AI Answers → Type**.
