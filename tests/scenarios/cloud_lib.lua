@@ -8,10 +8,13 @@ KOReader does with it is its own code. Loaded before the first S.open:
   local C = dofile(S.PLUGIN .. "/tests/scenarios/cloud_lib.lua")(S, "<folder>")
   C.account()                     -- an account in KOReader's list of clouds
   C.requests                      -- { "GET name 200", ... }, in order
+  C.log = "<file>"                -- they are made in child processes: noted in that file, and
+                                     C.asked() and C.count() know them from there
   C.fail = function(method, name) return 401 | "timeout" | nil end
   C.meanwhile = function(name) end -- another device writes: once, before a PUT
   C.slow = 20                     -- a PUT stands still for so long after half of it
-                                     (in a child process, which a tap can end)
+                                     (in a child process, which a tap can end), or
+  C.slow = function(method, name) return 20 end  -- a request of any kind, before its answer
   C.read(name) / C.write(name, text) / C.names() -- the folder itself (a name
                                      may have a folder of its own: "backups/a.koa")
 ]]
@@ -74,6 +77,15 @@ return function(S, root)
         return table.concat(out)
     end
 
+    local function note(line)
+        if not C.log then
+            C.requests[#C.requests + 1] = line
+            return
+        end
+        local f = assert(io.open(C.log, "a"))
+        f:write(line, "\n")
+        f:close()
+    end
     local http = require("socket.http")
     local blocked = http.request
     http.request = function(r, ...)
@@ -85,7 +97,7 @@ return function(S, root)
         local sent = {}
         if r.source then ltn12.pump.all(r.source, (ltn12.sink.table(sent))) end
         local function answer(code, body, headers)
-            C.requests[#C.requests + 1] = method .. " " .. name .. " " .. code
+            note(method .. " " .. name .. " " .. code)
             if r.sink then
                 if body and body ~= "" then r.sink(body) end
                 r.sink(nil)
@@ -94,13 +106,20 @@ return function(S, root)
         end
         local wrong = C.fail and C.fail(method, name)
         if type(wrong) == "string" then
-            C.requests[#C.requests + 1] = method .. " " .. name .. " " .. wrong
+            note(method .. " " .. name .. " " .. wrong)
             if r.sink then r.sink(nil) end
             return nil, wrong
         elseif wrong then
             return answer(wrong)
         end
         if r.user ~= USER or r.password ~= PASSWORD then return answer(401) end
+        local waits = C.slow
+        if type(waits) == "function" then
+            waits = waits(method, name)
+        elseif method ~= "PUT" then
+            waits = nil
+        end
+        if waits and method ~= "PUT" then require("ffi/util").sleep(waits) end
         if method == "PROPFIND" then
             if lfs.attributes(path, "mode") ~= "directory" then return answer(404) end
             return answer(207, list(path:gsub("/$", ""), url))
@@ -115,14 +134,14 @@ return function(S, root)
                 C.meanwhile = nil
                 other(name)
             end
-            if C.slow then
-                local text = table.concat(sent)
-                put(path, text:sub(1, math.floor(#text / 2)))
-                require("ffi/util").sleep(C.slow)
-            end
             local want, there = r.headers and r.headers["If-Match"], bytes(path)
             if want and there and want ~= tag(there) then return answer(412) end
-            put(path, table.concat(sent))
+            local text = table.concat(sent)
+            if waits then
+                put(path, text:sub(1, math.floor(#text / 2)))
+                require("ffi/util").sleep(waits)
+            end
+            put(path, text)
             return answer(201)
         elseif method == "MKCOL" then
             if lfs.attributes(path, "mode") then return answer(405) end
@@ -147,14 +166,21 @@ return function(S, root)
         cloud.settings:flush()
     end
 
-    --- How many requests of a kind there were since the last time this was asked
+    --- The requests since the last time this or C.count was asked
+    local known = 0
+    function C.asked()
+        local lines, text = C.requests, C.log and bytes(C.log) or ""
+        for line in text:sub(known + 1):gmatch("[^\n]+") do lines[#lines + 1] = line end
+        C.requests, known = {}, #text
+        return lines
+    end
+    --- How many of a kind there were
     function C.count()
         local n = {}
-        for _idx, line in ipairs(C.requests) do
+        for _idx, line in ipairs(C.asked()) do
             local method = line:match("^%S+")
             n[method] = (n[method] or 0) + 1
         end
-        C.requests = {}
         return n
     end
 

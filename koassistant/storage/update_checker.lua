@@ -915,7 +915,7 @@ local function getBinPaths()
     cp_bin = is_android and "/system/bin/cp" or "/bin/cp"
 end
 
---- Delete a file or folder the updater made, never following a link (B379):
+--- Delete a file or a folder of ours, never following a link (B379):
 --- KOReader's purgeDir descends into a linked folder and empties its target,
 --- so a reader's domains/ or behaviors/ linked in from elsewhere lost its
 --- files when the old version was cleaned up. A link is removed itself.
@@ -932,6 +932,7 @@ local function purgeTree(path)
     end
     return os.remove(path)
 end
+UpdateChecker.purgeTree = purgeTree
 
 --- Wrap a file descriptor for ltn12 sink
 local function wrap_fd(fd)

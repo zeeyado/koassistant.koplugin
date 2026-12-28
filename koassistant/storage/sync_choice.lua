@@ -247,6 +247,27 @@ local function take(path, value)
     return true
 end
 
+--- What of it another device changed since the last sync, so that a sync need not look at every
+--- book to find out.
+--- @param records table the list's
+--- @param memory table|nil what `remember` was given then
+--- @return boolean|table true = something that is about all books; else { [code] = true }
+function SyncChoice.newsIn(records, memory)
+    local print = require("koassistant.storage.sync_join").fingerprint
+    local held, codes, ids = memory and memory.held or {}, {}, {}
+    for id, record in pairs(records) do
+        if (held[id] or {})[2] ~= print(record) then ids[#ids + 1] = id end
+    end
+    for id in pairs(held) do
+        if records[id] == nil then ids[#ids + 1] = id end
+    end
+    for _idx, id in ipairs(ids) do
+        if ALL_BOOKS[id] then return true end
+        codes[id:sub(3)] = true
+    end
+    return codes
+end
+
 --- This device's side of it, as sync_join.exchange takes it for the list of books.
 --- @param o table look = function() -> this device's places { { path, code }, ... } | nil, why;
 ---   word = function(path), see wordOf; dropped = { [code] = true }, books this device

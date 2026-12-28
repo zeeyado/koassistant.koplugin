@@ -15,7 +15,8 @@ moves also holds that off (koassistant/core/keep_awake.lua).
 
 Work that would block the loop goes to a child process: runInSubprocess for a
 task of its own, Waiting.run and beside for one long thing in the middle of a
-run (the pages of a long PDF).
+run (the pages of a long PDF), child for a run that looks after its own errands
+(the sync between devices).
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -279,6 +280,51 @@ function Waiting.runInSubprocess(text, task)
         })
     end
     return how == "done", result, how
+end
+
+--- A task in a child process that whoever asks looks after: nothing is on the
+--- screen, no coroutine is resumed, and it can be waited for where KOReader's
+--- loop does not turn (right before Wi-Fi goes off).
+--- @param task function run in the child; what it returns comes back serialized
+--- @return table|nil nil = no child process could start. Else ended() says
+---   whether it is over; from then on `results` is what the task returned (as
+---   table.pack has it), nil where it ended without an answer. stop() ends it now
+function Waiting.child(task)
+    local ffiutil, buffer = require("ffi/util"), require("string.buffer")
+    local pid, fd = ffiutil.runInSubProcess(function(_pid, write_fd)
+        ffiutil.writeToFD(write_fd, buffer.encode(table.pack(task())), true)
+    end, true)
+    if not pid then return nil end
+    local child = {}
+    -- A process that is over has to be collected
+    -- @param left number|nil its end of the pipe, still to be closed: it is to be ended
+    --   first (more than once: right after its start KOReader's kill does not find it)
+    local function collect(left)
+        if left then ffiutil.terminateSubProcess(pid) end
+        if not ffiutil.isSubProcessDone(pid) then
+            uiManager():scheduleIn(1, function() collect(left) end)
+        elseif left then
+            ffiutil.readAllFromFD(left)
+        end
+    end
+    function child.ended()
+        if not fd then return true end
+        local is_done = ffiutil.isSubProcessDone(pid)
+        -- (a long answer: the child waits until somebody reads it)
+        if not is_done and ffiutil.getNonBlockingReadSize(fd) == 0 then return false end
+        local ok, results = pcall(buffer.decode, ffiutil.readAllFromFD(fd))
+        fd = nil
+        if ok and type(results) == "table" then child.results = results end
+        if not is_done then collect() end
+        return true
+    end
+    function child.stop()
+        if not fd then return end
+        local left = fd
+        fd = nil
+        collect(left)
+    end
+    return child
 end
 
 -- A run that can wait in its middle (B956) ---------------------------------

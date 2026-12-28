@@ -17,9 +17,14 @@ books, is sync_choice.lua's. Here:
     anything.
   * What the reader does not sync is deleted in the cloud folder, by a device that has
     the book and has taken what was new there. The devices keep theirs.
-  * A sync goes book by book. KOReader stands still while a file is on its way (its
-    Cloud storage works like that), gets a turn between two files, and a tap stops
-    the sync there. What is done by then stays done.
+  * A sync goes book by book, beside the app. KOReader's Cloud storage keeps the app waiting
+    while a file is on its way, so each request is made in a child process; what came is
+    joined with what is here in one go, and the app has its turn in between. (On macOS a child
+    process may not look up a server's address: there the app does stand still for each file.)
+    What is done when a sync is stopped stays done.
+  * One that nobody asked for (auto_sync.lua says when) looks at what was written here and at
+    what the list calls news: one small request where there is nothing. Now and then, and
+    where the list or what is synced was changed, it looks at every book, as Sync Now does.
 
 @module koassistant.storage.cloud_sync
 ]]
@@ -32,6 +37,15 @@ local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
 
 local CloudSync = {}
+
+-- The sync that runs, one at a time (start): { quiet = nobody asked for it, stopped = it is to
+-- end, over = it has, step = goes on with it, works = it does so now, before = the one it waits
+-- for }
+local running
+-- (what is on its way to the cloud folder still arrives there whole)
+local function stopRun()
+    if running then running.stopped = true end
+end
 
 local LIST = "koassistant_books.lua"
 local function fileOf(code, part) return "koassistant_" .. code .. "_" .. part .. ".lua" end
@@ -47,6 +61,7 @@ local function notice(text) show(require("ui/widget/notification"):new{ text = t
 --- The cloud folder of this device, for the sync or for the backups alone.
 --- @return table|nil { name, type, account, url = as KOReader's Cloud storage has them,
 ---   backups_only, epoch, last = { time, books, here }, whole = every book was looked at once,
+---   looked = when that was last,
 ---   trouble = why the last sync could not run; wrote = the mark this device last left in the
 ---   list of books (CloudSync.run);
 ---   choice = what to remember of what is synced (SyncChoice.store), others = { [code] = { title, author } } the books in it that this
@@ -66,6 +81,7 @@ end
 --- the folder is still there for the backups.
 function CloudSync.turnOff()
     if not CloudSync.folder() then return false end
+    stopRun()
     CloudSync.folder().backups_only = true
     BookSync.saveDevice()
     logger.info("KOAssistant sync: turned off on this device")
@@ -77,6 +93,7 @@ end
 function CloudSync.removeFolder()
     local synced, device = CloudSync.folder() ~= nil, BookSync.device()
     if device.folder then
+        stopRun()
         device.folder = nil
         BookSync.saveDevice()
     end
@@ -89,6 +106,7 @@ end
 function CloudSync.startOver()
     local folder = CloudSync.folder()
     if not folder then return false end
+    stopRun()
     folder.epoch, folder.whole = SyncJoin.newMark(), nil
     BookSync.saveDevice()
     return true
@@ -111,6 +129,7 @@ function CloudSync.setFolder(server, backups_only)
     }
     -- (what waits to be uploaded was meant for one folder, and may hold API keys)
     if was and was.account == folder.account and was.url == folder.url then folder.backups = was.backups end
+    stopRun()
     BookSync.device().folder = folder
     BookSync.saveDevice()
 end
@@ -247,15 +266,31 @@ local function isAbsent(code, provider)
     return code == 404 or (provider.type == "dropbox" and code == 409) or (provider.type == "ftp" and code == 550)
 end
 
+-- A folder of ours goes, with what is in it (most often nothing)
+local function clear(dir)
+    if os.remove(dir) or not require("libs/libkoreader-lfs").attributes(dir, "mode") then return end
+    require("koassistant.storage.update_checker").purgeTree(dir)
+end
+
 -- sync_join's door. The file's name in the cloud is its name here, so each lies in a
--- folder of ours for the moment of its transfer
+-- folder of ours for the moment of its transfer. Each door has one of its own: a child process
+-- that was stopped may still write there for a moment
+-- @param beside function(task, is_read) -> what the task returns | nil, why: who makes a request
+--   (start); nil = it is made in here
 -- @param place string|nil another folder for that: a backup's errand can run beside a sync
-local function newDoor(provider, account, url, place)
-    local dir = require("datastorage"):getDataDir() .. "/" .. (place or "koassistant_sync")
+local doors = 0
+local function newDoor(provider, account, url, beside, place)
+    local data_dir = require("datastorage"):getDataDir() .. "/"
+    local top = data_dir .. "koassistant_sync"
+    doors = doors + 1
+    -- (the app was ended in the middle of a transfer: chats are not left lying about)
+    if doors == 1 then clear(top) end
+    local dir = place and data_dir .. place or top .. "/" .. doors
     require("util").makePath(dir)
     local call = callerOf(provider, account)
+    beside = beside or function(task) return task() end
     local door = {}
-    function door.get(name)
+    local function fetch(name, open)
         local file = dir .. "/" .. name
         os.remove(file)
         local code, etag = call("downloadFile", url .. "/" .. name, file)
@@ -266,34 +301,48 @@ local function newDoor(provider, account, url, place)
             f:close()
         end
         os.remove(file)
-        if text then return "there", text, etag end
+        if text then
+            -- (what could be read need not go to the app as text too)
+            local found = open and open(text)
+            return "there", not (found and found.file) and text or nil, etag, found
+        end
         if isAbsent(code, provider) then return "absent" end
         return nil, reasonOf(code)
     end
+    function door.get(name, open)
+        return beside(function() return fetch(name, open) end, true)
+    end
     function door.put(name, text, etag)
-        local file = dir .. "/" .. name
-        local f = io.open(file, "wb")
-        local whole = f ~= nil and f:write(text) ~= nil
-        if f then whole = f:close() and whole end
-        if not whole then
+        return beside(function()
+            local file = dir .. "/" .. name
+            local f = io.open(file, "wb")
+            local whole = f ~= nil and f:write(type(text) == "function" and text() or text) ~= nil
+            if f then whole = f:close() and whole end
+            if not whole then
+                os.remove(file)
+                return nil, "not_saved"
+            end
+            local code = call("uploadFile", url, file, etag, true)
             os.remove(file)
-            return nil, "not_saved"
-        end
-        local code = call("uploadFile", url, file, etag, true)
-        os.remove(file)
-        if isDone(code) then return "done" end
-        if code == 412 then return "changed" end
-        return nil, reasonOf(code, true, provider.type)
+            if isDone(code) then return "done" end
+            if code == 412 then return "changed" end
+            return nil, reasonOf(code, true, provider.type)
+        end)
     end
     --- @return boolean|nil whether it is gone, string|nil why not
     function door.delete(name)
-        if call("deleteFile", url .. "/" .. name) then return true end
-        -- (KOReader tells no reason, nor that there was nothing to delete)
-        local state, why = door.get(name)
-        if state == "absent" then return true end
-        return nil, state and "not_deleted" or why
+        return beside(function()
+            if call("deleteFile", url .. "/" .. name) then return true end
+            -- (KOReader tells no reason, nor that there was nothing to delete)
+            local state, why = fetch(name)
+            if state == "absent" then return true end
+            return nil, state and "not_deleted" or why
+        end)
     end
-    function door.close() require("libs/libkoreader-lfs").rmdir(dir) end
+    function door.close()
+        clear(dir)
+        os.remove(top)  -- (it stays while another one has its folder there)
+    end
     return door
 end
 
@@ -343,7 +392,7 @@ local function backupDoor(provider, account, url)
         -- (KOReader tells no reason: the folder is not there yet, or the cloud is not)
         local around, said_there = call("listFolder", url, true)
         if not (around or hasNone(said_there)) then
-            local files = newDoor(provider, account, url, BACKUPS .. "/.temp_look.read")
+            local files = newDoor(provider, account, url, nil, BACKUPS .. "/.temp_look.read")
             local answered, why = files.get(LIST)
             files.close()
             return nil, answered == "there" and "broke_off" or answered and "no_folder" or why
@@ -439,19 +488,29 @@ local function count(report, part, joined)
     for id in pairs(joined.dropped or {}) do add("dropped", id) end
 end
 
+-- What the reader turned off while the sync was on its way
+local function isOff(job, path, part)
+    return BookSync.device().choice_changed ~= job.change and not SyncChoice.goes(path, part)
+end
+
 -- One file of one place, whatever happens in it
 -- @param take_only boolean|nil what is new in it comes here, and nothing goes there
 local function bringTogether(job, place, part, take_only)
-    local store = BookSync.store(place.path, part, place.memory, { ui = job.ui, features = job.features })
-    if take_only then
-        if store.in_use then return nil, "in_use" end
-        store.take_only, store.remember = true, function() end
+    local store = BookSync.store(place.path, part, place.memory, job)
+    local read = store.read
+    store.take_only = take_only
+    function store.read()
+        -- (asked once more: the file was on its way here)
+        if not take_only and isOff(job, place.path, part) then return nil, "in_use" end
+        return read()
     end
     local ok, joined, why = pcall(SyncJoin.exchange, job.door, fileOf(place.code, part), store)
     if not ok then
         logger.warn("KOAssistant sync: a file could not be brought together:", joined)
         return nil, "failed"
     end
+    -- (it stays there until all that is new in it is here)
+    if joined and take_only and store.in_use then return nil, "in_use" end
     -- The connection may be fine again, or this one file too much for it: a small
     -- answer tells, and the books after this one are not held up by it
     if why == "unreached" and job.door.get(LIST) then why = "broke_off" end
@@ -485,10 +544,19 @@ local function takeOut(job, place, part)
 end
 
 local function booksIn(file) return type(file.books) == "table" and file.books or {} end
+-- { [part] = its mark } of one of them; nil = nothing of it is there
+local function partsIn(list, code)
+    local entry = list[code]
+    return type(entry) == "table" and type(entry.parts) == "table" and entry.parts or nil
+end
+-- The same as a table of its own
+local function marksIn(list, code)
+    local marks = {}
+    for part, mark in pairs(partsIn(list, code) or {}) do marks[part] = mark end
+    return marks
+end
 
--- In the list for a part whose first upload is on its way: no file has this mark
-local BEGUN = "begun"
--- The same for this sync, as long as it has not come to it
+-- For this sync: a part whose first upload it has not come to yet
 local TO_COME = {}
 -- For how many places at a time the list is told of it
 local AT_A_TIME = 20
@@ -501,8 +569,9 @@ local function titleOf(path, ui)
     return title or path:match("([^/]+)%.%w+$") or path:match("[^/]+$"), author
 end
 
---- One sync over some places.
---- @param job table { door, paths, ui, features, epoch,
+--- One sync over some places. It can take a while, and the app goes on between two steps of it.
+--- @param job table { door, ui, features = as they are now, epoch,
+---   paths = the places, or function(the list in the cloud folder) -> them,
 ---   wrote = report.wrote of this device's last sync,
 ---   choice, word, dropped = SyncChoice.store's memory, word and dropped,
 ---   noteChoice = its remember, change = device().choice_changed as this sync began,
@@ -515,19 +584,29 @@ end
 ---   failed = { { path, why } }; why = what ended it; stopped; books, here = how many books the folder has and how many of them
 ---   this device, others = { [code] = { title, author } } the rest; seen, changed =
 ---   { [path] = true }: looked at, and where something came or went on this device;
----   waits = { [path] = whether something of it is still to be synced }; looked = that is
----   known of every path; settled = the folder has nothing any more that is not synced, as far
----   as this device can tell; wiped = { [code] = true } the dropped ones that are gone;
----   wrote = the mark this device left in the list, which no other one touches; has_lost = its
----   last one was not there any more
+---   looked = what waits is known of every path; settled = the folder has nothing any more that
+---   is not synced, as far as this device can tell; wiped = { [code] = true } the dropped ones
+---   that are gone; wrote = the mark this device left in the list, which no other one touches;
+---   has_lost = its last one was not there any more; is_new = there is something to remember
 function CloudSync.run(job)
     local report = newReport()
-    report.seen, report.waits = {}, {}
-    -- What is synced comes first, by the word of all devices. This one's books are looked
-    -- through for it (once the list is here: a cloud that cannot be reached is told at once)
+    report.seen = {}
+    -- (that it was stopped is nothing wrong)
+    local function endFor(why)
+        if why == "stopped" then report.stopped = true else report.why = report.why or why end
+    end
+    -- The list first: it says whether the cloud can be reached, and where there is news
+    local file, etag = SyncJoin.fetch(job.door, LIST, { no_copy = true })
+    if not file then
+        endFor(etag)
+        return report
+    end
+    local paths = type(job.paths) == "function" and job.paths(file) or job.paths
+    -- What is synced comes before anything else, by the word of all devices. This one's books
+    -- are looked through for it
     local books = {}
     local function look()
-        for _idx, path in ipairs(job.paths) do
+        for _idx, path in ipairs(paths) do
             if not job.pause() then return nil, "stopped" end
             local looked, code = pcall(BookSync.codeOf, path, job.ui)
             if not looked then
@@ -541,14 +620,18 @@ function CloudSync.run(job)
     end
     local own = SyncChoice.store{ look = look, word = job.word, dropped = job.dropped, memory = job.choice,
         remember = job.noteChoice }
+    own.found = { file, etag }
     local choice, why = SyncJoin.exchange(job.door, LIST, own)
     if not choice then
-        report.stopped = why == "stopped" or nil
-        report.why = not report.stopped and why or nil
+        endFor(why)
         return report
     end
     report.chosen = own.news
     report.told = #choice.went + #choice.removed > 0
+    report.is_new = report.chosen or report.told
+    -- The list as it is there, to be written without another look: only where the server tells
+    -- by its tag whether another device wrote in between
+    local at_hand = etag and choice.file == file and choice.mark == file.mark and { file, etag } or nil
     -- What has something to do: changed here, or by the list in the cloud, or not synced
     -- and still there
     local list, places, here = booksIn(choice.file), {}, {}
@@ -557,15 +640,15 @@ function CloudSync.run(job)
     local me, writes = BookSync.thisDevice().id, type(choice.file.writes) == "table" and choice.file.writes or {}
     report.wrote = writes[me]
     report.has_lost = job.wrote ~= nil and job.wrote ~= report.wrote
-    -- { [part] = its mark in the list }, one table for each book: two files of it share that
-    local marks_of = {}
+    -- { [part] = its mark in the list }, one table for each book: two files of it share that.
+    -- `seen` = the same as the list said it when this sync last saw it
+    local marks_of, seen = {}, {}
     local function marksOf(code)
-        if not marks_of[code] then
-            local entry = list[code]
-            marks_of[code] = type(entry) == "table" and type(entry.parts) == "table" and entry.parts or {}
-        end
+        if not marks_of[code] then marks_of[code], seen[code] = marksIn(list, code), marksIn(list, code) end
         return marks_of[code]
     end
+    -- In the list for a part whose first upload by this device is on its way: no file has it
+    local begun = "begun " .. me
     for _idx, book in ipairs(books) do
         if not job.pause() then
             report.stopped = true
@@ -593,18 +676,15 @@ function CloudSync.run(job)
             if #work > 0 then
                 places[#places + 1] = { path = book.path, code = book.code, memory = memory, marks = marks,
                     goes = goes, work = work }
-            elseif is_out then
-                BookSync.saveMemory(book.path, memory)
+            else
+                if is_out then BookSync.saveMemory(book.path, memory) end
+                report.is_new = BookSync.noteDone(book.path, marks) or report.is_new
             end
-            report.waits[book.path] = #work > 0
+            BookSync.saveWaiting({ [book.path] = #work > 0 })
         end)
         if not looked then logger.warn("KOAssistant sync: a book could not be looked at:", err) end
     end
     report.looked = true
-    -- (what the reader turned off meanwhile, while a sync that came by itself was on its way)
-    local function isOff(path, part)
-        return BookSync.device().choice_changed ~= job.change and not SyncChoice.goes(path, part)
-    end
     -- The list is told what each file is now
     local lines, is_owed = {}, false
     local function note(place, part, mark)
@@ -612,8 +692,8 @@ function CloudSync.run(job)
         lines[place.code].parts[part] = mark or false
     end
     local function tell()
-        local ok, reason = SyncJoin.write(job.door, LIST, function(file)
-            list = booksIn(file)
+        local ok, reason = SyncJoin.write(job.door, LIST, function(there)
+            list = booksIn(there)
             for code, line in pairs(lines) do
                 local entry = type(list[code]) == "table" and list[code] or {}
                 entry.parts = type(entry.parts) == "table" and entry.parts or {}
@@ -622,17 +702,28 @@ function CloudSync.run(job)
                     if not place.title then place.title, place.author = titleOf(place.path, job.ui) end
                     entry.title, entry.author = place.title, place.author
                 end
-                for part, mark in pairs(line.parts) do entry.parts[part] = mark or nil end
+                for part, mark in pairs(line.parts) do
+                    if entry.parts[part] == seen[code][part] then
+                        entry.parts[part] = mark or nil
+                    elseif mark and mark ~= begun then
+                        -- (another device wrote one of it in between, and which is there now only
+                        -- a look can tell: no file has this mark, so each device takes one)
+                        entry.parts[part] = SyncJoin.newMark()
+                    end
+                end
                 -- (a book that nothing is there of is not named there either)
                 list[code] = next(entry.parts) ~= nil and entry or nil
             end
             report.wrote = SyncJoin.newMark()
-            file.writes = type(file.writes) == "table" and file.writes or {}
-            file.books, file.writes[me] = list, report.wrote
-            return file
-        end, true)
+            there.writes = type(there.writes) == "table" and there.writes or {}
+            there.books, there.writes[me] = list, report.wrote
+            return there
+        end, { no_copy = true, found = at_hand })
+        at_hand = nil
         -- (a list that is behind costs the others a look, nothing else)
-        if ok then lines = {} else report.why = report.why or reason end
+        if not ok then return endFor(reason) end
+        for code in pairs(lines) do seen[code] = marksIn(list, code) end
+        lines, report.is_new = {}, true
     end
     -- What goes up for the first time is in the list before it is in the folder. So the list
     -- names all there is, however this sync ends, and each device can take it out
@@ -642,7 +733,7 @@ function CloudSync.run(job)
             for _idx, work in ipairs(places[i].work) do
                 local known = places[i].memory.parts[work.part]
                 if not (work.out or places[i].marks[work.part]) then
-                    note(places[i], work.part, BEGUN)
+                    note(places[i], work.part, begun)
                     -- (one this device has seen there is there: the list alone has lost it)
                     places[i].marks[work.part], is_new = not (known and known.mark) and TO_COME, true
                 end
@@ -663,7 +754,7 @@ function CloudSync.run(job)
             local joined, reason
             if work.out then
                 joined, reason = takeOut(job, place, work.part)
-            elseif isOff(place.path, work.part) then
+            elseif isOff(job, place.path, work.part) then
                 reason = "in_use"
             else
                 -- (from here on something of it may be there, whatever comes)
@@ -671,7 +762,7 @@ function CloudSync.run(job)
                 joined, reason = bringTogether(job, place, work.part)
             end
             if joined then
-                done = done + 1
+                done, report.is_new = done + 1, true
                 count(report, work.part, joined)
                 if next(joined.apply) ~= nil then report.changed[place.path] = true end
                 if joined.mark ~= place.marks[work.part] then
@@ -680,19 +771,23 @@ function CloudSync.run(job)
                 end
             else
                 is_owed = is_owed or work.out
-                if ENDS[reason] then
-                    report.why = reason
+                if ENDS[reason] or reason == "stopped" then
+                    endFor(reason)
                 elseif reason ~= "in_use" then
                     report.failed[#report.failed + 1] = { path = place.path, why = reason }
                 end
             end
         end
         BookSync.saveMemory(place.path, place.memory)
-        report.waits[place.path] = done < #place.work or BookSync.isBehind(place.path, place.memory, place.goes)
+        if done == #place.work then BookSync.noteDone(place.path, place.marks) end
+        BookSync.saveWaiting({ [place.path] = done < #place.work
+            or BookSync.isBehind(place.path, place.memory, place.goes) })
         if report.why or report.stopped then break end
     end
     -- Another device's books, by the reader's word (one that this device has was among the places)
-    for code in pairs(job.dropped or {}) do
+    local dropped = {}
+    for code in pairs(job.dropped or {}) do dropped[#dropped + 1] = code end
+    for _idx, code in ipairs(dropped) do
         local parts = not here[code] and marksOf(code) or {}
         for part in pairs(parts) do
             if report.why or report.stopped then break end
@@ -703,7 +798,7 @@ function CloudSync.run(job)
                 lines[code] = lines[code] or { parts = {} }
                 lines[code].parts[part] = false
             elseif reason then
-                report.why = reason
+                endFor(reason)
             end
         end
         if not (report.why or report.stopped) then
@@ -711,13 +806,18 @@ function CloudSync.run(job)
             if next(parts) ~= nil then report.dropped.book = (report.dropped.book or 0) + 1 end
         end
     end
-    -- (what a sync that was stopped did not come to is not in the list either)
+    -- (what a sync that was stopped did not come to is not in the list either; another device
+    -- may have begun with it)
     for _idx, place in ipairs(places) do
         for _jdx, work in ipairs(place.work) do
-            if place.marks[work.part] == TO_COME then note(place, work.part, nil) end
+            if place.marks[work.part] == TO_COME and seen[place.code][work.part] == begun then
+                note(place, work.part, nil)
+            end
         end
     end
     if next(lines) ~= nil and report.why ~= "unreached" then tell() end
+    -- (what could not be told: the list may not name all there is, and the next sync knows it by this)
+    if next(lines) ~= nil then report.wrote = SyncJoin.newMark() end
     local known = {}
     for _path, code in pairs(BookSync.device().codes) do known[code[1]] = true end
     report.books, report.here, report.others = 0, 0, {}
@@ -888,13 +988,13 @@ end
 
 -- ── Running it ───────────────────────────────────────────────────────────────
 
--- One at a time. `after`: the sync by itself that came while one ran (a book
--- closed for another one), done when that one ends
-local running, after = false, nil
 -- (a reason is told once in a session where nobody asked for the sync)
 local told = {}
 
-function CloudSync.isRunning() return running end
+function CloudSync.isRunning() return running ~= nil end
+
+--- Whether what is written just now is what a sync brings.
+function CloudSync.isWriting() return running ~= nil and running.works == true end
 
 -- What passes by itself: the next sync does it, and nothing is wrong with the folder
 local PASSES = { unreached = true, busy = true, pause = true, broke_off = true }
@@ -958,123 +1058,6 @@ function CloudSync.stateWords()
     return table.concat(lines, "\n")
 end
 
-local function pathsFor(ui, only)
-    if only then return { only, BookSync.GENERAL, BookSync.LIBRARY } end
-    local open_file = ui and ui.document and ui.document.file
-    local paths, had = {}, {}
-    local function add(path)
-        if path and not had[path] then
-            had[path] = true
-            paths[#paths + 1] = path
-        end
-    end
-    add(open_file)
-    add(BookSync.GENERAL)
-    add(BookSync.LIBRARY)
-    for _idx, path in ipairs(BookSync.books()) do add(path) end
-    for _idx, path in ipairs(SyncChoice.answered()) do add(path) end
-    return paths
-end
-
--- The coroutine of a sync, a step at each turn of KOReader's loop
-local function start(plugin, folder, provider, account, opts)
-    local UIManager = require("ui/uimanager")
-    local time = require("ui/time")
-    local ui = plugin.ui
-    local quiet = opts.quiet == true
-    local line, stopped, message = _("Checking your books…"), false, nil
-    local since = time.now()
-    local door = newDoor(provider, account, folder.url)
-    -- (after a change of what is synced every book is looked at)
-    local change = BookSync.device().choice_changed
-    local only = not change and opts.path or nil
-    local job = {
-        door = door, ui = ui, epoch = folder.epoch,
-        choice = folder.choice, word = SyncChoice.wordOf, dropped = folder.dropped,
-        noteChoice = function(memory) folder.choice = memory end, change = change,
-        wrote = folder.wrote,
-        features = plugin.settings:readSetting("features") or {},
-        pause = function(now_at, now)
-            line = now_at or line
-            if now or time.to_ms(time.now() - since) > 200 then
-                coroutine.yield()
-                since = time.now()
-            end
-            return not stopped
-        end,
-    }
-    -- The other volumes' codes: an X-Ray of a series names their books
-    if opts.path then
-        for _idx, group in ipairs(require("koassistant.books.book_groups").groupsFor(opts.path)) do
-            for _jdx, path in ipairs(group.books or {}) do pcall(BookSync.codeOf, path, ui) end
-        end
-    end
-    running = true
-    if not quiet then
-        message = require("koassistant.ui.waiting").message{
-            text = _("Syncing with your other devices… (tap to cancel)"),
-            line = function() return line end,
-            dismiss_callback = function() stopped = true end,
-        }
-        show(message)
-        UIManager:forceRePaint()
-    end
-    -- (folders can be looked through for it: behind the message)
-    job.paths = pathsFor(ui, only)
-    local co = coroutine.create(CloudSync.run)
-    local step
-    step = function()
-        local ok, report = coroutine.resume(co, job)
-        if ok and coroutine.status(co) ~= "dead" then return UIManager:scheduleIn(0.05, step) end
-        running = false
-        door.close()
-        if message then
-            message.dismiss_callback = nil
-            UIManager:close(message)
-        end
-        if not ok then
-            logger.warn("KOAssistant sync: ended by an error:", report)
-            report = newReport()
-            report.why = "failed"
-        end
-        if report.books then
-            folder.last = { time = os.time(), books = report.books, here = report.here }
-            folder.others = report.others
-        end
-        if not only and report.looked then folder.whole = true end
-        for code in pairs(report.wiped) do folder.dropped[code] = nil end
-        local is_settled = not only and report.settled
-        if is_settled then SyncChoice.settled(change) end
-        -- (what the list has lost is made good by a sync that looks at every book)
-        if report.looked and (is_settled or not report.has_lost) then folder.wrote = report.wrote end
-        noteTrouble(folder, report.why)
-        -- (where the cloud could not be reached no book was looked at)
-        local seen = not only and report.looked and report.seen or nil
-        BookSync.saveWaiting(report.waits or {}, seen)
-        BookSync.saveDevice(seen)
-        -- (the plugin's instance by now: a book may have been opened or closed)
-        local live = require("koassistant.ui.background_tasks").pluginInstance() or plugin
-        live:afterSync(report.changed)
-        if opts.done then opts.done() end
-        if not quiet then
-            say(CloudSync.words(report))
-        elseif report.why then
-            logger.dbg("KOAssistant sync: not synced:", report.why)
-            -- (without a connection there is nothing to tell: the next one does it)
-            if report.why ~= "unreached" and report.why ~= "busy" and not told[report.why] then
-                told[report.why] = true
-                say(T(_("Sync between devices\n\n%1"), CloudSync.reason(report.why)))
-            end
-        else
-            CloudSync.noticeOf(report.came)
-        end
-        local next_one = after
-        after = nil
-        if next_one then next_one() end
-    end
-    UIManager:scheduleIn(0.05, step)
-end
-
 -- Whether the cloud of a folder can be reached (Dropbox asks for more than a connection)
 local function isOnline(folder)
     local NetworkMgr = require("ui/network/manager")
@@ -1083,7 +1066,8 @@ end
 
 -- KOReader's own way in. For most clouds it looks at the connection and no more; Dropbox gives
 -- out a key for some hours, and where it does not, KOReader says nothing.
--- @return string|nil why it cannot be asked
+-- @return boolean|nil true, and what stands in the account from then on: a child process has to
+--   hand it over | nil, why the cloud cannot be asked
 local function signIn(folder, provider, account)
     -- The connection was looked at (`through`): from in here, which can be a child process,
     -- KOReader opens no window about it
@@ -1094,32 +1078,263 @@ local function signIn(folder, provider, account)
     local is_in = false
     callerOf(provider, account)("run", function() is_in = true end)
     NetworkMgr.willRerunWhenConnected, NetworkMgr.willRerunWhenOnline = connected, online
-    if is_in then return nil end
-    return isOnline(folder) and "refused" or "unreached"
+    if is_in then return true, { username = account.username, password = account.password } end
+    return nil, isOnline(folder) and "refused" or "unreached"
+end
+
+local HOUR, WEEK = 3600, 7 * 86400
+local function isPast(time, every) return math.abs(os.time() - time) > every end
+
+-- { [path] = when a file of it failed by itself }: for an hour only the reader's own sync
+-- tries it again
+local failed_at = {}
+-- When a sync last began to look at every book, and what had been changed of what is synced
+local all_at, all_for = 0, nil
+
+-- @return table the places every sync looks at: the open book, the chats that are no book's;
+--   function(path) which adds one more, each once
+local function placesOf(ui)
+    local paths, had = {}, {}
+    local function add(path)
+        if path and not had[path] then
+            had[path] = true
+            paths[#paths + 1] = path
+        end
+    end
+    add(ui and ui.document and ui.document.file)
+    add(BookSync.GENERAL)
+    add(BookSync.LIBRARY)
+    return paths, add
+end
+
+local function allPlaces(ui)
+    local paths, add = placesOf(ui)
+    for _idx, path in ipairs(BookSync.books()) do add(path) end
+    for _idx, path in ipairs(SyncChoice.answered()) do add(path) end
+    return paths
+end
+
+-- Where something was written here since the last sync, and where the list has news
+-- @param news table SyncChoice.newsIn
+local function newPlaces(ui, file, news)
+    local paths, add = placesOf(ui)
+    local list, out = booksIn(file), {}
+    for path in pairs(BookSync.written()) do add(path) end
+    for path, known in pairs(BookSync.device().codes) do
+        if news[known[1]] or BookSync.isNews(path, partsIn(list, known[1])) then add(path) end
+    end
+    for _idx, path in ipairs(paths) do
+        if not failed_at[path] or isPast(failed_at[path], HOUR) then
+            out[#out + 1] = path
+            -- The other volumes' codes: an X-Ray of a series names their books
+            for _jdx, group in ipairs(require("koassistant.books.book_groups").groupsFor(path)) do
+                for _kdx, other in ipairs(group.books or {}) do pcall(BookSync.codeOf, other, ui) end
+            end
+        end
+    end
+    return out
+end
+
+-- Whether a sync nobody asked for has to look at every book: something was changed for all of
+-- them, the list may not know all that is there, or the last such look is long ago. (Where one
+-- could not bring everything to its end the next comes an hour later)
+-- @param change string|nil device().choice_changed
+local function owesAll(folder, file, change)
+    local writes = type(file.writes) == "table" and file.writes or {}
+    local owes = not folder.whole or change ~= nil or isPast(folder.looked or 0, WEEK)
+        or folder.wrote ~= nil and folder.wrote ~= writes[BookSync.thisDevice().id]
+    return owes and (change ~= all_for or isPast(all_at, HOUR))
+end
+
+--- Whether a request is made in a child process. (On macOS one may not look up a server's
+--- address: docs/koreader_gotchas.md, "getaddrinfo")
+CloudSync.in_child = require("ffi").os ~= "OSX"
+
+-- How a sync shares the app: so long it works at a time (ms), so long KOReader has then (s)
+local PACE = { quiet = { work = 50, rest = 0.2 }, asked = { work = 200, rest = 0.05 } }
+
+-- When the device's own file was written last for a sync that brought nothing new
+local noted_at = 0
+
+-- The coroutine of a sync, a step at each turn of KOReader's loop
+-- @param account table a copy of ours: signIn writes into it
+local function start(plugin, folder, provider, account, opts)
+    local UIManager, time = require("ui/uimanager"), require("ui/time")
+    local quiet = opts.quiet == true
+    local pace = quiet and PACE.quiet or PACE.asked
+    local this, job = { quiet = quiet, before = running }, { word = SyncChoice.wordOf }
+    running = this
+    local line, since, whole = _("Checking your books…"), nil, false
+    local message
+    -- One request. A sync that is stopped does not wait for what only comes from there
+    local function beside(task, is_read)
+        local was_stopped = this.stopped
+        local child = CloudSync.in_child and require("koassistant.ui.waiting").child(task)
+        if not child then
+            -- (where none can be started KOReader stands still for it: not for a sync nobody asked for)
+            if CloudSync.in_child and quiet then return nil, "busy" end
+            return task()
+        end
+        while not child.ended() do
+            if is_read and this.stopped and not was_stopped then
+                child.stop()
+                return nil, "stopped"
+            end
+            coroutine.yield()
+        end
+        if not child.results then return nil, "unreached" end
+        return (table.unpack or unpack)(child.results, 1, child.results.n)
+    end
+    function job.pause(now_at, now)
+        line = now_at or line
+        if now or time.to_ms(time.now() - since) > pace.work then coroutine.yield() end
+        return not this.stopped
+    end
+    -- After a change of what is synced every book is looked at, and where the reader asks for it
+    function job.paths(file)
+        local news = SyncChoice.newsIn(type(file.records) == "table" and file.records or {}, folder.choice)
+        if news == true then folder.whole = nil end
+        whole = not quiet or owesAll(folder, file, job.change)
+        if not whole then return newPlaces(job.ui, file, news == true and {} or news) end
+        all_at, all_for = os.time(), job.change
+        return allPlaces(job.ui)
+    end
+    function job.noteChoice(memory) folder.choice = memory end
+    local co = coroutine.create(function()
+        while this.before and not this.before.over do coroutine.yield() end
+        this.before = nil
+        local function enter() return signIn(folder, provider, account) end
+        local is_in, key
+        -- (only Dropbox is asked something for it)
+        if folder.type == "dropbox" then is_in, key = beside(enter, true) else is_in, key = enter() end
+        if this.stopped or not is_in then
+            local report = newReport()
+            report.stopped, report.why = this.stopped, not this.stopped and key or nil
+            return report
+        end
+        account.username, account.password = key.username, key.password
+        job.door = newDoor(provider, account, folder.url, beside)
+        job.epoch, job.choice, job.dropped = folder.epoch, folder.choice, folder.dropped
+        job.wrote, job.change = folder.wrote, BookSync.device().choice_changed
+        return CloudSync.run(job)
+    end)
+    local function ended(report, live)
+        this.over = true
+        if running == this then running = nil end
+        if job.door then job.door.close() end
+        if message then
+            message.dismiss_callback = nil
+            UIManager:close(message)
+        end
+        if report.books then
+            folder.last = { time = os.time(), books = report.books, here = report.here }
+            folder.others = report.others
+        end
+        -- (not where the folder was picked anew meanwhile, or a backup is brought back)
+        if report.looked and folder.epoch == job.epoch then
+            local is_settled = whole and report.settled
+            if whole then folder.whole, folder.looked = true, os.time() end
+            if is_settled then SyncChoice.settled(job.change) end
+            -- (what the list has lost is made good by a sync that looks at every book)
+            if is_settled or not report.has_lost then folder.wrote = report.wrote end
+        end
+        for code in pairs(report.wiped) do folder.dropped[code] = nil end
+        if whole then failed_at = {} end
+        for _idx, failed in ipairs(report.failed) do failed_at[failed.path] = os.time() end
+        if not report.stopped then noteTrouble(folder, report.why) end
+        if whole and report.looked then BookSync.forgetGone() end
+        if whole or report.is_new or isPast(noted_at, HOUR) then
+            noted_at = os.time()
+            BookSync.saveDevice(whole and report.looked and report.seen or nil)
+        end
+        live:afterSync(report.changed)
+        if opts.done then opts.done(report) end
+        if not quiet then
+            say(CloudSync.words(report))
+        elseif require("device").screen_saver_mode then
+            return  -- (the device is about to sleep: nothing goes over its sleep screen)
+        elseif report.why then
+            logger.dbg("KOAssistant sync: not synced:", report.why)
+            -- (without a connection there is nothing to tell: the next one does it)
+            if report.why ~= "unreached" and report.why ~= "busy" and not told[report.why] then
+                told[report.why] = true
+                say(T(_("Sync between devices\n\n%1"), CloudSync.reason(report.why)))
+            end
+        else
+            CloudSync.noticeOf(report.came)
+        end
+    end
+    function this.step()
+        UIManager:unschedule(this.step)
+        -- (the plugin's instance by now: a book may have been opened or closed)
+        local live = require("koassistant.ui.background_tasks").pluginInstance() or plugin
+        job.ui, job.features = live.ui, live.settings:readSetting("features") or {}
+        since, this.works = time.now(), true
+        local ok, report = coroutine.resume(co)
+        this.works = false
+        if ok and coroutine.status(co) ~= "dead" then return UIManager:scheduleIn(pace.rest, this.step) end
+        if not ok then
+            logger.warn("KOAssistant sync: ended by an error:", report)
+            report = newReport()
+            report.why = "failed"
+        end
+        ended(report, live)
+    end
+    if not quiet then
+        message = require("koassistant.ui.waiting").message{
+            text = _("Syncing with your other devices… (tap to cancel)"),
+            line = function() return line end,
+            dismiss_callback = function() this.stopped = true end,
+        }
+        show(message)
+        UIManager:forceRePaint()
+    end
+    UIManager:scheduleIn(0.05, this.step)
+end
+
+-- Go on with what runs, and KOReader waits for it, for some seconds at the most
+-- @return boolean whether nothing runs any more
+local function drive(seconds)
+    local enough = os.time() + seconds
+    while running and os.time() < enough do
+        local one = running
+        while one.before and not one.before.over do one = one.before end
+        one.step()
+        require("ffi/util").usleep(20000)
+    end
+    return running == nil
+end
+
+--- The connection is about to go: what is under way has some seconds more.
+function CloudSync.hurry(seconds) return drive(seconds) end
+
+--- A sync nobody asked for makes way for something that has to have the reader's files to itself.
+--- @return boolean whether none runs any more
+function CloudSync.makeWay()
+    if not (running and running.quiet) then return running == nil end
+    running.stopped = true
+    return drive(5)
 end
 
 -- KOReader's functions for the cloud of a folder, once there is a connection.
--- @param quiet boolean nobody asked for it: only with a connection that is there (never a
---   question about Wi-Fi) and not beside an answer that arrives
--- @param go function(provider, account, open) open() comes before anything else: it signs in,
---   which can take a while, and says why where it could not
+-- @param quiet boolean nobody asked for it: only with a connection that is there, never a
+--   question about Wi-Fi
+-- @param go function(provider, account) before anything else signIn, which can take a while
 -- @param fail function(why) where it cannot be asked. (Neither comes where a reader is
 --   asked about Wi-Fi and says no)
 local function through(plugin, folder, quiet, go, fail)
-    if quiet and not isOnline(folder) then return fail("unreached") end
-    if quiet and _G.KOAssistantStreaming then return fail("busy") end
+    local NetworkMgr = require("ui/network/manager")
+    if quiet and not NetworkMgr:isConnected() then return fail("unreached") end
     local server, provider = serverOf(plugin.ui, folder)
     if not server then return fail(provider) end
     -- Without a connection KOReader asks about Wi-Fi, and this comes again by itself
     if not quiet then
-        local NetworkMgr = require("ui/network/manager")
         local ask = folder.type == "dropbox" and NetworkMgr.willRerunWhenOnline or NetworkMgr.willRerunWhenConnected
         if ask(NetworkMgr, function() through(plugin, folder, quiet, go, fail) end) then return end
     end
     -- A copy of ours, one for the whole errand: KOReader's Dropbox part signs in with
     -- the stored key and writes what it got into it
-    local account = require("util").tableDeepCopy(server)
-    go(provider, account, function() return signIn(folder, provider, account) end)
+    go(provider, require("util").tableDeepCopy(server))
 end
 
 --- Whether there is a cloud folder and a connection.
@@ -1127,25 +1342,31 @@ function CloudSync.isOnline() return CloudSync.anyFolder() ~= nil and isOnline(C
 
 --- The way to the backups in the cloud folder (cloud_backup.lua alone asks for it).
 --- @param quiet boolean nobody asked for it: only with a connection that is there
---- @param go function(door) see backupDoor; door.open() first, as for `through`
+--- @param go function(door) see backupDoor; door.open() first -> true | nil, why (signIn)
 --- @param fail function(why) as for `through`
 function CloudSync.forBackups(plugin, quiet, go, fail)
     local folder = CloudSync.anyFolder()
     if not folder then return fail("no_account") end
-    through(plugin, folder, quiet, function(provider, account, open)
+    through(plugin, folder, quiet, function(provider, account)
         local door = backupDoor(provider, account, folder.url)
-        door.open = open
+        function door.open() return signIn(folder, provider, account) end
         go(door)
     end, fail)
 end
 
 local askToSync
 
+-- Whether one runs that a new one has to leave alone. What the reader asks for goes before a
+-- sync nobody asked for, and before one that is ending
+local function isTaken(quiet)
+    return running ~= nil and (quiet or not (running.quiet or running.stopped))
+end
+
 --- Sync Now, or a sync nobody has to wait for.
 --- @param plugin table the plugin's instance
---- @param opts table|nil { path = this book (and the chats that are no book's),
----   quiet = true: only with a connection that is there, and no word but what came,
----   done = function() at its end: what shows how things stand is drawn again }
+--- @param opts table|nil { quiet = true: only with a connection that is there, only what is new
+---   (see the head), and no word but what came,
+---   done = function(report) at its end, or where it could not begin (its `why` alone) }
 function CloudSync.sync(plugin, opts)
     opts = opts or {}
     local folder = CloudSync.folder()
@@ -1154,24 +1375,20 @@ function CloudSync.sync(plugin, opts)
         if CloudSync.anyFolder() then return askToSync(plugin, nil, opts.done) end
         return CloudSync.pick(plugin, opts.done)
     end
-    if running then
-        if opts.quiet then
-            after = function() CloudSync.sync(plugin, opts) end
-        else
-            notice(_("A sync is already in progress."))
-        end
+    if isTaken(opts.quiet) then
+        if not opts.quiet then notice(_("A sync is already in progress.")) end
         return
     end
-    local function fail(why)
+    through(plugin, folder, opts.quiet, function(provider, account)
+        -- (KOReader may have asked about Wi-Fi in between)
+        if isTaken(opts.quiet) then return end
+        stopRun()
+        start(plugin, folder, provider, account, opts)
+    end, function(why)
         noteTrouble(folder, why)
         if not opts.quiet then say(CloudSync.reason(why)) end
-    end
-    through(plugin, folder, opts.quiet, function(provider, account, open)
-        if running then return end
-        local why = open()
-        if why then return fail(why) end
-        start(plugin, folder, provider, account, opts)
-    end, fail)
+        if opts.done then opts.done({ why = why }) end
+    end)
 end
 
 -- ── The windows ──────────────────────────────────────────────────────────────

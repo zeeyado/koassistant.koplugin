@@ -129,15 +129,18 @@ end
 ---   settle(id, mine, theirs, row) -> the record that stays, { [id] = record } kept beside it | nil
 ---   leave(id) -> true for a record this sync must not touch (it is in use here,
 ---     or of a kind this version does not know)
+---   keeps(id) -> true for one that may be sent and must not change here (a chat
+---     that is open in a window)
 ---   same(id, mine, theirs) -> true where two that differ need no settling: which
 ---     of them is there is each device's own matter
 --- @return table { apply = { [id] = record, or false: take it out } for this device,
 ---   joined = what the file holds from now on, send = whether that is news to it,
 ---   given = { [id] = true } what changes in the file, prints = { [id] = mine's fingerprint },
+---   left = { [id] = true } what stays as it is on both sides, for whatever it may be,
 ---   came, went, gone, removed = lists of ids: taken, sent, deleted here, deleted there }
 function SyncJoin.join(mine, theirs, held, how)
     held = held or {}
-    local r = { apply = {}, joined = {}, send = false, given = {}, prints = {},
+    local r = { apply = {}, joined = {}, send = false, given = {}, prints = {}, left = {},
         came = {}, went = {}, gone = {}, removed = {} }
     for id, record in pairs(theirs) do r.joined[id] = record end
     local function take(id, record)
@@ -150,33 +153,43 @@ function SyncJoin.join(mine, theirs, held, how)
     end
     for _idx, id in ipairs(idsOf(mine, theirs)) do
         local a, b, row = mine[id], theirs[id], held[id] or {}
-        if not (how.leave and how.leave(id)) then
+        if how.leave and how.leave(id) then
+            r.left[id] = true
+        else
             local fa, fb = a and how.print(id, a), b and how.print(id, b)
+            local keeps = how.keeps ~= nil and how.keeps(id)
             r.prints[id] = fa
             if a and b then
                 if fa ~= fb and not (how.same and how.same(id, a, b)) then
                     local mine_changed, theirs_changed = fa ~= row[1], fb ~= row[2]
+                    local stays, fs, beside = nil, nil, nil
                     if mine_changed and theirs_changed then
-                        local stays, beside = how.settle(id, a, b, row)
-                        local fs = how.print(id, stays)
+                        stays, beside = how.settle(id, a, b, row)
+                        fs = how.print(id, stays)
+                    elseif theirs_changed then
+                        stays, fs = b, fb
+                    elseif mine_changed then
+                        stays, fs = a, fa
+                    end
+                    if stays and keeps and fs ~= fa then
+                        r.left[id] = true
+                    elseif stays then
                         if fs ~= fa then take(id, stays) end
                         if fs ~= fb then give(id, stays) end
                         for other, record in pairs(beside or {}) do
                             if mine[other] == nil then take(other, record) end
                             if theirs[other] == nil then give(other, record) end
                         end
-                    elseif theirs_changed then
-                        take(id, b)
-                    elseif mine_changed then
-                        give(id, a)
                     end
                 end
             elseif a then
-                if fa == row[1] then
+                if fa ~= row[1] then
+                    give(id, a)
+                elseif keeps then
+                    r.left[id] = true
+                else
                     r.apply[id] = false
                     r.gone[#r.gone + 1] = id
-                else
-                    give(id, a)
                 end
             elseif fb == row[2] then
                 r.joined[id], r.given[id], r.send = nil, true, true
@@ -190,39 +203,56 @@ function SyncJoin.join(mine, theirs, held, how)
 end
 
 -- What to remember: for each record in both places the two fingerprints (and
--- what else the kind wants kept, how.row). `pending`: the file does not have
+-- what else the kind wants kept, how.row). What was left as it is keeps the row it
+-- had, also where it is gone from the file. `pending`: the file does not have
 -- what this device gave it yet, so those rows stay as they were
 local function rowsOf(r, records, mine, held, how, pending)
     held = held or {}
     local rows = {}
     for id, record in pairs(records) do
-        if (how.leave and how.leave(id)) or (pending and r.given[id]) then
+        if pending and r.given[id] then
             rows[id] = held[id]
         elseif mine[id] ~= nil then
             local fa = r.apply[id] == nil and r.prints[id] or how.print(id, mine[id])
             rows[id] = { fa, how.print(id, record), how.row and how.row(id, record) or nil }
         end
     end
+    for id in pairs(r.left) do rows[id] = held[id] end
     return rows
+end
+
+-- A file's text as the table it is, and what its records' fingerprints are. (The door can
+-- do it where the text arrives, which can be another process: it is most of the work)
+local function opened(text, print)
+    local file, why = SyncJoin.decode(text)
+    local prints = {}
+    if file and print and type(file.records) == "table" then
+        for id, record in pairs(file.records) do prints[id] = print(id, record) end
+    end
+    return { file = file, why = why, prints = prints }
 end
 
 -- A file of the folder; one that is not there is an empty one. One that cannot
 -- be read was cut off: on its way here (then it comes whole the second time), or
 -- on its way there (FTP). Every device still has what it put into that one: it
 -- is started anew (`damaged`), the piece kept beside it
--- @param no_copy boolean|nil true = the piece is not kept
-local function fetch(door, name, no_copy)
+--- @param door table, name string: see write
+--- @param opts table|nil { no_copy = true: the piece is not kept; print = see join }
+--- @return table|nil the file, or nil, why; string|nil its etag; table|nil { [id] = the
+---   fingerprint of a record in it }, with `print`
+function SyncJoin.fetch(door, name, opts)
+    opts = opts or {}
     local text, etag
     for _try = 1, 2 do
-        local state
-        state, text, etag = door.get(name)
+        local state, found
+        state, text, etag, found = door.get(name, function(arrived) return opened(arrived, opts.print) end)
         if not state then return nil, text end
         if state == "absent" then return {} end
-        local file, why = SyncJoin.decode(text)
-        if file then return file, etag end
-        if why ~= "unreadable" then return nil, why end
+        found = found or opened(text, opts.print)
+        if found.file then return found.file, etag, found.prints end
+        if found.why ~= "unreadable" then return nil, found.why end
     end
-    if no_copy then return {}, etag end
+    if opts.no_copy then return {}, etag end
     local kept, why = door.put(SyncJoin.damagedName(name), text)
     if not kept then return nil, why end
     return { damaged = true }, etag
@@ -236,20 +266,28 @@ end
 
 --- Change a file of the folder that other devices write too.
 --- @param door table the way to the folder:
----   get(name) -> "there", text, etag | "absent" | nil, why
----   put(name, text, etag) -> "done" | "changed" (another device wrote since) | nil, why
+---   get(name, open) -> "there", text, etag | "absent" | nil, why. It may call open(text)
+---     where the file arrives, and give what comes of it back too, last
+---   put(name, text, etag) -> "done" | "changed" (another device wrote since) | nil, why;
+---     `text` can be a function that makes it
 --- @param name string the file
---- @param change function(file) -> what the file is to hold | nil (leave it as it is)
+--- @param change function(file, prints) -> what the file is to hold | nil (leave it as it is)
 ---   | nil, why (stop); called again with what is there by then each time another
 ---   device wrote in between
---- @param no_copy boolean|nil true = of a file that was cut off nothing is kept
+--- @param opts table|nil see fetch; found = { the file, its etag }: it was fetched just now
 --- @return boolean|nil true, string|nil why
-function SyncJoin.write(door, name, change, no_copy)
+function SyncJoin.write(door, name, change, opts)
     local refused
+    local found = opts and opts.found
     for _round = 1, ROUNDS do
-        local file, etag = fetch(door, name, no_copy)
+        local file, etag, prints
+        if found then
+            file, etag, found = found[1], found[2], nil
+        else
+            file, etag, prints = SyncJoin.fetch(door, name, opts)
+        end
         if not file then return nil, etag end
-        local data, why = change(file)
+        local data, why = change(file, prints or {})
         if not data then
             if why then return nil, why end
             return true
@@ -257,7 +295,7 @@ function SyncJoin.write(door, name, change, no_copy)
         -- A server that refuses the very tag it gave a moment ago does not know
         -- its own tags: written without one, the marks watch over it
         local put
-        put, why = door.put(name, SyncJoin.encode(data), etag ~= refused and etag or nil)
+        put, why = door.put(name, function() return SyncJoin.encode(data) end, etag ~= refused and etag or nil)
         if not put then return nil, why end
         if put == "done" then return true end
         refused = etag
@@ -270,18 +308,24 @@ end
 --- @param store table this device's side:
 ---   how = see join; memory = { mark, held } | nil, the last sync's when it counts
 ---   read() -> { [id] = record } | nil, why
----   apply(changes) -> true | nil, why
----   remember(mark, held)
+---   apply(changes) -> true | nil, why. (Between a read() and its apply() nothing waits
+---     for the cloud: nobody writes there in between)
+---   remember(mark, held, left) left = see join
 ---   v = the shape of the file (see VERSION), where it is not the one it had
----   no_copy = see write
+---   no_copy, found = see write
 ---   take_only = true: what is new in the file comes here, and it stays as it is
 --- @return table|nil what the join did (see join) with `mark` and `file`, the file as it
 ---   was; string|nil why
 function SyncJoin.exchange(door, name, store)
-    local how, memory = store.how, store.memory
+    local memory, known = store.memory, {}  -- known: { [a record] = its fingerprint }, each taken once
+    local function print(id, record)
+        known[record] = known[record] or store.how.print(id, record)
+        return known[record]
+    end
+    local how = setmetatable({ print = print }, { __index = store.how })
     local file, mine, held, r
     local came = {}
-    local ok, why = SyncJoin.write(door, name, function(found)
+    local ok, why = SyncJoin.write(door, name, function(found, prints)
         -- Another device wrote in between. What came from the file as it was is
         -- known by now; what this device has to give is still to be given
         if r then
@@ -289,6 +333,7 @@ function SyncJoin.exchange(door, name, store)
         end
         file = found
         file.records = type(file.records) == "table" and file.records or {}
+        for id, taken in pairs(prints) do known[file.records[id]] = taken end
         local failed
         mine, failed = store.read()
         if not mine then return nil, failed end
@@ -323,9 +368,9 @@ function SyncJoin.exchange(door, name, store)
         for key, value in pairs(file) do data[key] = value end
         data.v, data.mark, data.seen, data.records = store.v or file.v, r.mark, seen, r.joined
         return data
-    end, store.no_copy)
+    end, { no_copy = store.no_copy, found = store.found, print = store.how.print })
     if not ok then return nil, why end
-    store.remember(r.mark, rowsOf(r, r.joined, mine, held, how))
+    store.remember(r.mark, rowsOf(r, r.joined, mine, held, how), r.left)
     return r
 end
 

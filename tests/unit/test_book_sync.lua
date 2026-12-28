@@ -1,8 +1,10 @@
 --[[
 Unit tests: koassistant/storage/book_sync.lua (sync between devices, B506): what
 becomes of a saved result, an X-Ray, a corrected name that two devices changed
-before they synced. Nothing a reader made or paid for goes. (The chats' rule:
-test_sync_join.lua. The stores on disk and the whole way: tests/scenarios/s75.)
+before they synced. Nothing a reader made or paid for goes. And a sync that goes on
+beside the app: a book that is deleted, a chat that is open, something written while a
+file is on its way. (The chats' rule: test_sync_join.lua. The stores on disk and the
+whole way: tests/scenarios/s75.)
 
 Run: lua tests/run_tests.lua --unit
 ]]
@@ -27,7 +29,7 @@ package.loaded["ffi/sha2"] = { md5 = function(s)
     return string.format("%08x%08x%016x", a, b, #s)
 end }
 local LOADED = { "docsettings", "luasettings", "util", "koassistant.storage.sync_join", "koassistant.storage.book_sync",
-    "koassistant.artifacts.action_cache", "koassistant.storage.doc_settings" }
+    "koassistant.storage.sync_choice", "koassistant.artifacts.action_cache", "koassistant.storage.doc_settings" }
 local saved = {}
 for _idx, name in ipairs(LOADED) do saved[name], package.loaded[name] = package.loaded[name], nil end
 package.loaded["docsettings"], package.loaded["luasettings"], package.loaded["util"] = {}, {}, {}
@@ -411,6 +413,231 @@ TestRunner:test("a backup is this device's: a book that is gone keeps its path i
     TestRunner:assertEqual(records.c.launch_context.file, GONE)
     TestRunner:assertEqual(records.c.messages[1].content, first)
     TestRunner:assertEqual(BookSync.records(VOL2, "results")["x:xray"].result, xrayJSON(GONE))
+end)
+
+-- ── A sync goes on beside the app ───────────────────────────────────────────
+
+local SyncJoin, SyncChoice = require("koassistant.storage.sync_join"), require("koassistant.storage.sync_choice")
+local function dumped(v)
+    if type(v) ~= "table" then return type(v) == "string" and string.format("%q", v) or tostring(v) end
+    local out = {}
+    for key, value in pairs(v) do out[#out + 1] = "[" .. dumped(key) .. "]=" .. dumped(value) end
+    return "{" .. table.concat(out, ",") .. "}"
+end
+stand(package.loaded, "dump", dumped)
+-- What this device is doing: chats open in a window, chats with an answer on its way, the book
+-- whose X-Ray is being built or updated
+local doing = { open = {}, waits = {} }
+stand(package.loaded["ui/uimanager"], "_window_stack", setmetatable({}, { __index = function(_t, i)
+    return doing.open[i] and { widget = { original_history = { chat_id = doing.open[i] } } } or nil
+end }))
+stand(package.loaded, "koassistant.ui.background_tasks", { held = function() return doing.waits end })
+stand(package.loaded, "koassistant.xray.xray_auto", {
+    ladderBuild = function() return doing.builds and { file = doing.builds } or nil end,
+    isInFlight = function() return doing.updates ~= nil end, inFlightFile = function() return doing.updates end,
+})
+stand(package.loaded["koassistant.storage.doc_settings"], "samePath", function(a, b) return a == b end)
+local called = 0
+stand(package.loaded, "koassistant.storage.auto_sync", { saved = function() called = called + 1 end })
+local kept = {}
+stand(_G, "G_reader_settings", {
+    readSetting = function(_self, key) return kept[key] end, saveSetting = function(_self, key, value) kept[key] = value end,
+})
+local out_of_it = {}  -- { [path or kind] = true }: what the reader does not sync
+stand(SyncChoice, "goes", function(path, kind) return not (out_of_it[path] or out_of_it[kind]) end)
+stand(SyncChoice, "goesOfKind", function(kind) return not out_of_it[kind] end)
+
+-- One file in the cloud folder. `meanwhile` is what happens here while it is on its way
+local function cloudOf(records)
+    local cloud = { text = SyncJoin.encode({ mark = "m0", seen = { "m0" }, records = records }) }
+    local function comes()
+        local happens = cloud.meanwhile
+        cloud.meanwhile = nil
+        if happens then happens() end
+    end
+    function cloud.get()
+        comes()
+        return "there", cloud.text
+    end
+    function cloud.put(_name, text)
+        cloud.text = text()
+        comes()
+        return "done"
+    end
+    function cloud.has(id) return SyncJoin.decode(cloud.text).records[id] end
+    return cloud
+end
+local function chat(...)
+    local messages = {}
+    for i, text in ipairs({ ... }) do messages[i] = { role = i % 2 == 1 and "user" or "assistant", content = text } end
+    return { title = "Ada", timestamp = #messages, messages = messages }
+end
+local function count(records)
+    local n = 0
+    for _id in pairs(records) do n = n + 1 end
+    return n
+end
+local memory  -- what the device remembers of the book
+local function exchange(cloud, path, part)
+    local store = BookSync.store(path or VOL2, part or "chats", memory, { features = {} })
+    local r, why = SyncJoin.exchange(cloud, "file", store)
+    return r, why, store
+end
+
+TestRunner:test("a book that is deleted while its file is on the way: nothing in the cloud looks deleted for it", function()
+    local file = put("Vol 6.epub", "six")
+    held, memory = { chats = { c = chat("Who?", "Ada.") } }, { parts = {} }
+    local cloud = cloudOf({})
+    exchange(cloud, file)
+    TestRunner:assertTrue(cloud.has("c"), "it is there")
+    cloud.meanwhile = function() os.remove(file); held.chats = {} end
+    local r, why = exchange(cloud, file)
+    TestRunner:assertEqual(tostring(r) .. " " .. tostring(why), "nil in_use")
+    TestRunner:assertTrue(cloud.has("c"), "it is there still")
+    -- what was to be remembered of it makes no folder for it again
+    local made = {}
+    stand(package.loaded["util"], "makePath", function(path) made[#made + 1] = path end)
+    stand(require("koassistant.storage.book_store"), "pathFor", function(path, name) return path .. ".sdr/" .. name end)
+    BookSync.saveMemory(file, memory)
+    TestRunner:assertEqual(#made, 0)
+    BookSync.saveMemory(VOL2, memory)
+    TestRunner:assertEqual(table.concat(made, " "), VOL2 .. ".sdr", "one that is there")
+end)
+
+TestRunner:test("a chat that is open in a window: what was said in it goes, what is new for it comes once it is closed", function()
+    held, memory, doing.open = { chats = { c = chat("Who?", "Ada.") } }, { parts = {} }, { "c" }
+    local cloud = cloudOf({ d = chat("Where?", "On the river.") })
+    local _r, _why, store = exchange(cloud)
+    TestRunner:assertEqual(count(cloud.has("c").messages) .. " " .. count(held.chats) .. " " .. tostring(store.in_use), "2 2 false")
+    -- gone on with on the other device; and one more message here, in the window
+    local there = SyncJoin.decode(cloud.text).records
+    there.c = chat("Who?", "Ada.", "And then?", "Home.")
+    local other = cloudOf(there)
+    other.text = SyncJoin.encode({ mark = "m9", seen = { "m9", SyncJoin.decode(cloud.text).mark }, records = there })
+    _r, _why, store = exchange(other)
+    TestRunner:assertEqual(#held.chats.c.messages .. " " .. tostring(store.in_use) .. " " .. memory.parts.chats.stamp, "2 true again")
+    doing.open = {}
+    _r, _why, store = exchange(other)
+    TestRunner:assertEqual(#held.chats.c.messages .. " " .. tostring(store.in_use), "4 false")
+    -- the same where an answer is on its way behind the page
+    there.c = chat("Who?", "Ada.", "And then?", "Home.", "Why?", "It rained.")
+    other.text = SyncJoin.encode({ mark = "m10", seen = { "m10", "m9" }, records = there })
+    doing.waits = { c = "waiting" }
+    exchange(other)
+    TestRunner:assertEqual(#held.chats.c.messages, 4)
+    doing.waits = {}
+    exchange(other)
+    TestRunner:assertEqual(#held.chats.c.messages, 6)
+end)
+
+TestRunner:test("a chat that is opened while the file is on its way counts as open", function()
+    held, memory = { chats = { c = chat("Who?", "Ada.") } }, { parts = {} }
+    local cloud = cloudOf({ c = chat("Who?", "Ada.") })
+    exchange(cloud)
+    cloud.text = SyncJoin.encode({ mark = "m1", seen = { "m1", "m0" }, records = { c = chat("Who?", "Ada.", "And then?", "Home.") } })
+    cloud.meanwhile = function() doing.open = { "c" } end
+    local _r, _why, store = exchange(cloud)
+    TestRunner:assertEqual(#held.chats.c.messages .. " " .. tostring(store.in_use), "2 true")
+    -- the same where another device writes in between, and the file comes a second time
+    doing.open, memory = {}, { parts = {} }
+    held.chats = { c = chat("Who?", "Ada."), d = chat("Where?", "Here.") }
+    cloud.text = SyncJoin.encode({ mark = "m2", seen = { "m2" }, records = { c = chat("Who?", "Ada.") } })
+    local put = cloud.put
+    cloud.put = function()
+        cloud.put, doing.open = put, { "c" }
+        cloud.text = SyncJoin.encode({ mark = "m3", seen = { "m3", "m2" }, records = { c = chat("Who?", "Ada.", "And then?", "Home.") } })
+        return "changed"
+    end
+    _r, _why, store = exchange(cloud)
+    TestRunner:assertEqual(#held.chats.c.messages .. " " .. tostring(store.in_use) .. " " .. tostring(cloud.has("d") ~= nil), "2 true true")
+    doing.open = {}
+end)
+
+TestRunner:test("what is written here while the file is on its way: seen by this sync, or looked at again by the next", function()
+    BookSync.device().folder = {}
+    held, memory = { chats = {} }, { parts = {} }
+    local cloud = cloudOf({})
+    local function write(id)
+        return function()
+            held.chats[id] = chat(id, "Yes.")
+            BookSync.touched(VOL2, "chats")
+        end
+    end
+    cloud.meanwhile = write("a")  -- (before it has arrived)
+    exchange(cloud)
+    TestRunner:assertEqual(tostring(cloud.has("a") ~= nil) .. " " .. tostring(memory.parts.chats.stamp), "true nil")
+    held.chats.b = chat("b", "Yes.")
+    cloud.get = function() return "there", cloud.text end
+    cloud.meanwhile = write("c")  -- (while it goes up)
+    exchange(cloud)
+    TestRunner:assertEqual(tostring(cloud.has("b") ~= nil) .. " " .. tostring(cloud.has("c")) .. " " .. memory.parts.chats.stamp, "true nil again")
+    exchange(cloud)
+    TestRunner:assertTrue(cloud.has("c"))
+    TestRunner:assertEqual(memory.parts.chats.stamp, nil, "nothing is left to do")
+    -- what the sync itself brings here is no news of this device's
+    cloud.text = SyncJoin.encode({ mark = "m5", seen = { "m5", SyncJoin.decode(cloud.text).mark },
+        records = { a = chat("a", "Yes."), b = chat("b", "Yes."), c = chat("c", "Yes."), d = chat("d", "Yes.") } })
+    local manager = package.loaded["koassistant.chat.chat_history_manager"]
+    local writeStore = manager.writeStore
+    manager.writeStore = function(...) BookSync.touched(VOL2, "chats"); return writeStore(...) end
+    exchange(cloud)
+    manager.writeStore = writeStore
+    TestRunner:assertEqual(count(held.chats) .. " " .. tostring(memory.parts.chats.stamp), "4 nil")
+    BookSync.device().folder = nil
+end)
+
+TestRunner:test("an X-Ray is left alone while one of the book is made, or any answer arrives: it may be about it", function()
+    local cases = { none = {}, build = { builds = VOL2 }, update = { updates = VOL2 }, ["another book's"] = { builds = GONE, updates = GONE },
+        answer = { streams = true } }
+    for name, case in pairs(cases) do
+        held = { entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(VOL2), progress_decimal = 0.2, timestamp = 1 } }, pins = {}, rungs = {} }
+        memory, doing.builds, doing.updates, _G.KOAssistantStreaming = { parts = {} }, case.builds, case.updates, case.streams
+        local cloud = cloudOf({ ["r:recap"] = { result = "Until the landing.", progress_decimal = 0.4, timestamp = 1 } })
+        local _r, _why, store = exchange(cloud, VOL2, "results")
+        local is_left = case.streams or case.builds == VOL2 or case.updates == VOL2 or false
+        TestRunner:assertEqual(tostring(cloud.has("x:xray") == nil) .. " " .. tostring(store.in_use), tostring(is_left) .. " " .. tostring(is_left), name)
+        TestRunner:assertTrue(held.entries.recap ~= nil, name .. ": the other results come")
+    end
+    doing.builds, doing.updates, _G.KOAssistantStreaming = nil, nil, nil
+end)
+
+TestRunner:test("something was saved: noted for the book, and the sync by itself hears of what is synced", function()
+    local device = BookSync.device()
+    local function touched(path, kind)
+        called, kept = 0, {}
+        BookSync.touched(path, kind)
+        local marked = kept.koassistant_sync_waiting or {}
+        return called .. " " .. tostring(marked[path] == true) .. " " .. count(marked)
+    end
+    TestRunner:assertEqual(touched(VOL2, "chats"), "0 false 0", "no cloud folder")
+    device.folder = { backups_only = true }
+    TestRunner:assertEqual(touched(VOL2, "chats"), "0 false 0", "one for backups")
+    device.folder = {}
+    TestRunner:assertEqual(touched(VOL2, "chats"), "1 true 1")
+    TestRunner:assertEqual(touched(BookSync.LIBRARY, "chats"), "1 false 0", "of the stores that are no book's the files are asked")
+    TestRunner:assertEqual(touched(nil, "chats"), "1 false 0")
+    out_of_it = { [VOL2] = true }
+    TestRunner:assertEqual(touched(VOL2, "chats"), "0 true 1", "a book that is off waits for its turn, and calls for no sync")
+    out_of_it = { results = true }
+    TestRunner:assertEqual(touched(VOL2, "results"), "0 false 0")
+    out_of_it = {}
+    -- a book that is gone waits for nothing
+    kept.koassistant_sync_waiting = { [VOL2] = true, [GONE] = true }
+    BookSync.forgetGone()
+    TestRunner:assertEqual(tostring(BookSync.written()[VOL2]) .. " " .. tostring(BookSync.written()[GONE]), "true nil")
+    device.folder = nil
+end)
+
+TestRunner:test("what the list says of a book is news until a sync has nothing left to do there", function()
+    BookSync.codeOf(VOL2)
+    TestRunner:assertEqual(BookSync.isNews(VOL2, nil), false, "nothing of it is there")
+    TestRunner:assertEqual(BookSync.isNews(VOL2, { chats = "m1" }), true)
+    TestRunner:assertEqual(BookSync.noteDone(VOL2, { chats = "m1" }), true)
+    TestRunner:assertEqual(BookSync.isNews(VOL2, { chats = "m1" }), false)
+    TestRunner:assertEqual(BookSync.noteDone(VOL2, { chats = "m1" }), false, "nothing to write down")
+    TestRunner:assertEqual(BookSync.isNews(VOL2, { chats = "m1", results = "m2" }), true)
+    TestRunner:assertEqual(BookSync.isNews(VOL2, nil), true, "taken out by another device")
+    TestRunner:assertEqual(BookSync.isNews(GONE, { chats = "m1" }), false, "a book this device has not looked at")
 end)
 
 os.execute("rm -rf '" .. HOME .. "'")

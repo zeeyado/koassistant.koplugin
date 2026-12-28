@@ -34,9 +34,6 @@ local _ = require("koassistant.core.gettext")
 
 local CloudBackup = {}
 
---- Whether the cloud is asked in a child process.
-CloudBackup.in_child = require("ffi").os ~= "OSX"
-
 local function uiManager() return require("ui/uimanager") end
 local function waits() return require("koassistant.ui.waiting") end
 local function newManager() return require("koassistant.storage.backup_manager"):new() end
@@ -56,8 +53,8 @@ local function errand(plugin, text, work, done)
         local function task(moved)
             local out
             local ok, err = pcall(function()
-                local why = door.open()
-                out = why and { why = why } or work(door, moved)
+                local is_in, why = door.open()
+                out = is_in and work(door, moved) or { why = why }
             end)
             if ok then return out end
             logger.warn("KOAssistant: a backup's way to the cloud ended by an error:",
@@ -69,7 +66,7 @@ local function errand(plugin, text, work, done)
             at_work = at_work - 1
             done(result, how)
         end
-        if not CloudBackup.in_child then
+        if not CloudSync.in_child then
             -- (the app stands still: something has to say why)
             local message = waits().message{ text = text or _("Uploading a backup…"), corner = text == nil,
                 dismissable = false }

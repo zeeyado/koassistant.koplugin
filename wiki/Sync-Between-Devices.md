@@ -25,8 +25,21 @@ The **Cloud Folder** row then opens a small window: when the last sync was, how 
 
 ## When it syncs
 
-- **Sync Now** (in the same menu) looks at all the books that sync.
-- **Sync When a Book Opens or Closes** (off as shipped) does the book you open or close, and the general and library chats, by itself. It works only while there is a connection and never asks for Wi-Fi. When something came from another device, one line says so.
+- **Sync Now** (in the same menu) syncs when you tap it, and looks at all the books that sync.
+- **Automatic Sync** (off as shipped) does it for you, on each device where you turn it on.
+
+### Automatic Sync
+
+It syncs in the background, while you go on reading:
+
+- when KOReader starts, and when you open or close a book;
+- about half a minute after something was saved: an answer in a chat, an X-Ray, a recap;
+- when the device wakes up or connects to a network;
+- before the device goes to sleep or turns Wi-Fi off, if something was saved just before.
+
+It never turns on Wi-Fi and never asks for it: without a connection it waits for the next of these moments. What you saved right before you quit KOReader goes when you start it again. When something came from another device, a line at the top of the screen says so for a moment.
+
+**It does not ask the server all the time.** A device that lies open and unused hears of news at the next of these moments, or when you tap **Sync Now**. Most of the time a sync is one short question to the server, because it looks only at what changed here and at what is new in the folder. About once a week it looks at all your books.
 
 ### Sync Now on a panel or a gesture
 
@@ -41,11 +54,11 @@ A sign after its name says how things stand, on the tile and in the menu:
 | **Sync Now ⚠** | The last attempt failed, and it needs you: a wrong password, for example, or a full cloud |
 | **Sync Now** | This device has not synced all its books yet |
 
-Hold the tile to see when the last sync was and what is not synced yet. The same window has **Sync this book** (the open book's own choice), **What to Sync**, **Sync When a Book Opens or Closes** and **Cloud Folder**. The sign knows this device alone: what another device uploaded since, the next sync finds out.
+Hold the tile to see when the last sync was and what is not synced yet. The same window has **Sync this book** (the open book's own choice), **What to Sync**, **Automatic Sync** and **Cloud Folder**. The sign knows this device alone: what another device uploaded since, the next sync finds out.
 
 ### How long it takes
 
-KOReader does not respond while a file is being transferred. The first sync of many books can take a while: the message counts them, and a tap on it cancels the sync between two files. After that only what changed is uploaded or downloaded, and a sync with nothing new is one short question to the server.
+The first sync of many books can take a while: the message counts them, and a tap on it cancels the sync (a file that is being uploaded is finished first). After that only what changed is uploaded or downloaded. (On a Mac, KOReader does not respond while a file is being transferred.)
 
 A book you have never opened on this device gets its chats and results at the first sync after you opened it here.
 
@@ -106,7 +119,7 @@ You chat on your e-reader on Monday, without Wi-Fi. On Tuesday you go on with th
 | Two different X-Rays of one book | The one that reaches further shows; the other is among the earlier versions on the device where it was made |
 | Deleted on one device | Deleted on the other too, unless it was changed there since |
 
-An empty or missing cloud folder is never taken for a deletion: the next sync of each device fills it again. A chat that is open in a window or waits for an answer, and an X-Ray that is being built, are left for the next sync.
+An empty or missing cloud folder is never taken for a deletion: the next sync of each device fills it again. A chat that is open in a window or waits for an answer is uploaded as it is; what is new for it from another device comes once you have closed it. An X-Ray that is being made is left for the next sync.
 
 This is made for one reader with several devices. Everybody who uses the folder gets everything in it.
 
@@ -125,9 +138,9 @@ What each step means for the other devices:
 | Delete a chat or a result | It is gone | Gone at their next sync, unless it was changed there since |
 | **Delete all** in Chat History, or of a book's results | They are gone; the question says that your other devices delete them too | The same |
 | Reset Settings → **Clear all chat history** | The sync is turned off first, then the chats are gone here | They keep their chats. **Sync Now** asks whether to sync again, and then the chats come back here |
-| **Quick: Settings only** | The folder and **What to Sync** stay; **Sync When a Book Opens or Closes** and **Upload Backups to the Cloud Folder** are turned off | Nothing |
+| **Quick: Settings only** | The folder and **What to Sync** stay; **Automatic Sync** and **Upload Backups to the Cloud Folder** are turned off | Nothing |
 | **Quick: Fresh start** | The sync is off, and there is no cloud folder until you choose one again; chats and results stay, and so does what you chose for a book, a group or a folder under **What to Sync** | Nothing |
-| Restore a backup | You have what the backup held. The next sync brings back what it lacked | They get what the backup had and they did not. Nothing is deleted |
+| Restore a backup | You have what the backup held. The next sync brings back what it lacked (**Automatic Sync** waits until you have restarted KOReader) | They get what the backup had and they did not. Nothing is deleted |
 | Delete a book in KOReader | Its chats and results go with it. If you put the same file back, open it and sync, they return | Nothing |
 
 The choice of the folder is never in a backup, so a restored device does not start to sync by itself. What you chose under [What to Sync](#choosing-what-syncs) for all books is not in one either: a new device takes it from the cloud folder at its first sync, before it uploads anything.

@@ -465,7 +465,7 @@ function AskGPT:init()
       UIManager:scheduleIn(3, function()
         if self.ui and self.ui.document and self.ui.document.file == heal_file then
           self:_takeCopies(heal_file)
-          self:_syncBookByItself(heal_file)
+          require("koassistant.storage.auto_sync").soon(0)
         end
       end)
     end
@@ -521,7 +521,10 @@ function AskGPT:init()
   end
 
   -- Late, as the update check: a page is on the screen by then
-  UIManager:scheduleIn(20, function() self:_backupByItself() end)
+  UIManager:scheduleIn(20, function()
+    self:_backupByItself()
+    require("koassistant.storage.auto_sync").soon(0)
+  end)
 end
 
 -- Split flat button list into rows of max N, equally distributed
@@ -15958,6 +15961,7 @@ function AskGPT:onSuspend()
   -- runs the reader sent to the background follow the same rule, by their
   -- own count (koassistant/ui/background_tasks.lua)
   require("koassistant.ui.background_tasks").onSuspend()
+  require("koassistant.storage.auto_sync").beforeSleep()
   if not Device:hasWifiManager() then return end
   -- A reconnect fire still in its settle delay would land in this sleep's
   -- dead radio; its flags stay set for the next reconnect
@@ -16002,6 +16006,13 @@ end
 --- weeks. Never returns true (broadcast).
 function AskGPT:onResume()
   UIManager:scheduleIn(20, function() self:_backupByItself() end)
+  -- (not every device says when it has its connection again)
+  require("koassistant.storage.auto_sync").soon(5, { 10, 30 })
+end
+
+--- Wi-Fi is about to be turned off, as many devices do before they sleep.
+function AskGPT:onNetworkDisconnecting()
+  require("koassistant.storage.auto_sync").beforeOffline()
 end
 
 --- Wi-Fi is back: a checkpoint build the sleep parked (onSuspend) fires its
@@ -16015,6 +16026,7 @@ function AskGPT:onNetworkConnected()
   -- an open book
   require("koassistant.ui.background_tasks").onNetworkConnected()
   UIManager:scheduleIn(5, function() self:_backupByItself() end)
+  require("koassistant.storage.auto_sync").soon(5)
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return end
   local XrayAuto = require("koassistant.xray.xray_auto")
@@ -16095,9 +16107,8 @@ function AskGPT:onCloseDocument()
   -- book starts fresh. A stop's pause stays (B362): the same step would fail again
   if self.ui and self.ui.document and self.ui.document.file then
     XrayAuto.liftPauseOnClose(self.ui.document.file)
-    -- What was done here goes to the other devices
-    local file = self.ui.document.file
-    UIManager:scheduleIn(1, function() liveInstance(self):_syncBookByItself(file) end)
+    -- What was done here goes to the other devices (by then another instance is on screen)
+    require("koassistant.storage.auto_sync").soon(1)
   end
 end
 
@@ -17569,14 +17580,6 @@ function AskGPT:syncNow(touchmenu_instance)
   require("koassistant.storage.cloud_sync").sync(self, {
     done = touchmenu_instance and function() touchmenu_instance:updateItems() end,
   })
-end
-
---- A book's data by itself, where the reader turned that on: when it is opened
---- and when it was closed (by then another instance is on screen).
-function AskGPT:_syncBookByItself(file)
-  local features = self.settings:readSetting("features") or {}
-  if features.cloud_sync_auto ~= true then return end
-  require("koassistant.storage.cloud_sync").sync(self, { path = file, quiet = true })
 end
 
 --- An app that syncs whole files (Syncthing and the like) put a second version of a

@@ -677,7 +677,7 @@ Registry.entries = {
         location = "data_dir", ref = "koassistant_sync",
         category = "internal", backup = false, rebuildable = true,
         reset_in = { "wipe_all" }, uninstall = true,
-        notes = "A file of the sync between devices for the moment KOReader's Cloud storage sends or fetches it (koassistant/storage/cloud_sync.lua): removed at once, so one is here only if the app ended in that moment. The next transfer of that file replaces it.",
+        notes = "A file of the sync between devices for the moment KOReader's Cloud storage sends or fetches it (koassistant/storage/cloud_sync.lua): in a folder of its own for each sync, removed at once with that folder. One is here only if the app ended in that moment; the next session's first sync clears it.",
     },
     {
         id = "notebooks_vault_dir", label = "Notebook vault (default)",

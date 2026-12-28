@@ -30,7 +30,7 @@ local function suite(name) print(string.format("\n  [%s]", name)) end
 -- A UIManager whose scheduler is a queue (faithful to KOReader: scheduleIn
 -- returns nothing, unschedule takes the function), and a record of setDirty
 local SAVED_KEYS = { "ui/uimanager", "ui/widget/infomessage", "ui/widget/trapwidget", "ui/geometry",
-    "ui/widget/container/leftcontainer" }
+    "ui/widget/container/leftcontainer", "string.buffer" }
 local saved = {}
 for _idx, k in ipairs(SAVED_KEYS) do saved[k] = package.loaded[k] end
 
@@ -334,6 +334,98 @@ TestRunner:test("no child process: the message is closed (KOReader leaves it up)
         TestRunner:assertEqual(#shown, 2, "a second window")
         TestRunner:assertEqual(shown[2].text, "This could not be started just now. Try again in a moment.")
         TestRunner:assertEqual(shown[2].timeout, 4, "it goes by itself")
+    end)
+end)
+
+suite("a child whoever started it looks after")
+
+-- One process, as KOReader's functions show it: what the task gives back lies in the pipe
+-- from run() on, the process is gone from exit() on or a while after a kill that found it
+local function withProcess(process, body)
+    local ffiutil, had = require("ffi/util"), {}
+    local ways = {
+        runInSubProcess = function(func, with_pipe)
+            if process.none then return false, "no more processes" end
+            process.run = function() func(4711, 8) end
+            TestRunner:assertTrue(with_pipe)
+            return 4711, 7
+        end,
+        writeToFD = function(fd, data, close_fd)
+            TestRunner:assertTrue(fd == 8 and close_fd)
+            process.pipe = data
+            return true
+        end,
+        getNonBlockingReadSize = function() return process.pipe and 9 or 0 end,
+        readAllFromFD = function(fd)
+            process.closed = (process.closed or 0) + 1
+            TestRunner:assertEqual(fd, 7)
+            return process.pipe or ""
+        end,
+        isSubProcessDone = function(pid)
+            TestRunner:assertEqual(pid, 4711)
+            return process.gone == true
+        end,
+        terminateSubProcess = function()
+            if process.gone then return end
+            process.kills = (process.kills or 0) + 1
+            if process.kills == (process.found_at or 1) then process.dying = true end
+        end,
+    }
+    for name, fn in pairs(ways) do had[name], ffiutil[name] = ffiutil[name] or false, fn end
+    package.loaded["string.buffer"] = { encode = function(t) return t end,
+        decode = function(t) if t == "" then error("nothing in it") end return t end }
+    queue, shown = {}, {}
+    local ok, err = pcall(body)
+    for name in pairs(ways) do ffiutil[name] = had[name] or nil end
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("its answer is there once it has ended, a nil among it too; then it is collected", function()
+    local process = {}
+    withProcess(process, function()
+        local child = Waiting.child(function() return "there", nil, "tag" end)
+        TestRunner:assertEqual(child.ended(), false)
+        TestRunner:assertEqual(#shown + #queue, 0, "nothing on the screen, and nothing that ticks")
+        process.run()
+        TestRunner:assertEqual(child.ended(), true)
+        TestRunner:assertTrue(child.results.n == 3 and child.results[1] == "there" and child.results[3] == "tag")
+        TestRunner:assertEqual(process.closed, 1)
+        TestRunner:assertEqual(#queue, 1, "the process is still on its way out")
+        process.gone = true
+        runQueue(5)
+        TestRunner:assertEqual(#queue, 0)
+        TestRunner:assertTrue(child.ended())
+        child.stop()
+        TestRunner:assertEqual(process.closed, 1, "closed once")
+    end)
+end)
+
+TestRunner:test("it ends without an answer: over, and no results; no process at all: nil", function()
+    local process = { gone = true }
+    withProcess(process, function()
+        local child = Waiting.child(function() return "nobody hears this" end)
+        TestRunner:assertTrue(child.ended() and child.results == nil)
+        TestRunner:assertEqual(#queue, 0)
+        process.none = true
+        TestRunner:assertEqual(Waiting.child(function() end), nil)
+    end)
+end)
+
+TestRunner:test("a stop does not wait: the process is ended until it is gone, then its pipe is closed", function()
+    local process = { found_at = 2 }
+    withProcess(process, function()
+        local child = Waiting.child(function() end)
+        child.stop()
+        TestRunner:assertTrue(child.ended() and child.results == nil, "over at once for whoever started it")
+        TestRunner:assertTrue(process.kills == 1 and not process.dying and process.closed == nil)
+        runQueue(1)
+        TestRunner:assertTrue(process.dying, "right after its start the first one had not found it")
+        TestRunner:assertEqual(process.closed, nil, "still there")
+        process.gone = true
+        runQueue(1)
+        TestRunner:assertTrue(process.closed == 1 and #queue == 0)
+        child.stop()
+        TestRunner:assertEqual(process.closed, 1)
     end)
 end)
 

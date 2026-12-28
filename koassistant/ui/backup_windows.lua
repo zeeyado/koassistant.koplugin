@@ -250,7 +250,7 @@ end
 -- Why nothing can be restored just now, nil when it can. A sync and the runs behind the
 -- page write to the same files, and an answer that waits unopened is gone with the restart
 local function busy()
-    if cloudSync().isRunning() then
+    if not cloudSync().makeWay() then
         return _("A sync is in progress. Restore the backup when it has finished.")
     end
     if require("koassistant.ui.background_tasks").any() then
@@ -288,6 +288,7 @@ local function bring(plugin, manager, backup, picks)
         if message then UIManager:close(message) end
         if result.cancelled then return end
         if result.success then
+            require("koassistant.storage.auto_sync").hold()
             -- Chats in the folders they were kept in before v0.10, brought into the
             -- books' own files (joined by their id)
             if result.v1_chats_restored then plugin:migrateChatsToDocSettings() end

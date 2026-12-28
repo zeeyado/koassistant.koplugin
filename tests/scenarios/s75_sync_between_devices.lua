@@ -7,7 +7,8 @@ other. KOReader's own Cloud storage does the talking (cloud_lib.lua).
 
 What a reader does goes through the app: the settings rows, KOReader's list the
 folder is picked in, Sync Now, a chat opened and gone on with, a chat deleted,
-a book opened and closed with the switch on, a restore, a reset.
+a book opened and closed with the switch on, a restore, a reset. (The requests are made in
+here: the sync beside the app, in child processes, is s90_sync_by_itself.lua's.)
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
@@ -167,7 +168,7 @@ function steps.A1()
     assert(ActionCache.setSummaryCache(S.ui.document.file, "A summary made on device A.", 1,
         { model = "fixture", used_book_text = true }))
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
-    S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|What to Sync|Sync Now|Sync When a Book Opens or Closes",
+    S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|What to Sync|Sync Now|Automatic Sync",
         "the settings have the four rows")
     S.check(next(G_reader_settings:readSetting("koassistant_sync_waiting") or {}) == nil, "a device that does not sync counts nothing")
     S.shot("1_settings")
@@ -349,8 +350,9 @@ function steps.B3()
     -- one that comes while another runs is done when that one ends, once
     C.count()
     S.plugin:syncNow()
-    S.plugin:_syncBookByItself(book)
-    S.plugin:_syncBookByItself(book)
+    local AutoSync = require("koassistant.storage.auto_sync")
+    AutoSync.soon(0)
+    AutoSync.soon(0)
     syncEnds()
     S.closeAll()
     S.settle(12)
@@ -429,6 +431,7 @@ end
 
 -- Device A: what can go wrong, in words
 function steps.A5()
+    S.features({ cloud_sync_auto = false })  -- (it would try again by itself)
     S.open(FERRY)
     local before = chatsOf()
     local function failing(way, words)

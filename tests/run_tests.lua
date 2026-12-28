@@ -171,6 +171,11 @@ local function runUnitTests()
         local test_name = test_file:match("([^/]+)%.lua$")
         print(string.format("\n  Running: %s", test_name))
 
+        -- Fresh random numbers for every file: one that starts them from a fixed
+        -- seed (test_cloud_sync) hands its numbers to all after it, and two suites
+        -- in the same second then share their folders in /tmp
+        math.randomseed()
+
         -- Load and run the test
         local chunk, err = loadfile(test_file)
         if not chunk then

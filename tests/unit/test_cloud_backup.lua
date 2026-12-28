@@ -71,7 +71,7 @@ package.loaded["koassistant.storage.book_sync"] = BookSync
 -- list does not say
 local cloud
 local door = {
-    open = function() return cloud.no.open end,
+    open = function() return not cloud.no.open or nil, cloud.no.open end,
     list = function()
         if cloud.no.list then return nil, cloud.no.list end
         local out = {}
@@ -112,6 +112,7 @@ local door = {
     end,
 }
 local CloudSync = {
+    in_child = true,
     anyFolder = function() return cloud.folder end,
     isOnline = function() return cloud.folder ~= nil and cloud.online end,
     isRunning = function() return cloud.syncing end,
@@ -157,7 +158,6 @@ package.loaded["koassistant.ui.backup_windows"] = {
 local BackupManager = require("koassistant.storage.backup_manager")
 BackupManager.BACKUP_DIR = DIR
 local CloudBackup = require("koassistant.storage.cloud_backup")
-CloudBackup.in_child = true
 local manager
 -- KOReader is closed, whatever goes on, and started again: it has what was on the disk
 local on_disk = {}
@@ -166,7 +166,6 @@ local function restart()
     device, cloud.folder, later = copy(on_disk.device), copy(on_disk.folder), {}
     package.loaded["koassistant.storage.cloud_backup"] = nil
     CloudBackup = require("koassistant.storage.cloud_backup")
-    CloudBackup.in_child = true
 end
 local CLOSED = {}
 local waits = package.loaded["koassistant.ui.waiting"]
@@ -373,6 +372,11 @@ TestRunner:test("the list: every device's, the newest first; what went wrong is 
     cloud.stops = true
     none, why = ask("list")
     TestRunner:assertEqual(tostring(none) .. " " .. tostring(why), "nil nil")
+    -- (on a Mac no child process may ask: in the app, and nothing on the screen offers a tap)
+    CloudSync.in_child, cloud.no, screen = false, {}, {}
+    list = ask("list")
+    CloudSync.in_child = true
+    TestRunner:assertEqual(#list .. " " .. table.concat(screen, "|"), "3 Retrieving the list of backups…")
 end)
 
 TestRunner:test("a download: one of this device's backups, never over another; one that fails leaves nothing", function()
@@ -888,7 +892,6 @@ TestRunner:test("KOReader is closed over an upload nobody waits for: the next st
         -- (the next start: the same notes, and nothing is known to be at work)
         package.loaded["koassistant.storage.cloud_backup"] = nil
         local Next = require("koassistant.storage.cloud_backup")
-        Next.in_child = true
         package.loaded["koassistant.storage.cloud_backup"] = CloudBackup
         Next.look(plugin)
         TestRunner:assertEqual(#cloud.puts .. " " .. #later, "1 0")

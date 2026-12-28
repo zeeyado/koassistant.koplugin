@@ -230,9 +230,12 @@ end
 -- from 2026-11-30 it covered every wiki shot's screen). It has the one-time
 -- steps of Text Search's switch behind it too: what a scenario sets is this
 -- reader's own choice, and a home that says nothing has it as shipped
+-- (the behavior too: without its stamp the first start picks Claude Style (Full)
+-- as for an install from before v0.6, where a new reader has Standard)
 S.features({ auto_check_updates = false,
     _wizard_version = require("koassistant.core.paths").meta().version,
-    _tools_posture_migrated = true, _tools_binary_migrated = true, _text_search_on_migrated = true })
+    _tools_posture_migrated = true, _tools_binary_migrated = true, _text_search_on_migrated = true,
+    behavior_migrated = true })
 
 --- Every scheduled task now (the 2 s debounces, the marks' settle)
 function S.settle(rounds)

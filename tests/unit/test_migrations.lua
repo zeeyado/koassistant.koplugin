@@ -1069,4 +1069,41 @@ TestRunner:test("what it ships as is written once; the fresh install and the reg
     TestRunner:assertTrue(source("koassistant/storage/storage_registry.lua"):find('"_text_search_on_migrated"', 1, true) ~= nil, "registered")
 end)
 
+-- (the home the headless scenarios start in is written by hand, in tests/scenarios/boot.lua: with one
+-- stamp left out every scenario and every wiki picture had the behavior of an install from before v0.6)
+TestRunner:suite("The headless scenarios start as a new reader does")
+
+TestRunner:test("after the first start their settings hold what a fresh install's hold", function()
+    local function words(value)
+        if type(value) ~= "table" then return tostring(value) end
+        local parts = {}
+        for key, part in pairs(value) do parts[#parts + 1] = tostring(key) .. "=" .. words(part) end
+        table.sort(parts)
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    -- the settings a file writes for a new home, as the first start leaves them
+    local function started(path, head)
+        local fh = assert(io.open(path, "r"))
+        local text = fh:read("*a")
+        fh:close()
+        local features = assert(load("return " .. assert(text:match(head .. "(%b{})"), path)))()
+        local data = { features = features }
+        Migrations.runAll({
+            readSetting = function(_self, key) return data[key] end,
+            saveSetting = function(_self, key, value) data[key] = value end,
+            delSetting = function(_self, key) data[key] = nil end,
+            has = function(_self, key) return data[key] ~= nil end,
+        }, function() return false end)
+        for key in pairs(features) do   -- the plugin's own marks
+            if key:sub(1, 1) == "_" then features[key] = nil end
+        end
+        return features
+    end
+    local fresh = started("main.lua", "\n    local seed = ")
+    local home = started("tests/scenarios/boot.lua", "\nS%.features%(")
+    TestRunner:assertEqual(home.auto_check_updates, false, "no scenario looks for updates")
+    home.auto_check_updates = nil
+    TestRunner:assertEqual(words(home), words(fresh))
+end)
+
 return TestRunner:summary()

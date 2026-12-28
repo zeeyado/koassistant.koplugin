@@ -3346,10 +3346,11 @@ local SettingsSchema = {
                         {
                             id = "cloud_sync_auto",
                             type = "toggle",
-                            text = _("Sync When a Book Opens or Closes"),
+                            text = _("Automatic Sync"),
                             path = "features.cloud_sync_auto",
                             default = false,
-                            help_text = _("Syncs a book's chats and saved results when you open it and when you close it, if there is a network connection. Requires a cloud folder.\n\nKOReader does not respond while a file is being transferred."),
+                            -- (when that is: koassistant/storage/auto_sync.lua)
+                            help_text = _("Syncs in the background: when you open or close a book, shortly after something was saved, when the device wakes up or connects to a network, and before it goes to sleep. It never turns on Wi-Fi. Requires a cloud folder."),
                         },
                     },
                 },

@@ -215,8 +215,13 @@ local function secondsSince(path)
     return math.abs(os.time() - (lfs.attributes(path, "modification") or 0))
 end
 
+--- Whether a backup is being made or brought back.
+function BackupManager:isLocked()
+    return exists(self.LOCK_FILE) and secondsSince(self.LOCK_FILE) < self.LOCK_TIMEOUT
+end
+
 function BackupManager:_acquireLock()
-    if exists(self.LOCK_FILE) and secondsSince(self.LOCK_FILE) < self.LOCK_TIMEOUT then
+    if self:isLocked() then
         return false, _("Another backup or restore is in progress."), true
     end
     local file = io.open(self.LOCK_FILE, "w")

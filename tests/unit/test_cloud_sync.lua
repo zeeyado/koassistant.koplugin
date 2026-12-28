@@ -88,12 +88,22 @@ end
 function BookSync.isBehind(path, memory, goes)
     return goes("chats") and SyncJoin.fingerprint(here.books[path]) ~= (memory.parts.chats or {}).stamp
 end
+function BookSync.saveWaiting(waits)
+    for path, does in pairs(waits) do here.waits[path] = does end
+end
+function BookSync.noteDone(path, marks)
+    local known, said = here.codes[path], (marks or {}).chats or "-"
+    if not known or known[4] == said then return false end
+    known[4] = said
+    return true
+end
 function BookSync.store(path, _part, memory)
-    local known = memory.parts.chats
-    return {
-        in_use = here.in_use,
+    local known, store = memory.parts.chats, nil
+    store = {
         memory = known and known.mark and known or nil,
-        how = { print = function(_id, r) return SyncJoin.fingerprint(r) end, settle = function(_id, a) return a end },
+        -- (here.in_use: the chats of this device are open in a window)
+        how = { print = function(_id, r) return SyncJoin.fingerprint(r) end, settle = function(_id, a) return a end,
+            keeps = function() return here.in_use end },
         read = function()
             local out = {}
             for id, text in pairs(here.books[path]) do out[id] = { text = text } end
@@ -103,10 +113,14 @@ function BookSync.store(path, _part, memory)
             for id, r in pairs(changes) do here.books[path][id] = r and r.text or nil end
             return true
         end,
-        remember = function(mark, held)
-            memory.parts.chats = { mark = mark, stamp = SyncJoin.fingerprint(here.books[path]), held = held }
+        remember = function(mark, held, left)
+            store.in_use = next(left) ~= nil
+            if store.take_only then return end
+            memory.parts.chats = { mark = mark, held = held,
+                stamp = store.in_use and "again" or SyncJoin.fingerprint(here.books[path]) }
         end,
     }
+    return store
 end
 package.loaded["koassistant.storage.book_sync"] = BookSync
 -- What a book says of the sync (`said`), and what its folder does (`folder_says`)
@@ -139,34 +153,36 @@ print("  [sync between devices: one sync]")
 local LIST = "koassistant_books.lua"
 local function newCloud()
     local cloud = { files = {}, asked = {} }
+    -- (several devices at once: before each request another one may go on, see atOnce)
+    local function takeTurns() if cloud.at_once then coroutine.yield() end end
     cloud.door = {
-        get = function(name)
+        get = function(name, open)
+            takeTurns()
             cloud.asked[#cloud.asked + 1] = "get " .. name
             local why = cloud.fail and cloud.fail("get", name)
             if why then return nil, why end
             local file = cloud.files[name]
             if not file then return "absent" end
-            return "there", file.text, file.tag
+            -- (every second time it is opened where it arrives, as a child process does it)
+            cloud.gets = (cloud.gets or 0) + 1
+            local found = open and cloud.gets % 2 == 0 and open(file.text) or nil
+            return "there", not (found and found.file) and file.text or nil, not cloud.no_tags and file.tag or nil, found
         end,
-        put = function(name, text)
+        put = function(name, text, etag)
+            if type(text) == "function" then text = text() end
+            takeTurns()
             cloud.asked[#cloud.asked + 1] = "put " .. name
             local why = cloud.fail and cloud.fail("put", name)
             if why then return nil, why end
-            -- (as on Dropbox and FTP: another device wrote since this one looked, and is written over)
-            local other = name == "koassistant_books.lua" and cloud.meanwhile
-            if other then
-                cloud.meanwhile = nil
-                local was, asked, fail = here, cloud.asked, cloud.fail
-                cloud.fail = nil
-                other()
-                here, cloud.asked, cloud.fail = was, asked, fail
-            end
+            local there = cloud.files[name]
+            if etag and not (there and there.tag == etag) then return "changed" end
             cloud.n = (cloud.n or 0) + 1
             cloud.files[name] = { text = text, tag = "t" .. cloud.n }
             if cloud.no_answer == name then return nil, "unreached" end
             return "done"
         end,
         delete = function(name)
+            takeTurns()
             cloud.asked[#cloud.asked + 1] = "delete " .. name
             local why = cloud.fail and cloud.fail("delete", name)
             if why then return nil, why end
@@ -188,6 +204,7 @@ end
 -- @return table|nil the report
 local function sync(device, cloud, pause, only)
     here = device
+    device.waits = {}
     if not device.disk then BookSync.saveDevice() end
     if next(device.picked) then only = nil end
     cloud.asked = {}
@@ -212,11 +229,28 @@ local function sync(device, cloud, pause, only)
         device.memory = copy(device.disk.memory)
         return nil
     end
+    r.waits = device.waits
     local is_settled = not only and r.settled
     if r.looked and (is_settled or not r.has_lost) then device.wrote = r.wrote end
     if is_settled and device.choice_changed == change then device.picked, device.choice_changed = {}, nil end
     BookSync.saveDevice()
     return r
+end
+-- Several devices at the same time: one of them, whichever, goes on by one request, and so on
+-- @param runs table { { device, function that syncs it } }; the first one's device is `here` after it
+local function atOnce(cloud, runs)
+    local first = runs[1][1]
+    cloud.at_once = true
+    while #runs > 0 do
+        local n = math.random(#runs)
+        local run = runs[n]
+        run.going = run.going or coroutine.create(run[2])
+        here = run[1]
+        local ok, err = coroutine.resume(run.going)
+        if not ok then error(err, 0) end
+        if coroutine.status(run.going) == "dead" then table.remove(runs, n) end
+    end
+    cloud.at_once, here = nil, first
 end
 local function list(cloud) return assert(SyncJoin.decode(cloud.files[LIST].text)).books end
 local function twoBooks() return { ["/a/one"] = { c1 = "x" }, ["/a/two"] = { c2 = "y" }, [BookSync.GENERAL] = { g = "z" } } end
@@ -385,10 +419,77 @@ TestRunner:test("an upload whose answer never came: the list names it, and it ca
     cloud.no_answer = "koassistant_one_chats.lua"
     local r = sync(a, cloud)
     TestRunner:assertEqual(r.failed[1].why .. " " .. filesIn(cloud), "broke_off books general_chats one_chats two_chats")
-    TestRunner:assertEqual(list(cloud).one.parts.chats, "begun")
+    TestRunner:assertEqual(list(cloud).one.parts.chats, "begun " .. a.id)
     cloud.no_answer, a.said["/a/one"], a.picked["/a/one"] = nil, false, { false }
     sync(a, cloud)
     TestRunner:assertEqual(filesIn(cloud) .. " " .. tostring(list(cloud).one), "books general_chats two_chats nil")
+end)
+
+TestRunner:test("a file goes up and the connection is gone before the list hears of it: the next sync knows that the list may lack it", function()
+    local cloud, a = newCloud(), newDevice(twoBooks())
+    sync(a, cloud)
+    -- one book's file is gone, and the list still names it
+    cloud.files["koassistant_one_chats.lua"], a.books["/a/one"].c3, a.books["/a/two"].c4 = nil, "new", "new"
+    cloud.fail = function() return cloud.files["koassistant_one_chats.lua"] and "unreached" or nil end
+    TestRunner:assertEqual(sync(a, cloud).why, "unreached")
+    cloud.fail = nil
+    TestRunner:assertEqual(filesIn(cloud), "books general_chats one_chats two_chats")
+    -- another device had looked a moment before: not there, so it took the book from the list
+    local file = SyncJoin.decode(cloud.files[LIST].text)
+    file.books.one = nil
+    cloud.files[LIST].text = SyncJoin.encode(file)
+    a.said["/a/one"], a.picked["/a/one"] = false, { false }
+    sync(a, cloud)
+    TestRunner:assertEqual(filesIn(cloud), "books general_chats two_chats")
+end)
+
+TestRunner:test("two devices begin with the same book: the one that is stopped takes only its own word back", function()
+    local cloud, a = newCloud(), newDevice({ ["/a/one"] = { c1 = "x" }, ["/a/two"] = { c2 = "y" } })
+    local b = newDevice({ ["/b/a"] = { c3 = "z" }, ["/b/one"] = { c4 = "w" } })
+    sync(newDevice({ ["/c/three"] = { c5 = "v" } }), cloud)
+    -- a comes in between b's look at the list and b's first word in it, and its app ends after one upload
+    local put, is_done = cloud.door.put, false
+    cloud.door.put = function(name, ...)
+        if name == LIST and here == b and not is_done then
+            is_done = true
+            sync(a, cloud, function(line)
+                if line and line:sub(1, 1) == "2" then error("killed") end
+                return true
+            end)
+            here = b
+        end
+        return put(name, ...)
+    end
+    TestRunner:assertEqual(sync(b, cloud, function(line) return line == nil or line:sub(1, 1) == "1" end).stopped, true)
+    TestRunner:assertEqual(is_done and filesIn(cloud), "a_chats books one_chats three_chats")
+    TestRunner:assertEqual(list(cloud).one.parts.chats, "begun " .. a.id, "its file is there, and the list says so")
+end)
+
+TestRunner:test("what another device changed of what is synced: the list tells it, before any book is looked at", function()
+    local cloud, a, b = newCloud(), newDevice(twoBooks()), newDevice({ ["/b/one"] = {}, ["/b/two"] = {} })
+    sync(a, cloud); sync(b, cloud)
+    local function newsFor(device)
+        here = device
+        local news = SyncChoice.newsIn(SyncJoin.decode(cloud.files[LIST].text).records or {}, device.known_choice)
+        if news == true then return "all" end
+        local codes = {}
+        for code in pairs(news) do codes[#codes + 1] = code end
+        table.sort(codes)
+        return table.concat(codes, " ")
+    end
+    TestRunner:assertEqual(newsFor(b), "")
+    a.said["/a/one"], a.picked["/a/one"], a.choice_changed = false, { false }, 1
+    sync(a, cloud)
+    TestRunner:assertEqual(newsFor(b) .. "|" .. newsFor(a), "one|")
+    sync(b, cloud)
+    TestRunner:assertEqual(newsFor(b), "")
+    for i, choice in ipairs({ { chats = false }, {} }) do  -- (all chats off, and back on)
+        a.choice, a.picked.all, a.choice_changed = choice, true, i + 1
+        sync(a, cloud)
+        TestRunner:assertEqual(newsFor(b) .. "|" .. newsFor(a), "all|", tostring(i))
+        sync(b, cloud)
+        TestRunner:assertEqual(newsFor(b), "")
+    end
 end)
 
 TestRunner:test("somebody deletes the list, and a book is turned off while the next sync runs: the one after takes it out", function()
@@ -420,7 +521,8 @@ TestRunner:test("a sync that is stopped: another device's upload that broke off 
     local n = 0
     for _code in pairs(list(cloud)) do n = n + 1 end
     TestRunner:assertEqual(n, 40)
-    TestRunner:assertEqual(list(cloud)["20"].parts.chats ~= "begun" and list(cloud)["21"].parts.chats, "begun")
+    local function hasBegun(name) return list(cloud)[name].parts.chats:find("^begun ") ~= nil end
+    TestRunner:assertEqual(tostring(hasBegun("20")) .. " " .. tostring(hasBegun("21")), "false true")
 end)
 
 TestRunner:test("deleted here: gone from the folder and from the other device, and said on both", function()
@@ -841,15 +943,19 @@ TestRunner:test("nothing went but what is synced: the end of the sync says so", 
 end)
 
 TestRunner:test("what is left out and cannot go yet: it waits, and the next sync does it", function()
-    local cloud, a = threeDevices()
+    local cloud, a, b = threeDevices()
+    -- new there for a chat that is open in a window here: it has to come first
+    b.books["/b/one"].c1 = "went on"
+    sync(b, cloud)
     a.said["/a/one"] = false
     a.in_use = true
     local r = sync(a, cloud)
     TestRunner:assertEqual(waits(r) .. " " .. #r.failed .. " " .. inCloud(cloud), "one 0 general:g one:c1 two:c2")
-    TestRunner:assertEqual(r.settled, false)
+    TestRunner:assertEqual(tostring(r.settled) .. " " .. a.books["/a/one"].c1, "false x")
     a.in_use = nil
     cloud.fail = function(way) return way == "delete" and "not_deleted" or nil end
     r = sync(a, cloud)
+    TestRunner:assertEqual(a.books["/a/one"].c1, "went on")
     TestRunner:assertEqual(waits(r) .. " " .. r.failed[1].why .. " " .. tostring(r.settled), "one not_deleted false")
     TestRunner:assertTrue(CloudSync.words(r):find("Book one: It could not be deleted in the cloud folder.", 1, true) ~= nil)
     -- a stop in the middle
@@ -885,9 +991,10 @@ TestRunner:test("three devices, whatever they do: they end with one answer, the 
     math.randomseed(tonumber(os.getenv("KOA_SEED")) or 20261228)
     for life = 1, tonumber(os.getenv("KOA_LIVES")) or 200 do
         local cloud, devices, written = newCloud(), {}, 0
+        cloud.no_tags = life % 3 == 0  -- (Dropbox and FTP: the last one to write wins, unseen)
         -- What goes wrong in this life: 0 = somebody deletes the list; 1 = connections break
-        -- off, the app is ended in the middle; 2 = two at once, and the last one to write wins;
-        -- 3 = both but the app's end (what it forgets then the list alone knows)
+        -- off, the app is ended in the middle; 2 = two or three at once; 3 = both but the
+        -- app's end (what it forgets then the list alone knows)
         local trouble = life % 4
         for i = 1, 3 do
             devices[i] = newDevice({ ["/" .. i .. "/one"] = {}, ["/" .. i .. "/two"] = {}, [BookSync.GENERAL] = {} })
@@ -942,21 +1049,27 @@ TestRunner:test("three devices, whatever they do: they end with one answer, the 
                         return requests < 0 and "unreached" or nil
                     end
                 end
-                if trouble > 1 and math.random(3) == 1 then
-                    local other = devices[i % 3 + 1]
-                    cloud.meanwhile = function() sync(other, cloud) end
-                end
                 local ends = trouble == 1 and math.random(6) == 1
                 -- (stopped after some steps, or for one book, or whole; and the reader picks
                 -- something while it runs)
                 local left, meanwhile = math.random(4) == 1 and math.random(12) or 99, math.random(4) == 1
-                sync(d, cloud, function()
-                    if meanwhile and math.random(6) == 1 then choose(d, placeOf(i)) end
-                    if ends and math.random(4) == 1 then error("killed") end
-                    left = left - 1
-                    return left > 0
-                end, math.random(3) == 1 and path or nil)
-                cloud.fail, cloud.meanwhile = nil, nil
+                local only = math.random(3) == 1 and path or nil
+                local runs = { { d, function()
+                    sync(d, cloud, function()
+                        if meanwhile and math.random(6) == 1 then choose(d, placeOf(i)) end
+                        if ends and math.random(4) == 1 then error("killed") end
+                        left = left - 1
+                        return left > 0
+                    end, only)
+                end } }
+                if trouble > 1 and math.random(3) == 1 then
+                    for n = 1, math.random(2) do
+                        local other = devices[(i + n - 1) % 3 + 1]
+                        runs[#runs + 1] = { other, function() sync(other, cloud) end }
+                    end
+                end
+                atOnce(cloud, runs)
+                cloud.fail = nil
             end
         end
         for _round = 1, 3 do
@@ -996,6 +1109,7 @@ TestRunner:test("what the reader takes out stays out, whatever comes back: a dev
     math.randomseed(tonumber(os.getenv("KOA_SEED")) or 20261228)
     for life = 1, tonumber(os.getenv("KOA_LIVES")) or 200 do
         local cloud, devices, written, olds = newCloud(), {}, 0, {}
+        cloud.no_tags = life % 2 == 0
         for i = 1, 3 do
             devices[i] = newDevice({ ["/" .. i .. "/one"] = { ["o" .. i] = "x" }, ["/" .. i .. "/two"] = { ["t" .. i] = "x" },
                 [BookSync.GENERAL] = { ["g" .. i] = "x" } })
@@ -1037,18 +1151,20 @@ TestRunner:test("what the reader takes out stays out, whatever comes back: a dev
                 cloud.files[LIST].text = pick(olds)
             else
                 olds[#olds + 1] = cloud.files[LIST].text
-                if math.random(3) == 1 then
-                    local other = devices[i % 3 + 1]
-                    cloud.meanwhile = function() sync(other, cloud) end
-                end
                 local asked = {}
                 local put = cloud.door.put
                 cloud.door.put = function(file, text)
                     if here == d then asked[#asked + 1] = file end
                     return put(file, text)
                 end
-                local r = whole(d)
-                cloud.door.put, cloud.meanwhile = put, nil
+                local r
+                local runs = { { d, function() r = whole(d) end } }
+                if math.random(3) == 1 then
+                    local other = devices[i % 3 + 1]
+                    runs[2] = { other, function() whole(other) end }
+                end
+                atOnce(cloud, runs)
+                cloud.door.put = put
                 for known in pairs(d.heard) do
                     TestRunner:assertEqual(table.concat(asked, " "):find("koassistant_" .. known .. "_", 1, true), nil,
                         "life " .. life .. ", step " .. step .. ": " .. known .. " is out")
@@ -1264,7 +1380,10 @@ local function withDoor(run, kind)
     for name, module in pairs({
         ["libs/libkoreader-lfs"] = { attributes = function(path) return sizes[path] end, rmdir = function() end },
         ["datastorage"] = { getDataDir = function() return DIR end },
-        ["util"] = { urlDecode = function(s) return s end, makePath = function(path) places[#places + 1] = path:match("[^/]+/[^/]+$") end,
+        ["util"] = { urlDecode = function(s) return s end, makePath = function(path)
+                places[#places + 1] = path:match("[^/]+/[^/]+$")
+                os.execute(string.format('mkdir -p "%s"', path))
+            end,
             tableDeepCopy = function(t) local out = {}; for k, v in pairs(t) do out[k] = v end; return out end },
         ["socket.ftp"] = {
             put = function() end,
@@ -1299,7 +1418,7 @@ local function withDoor(run, kind)
     local settings, stored = rawget(_G, "G_reader_settings"), {}
     _G.G_reader_settings = { readSetting = function(_s, key) return stored[key] end, saveSetting = function(_s, key, v) stored[key] = v end }
     here, sizes = newDevice({}), {}
-    os.execute(string.format('mkdir -p "%s/koassistant_backups/.temp_look.read"', DIR))
+    os.execute(string.format('mkdir -p "%s"', DIR))
     places = {}
     local account = { name = "My Cloud", type = kind or "webdav", address = "https://a", username = "me", url = "/KOA" }
     CloudSync.setFolder(account, true)
@@ -1475,14 +1594,14 @@ TestRunner:test("Dropbox: signs in when something is to be done, never opens a w
     withDoor(function(door, server, cloudstorage)
         sizes["/here/a.koa"] = 7
         TestRunner:assertEqual(#server.asked, 0, "nothing goes to the network before")
-        TestRunner:assertEqual(tostring(door.open()) .. " " .. table.concat(server.asked, " "), "nil sign in")
+        TestRunner:assertEqual(tostring(door.open()) .. " " .. table.concat(server.asked, " "), "true sign in")
         server.put = 409
         TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "nil not_taken", "it makes its folders itself: that is not the reason")
         server.no_sign_in = true
-        TestRunner:assertEqual(door.open(), "refused")
+        TestRunner:assertEqual(told(door.open()), "nil refused")
         server.on_sign_in = function() network.online, network.connected = false, false end
-        TestRunner:assertEqual(door.open(), "unreached", "the connection went away meanwhile")
-        TestRunner:assertEqual(door.open() .. " " .. network.asked, "unreached 0")
+        TestRunner:assertEqual(told(door.open()), "nil unreached", "the connection went away meanwhile")
+        TestRunner:assertEqual(network.asked, 0)
         TestRunner:assertTrue(require("ui/network/manager"):willRerunWhenOnline(function() end), "KOReader's own function is back")
         -- asked for by the reader: KOReader's window about Wi-Fi, and then it goes on
         network.asked = 0

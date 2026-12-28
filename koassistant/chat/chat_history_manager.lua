@@ -80,7 +80,13 @@ local function safeWriteToLuaSettings(file_path, chats)
             return false, "Invalid chat " .. chat_id .. ": " .. err
         end
     end
-    return BookStore.writeKeyFile(file_path, "chats", chats)
+    local ok, err = BookStore.writeKeyFile(file_path, "chats", chats)
+    if ok then
+        local BookSync = require("koassistant.storage.book_sync")
+        BookSync.touched(file_path == ChatHistoryManager.LIBRARY_CHAT_FILE and BookSync.LIBRARY
+            or BookSync.GENERAL, "chats")
+    end
+    return ok, err
 end
 
 function ChatHistoryManager:new()

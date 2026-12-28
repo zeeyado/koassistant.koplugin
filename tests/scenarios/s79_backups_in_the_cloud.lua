@@ -169,7 +169,7 @@ function steps.A1()
     S.check(#inCloud() == 2, "and then they do")
 
     -- in a child process, as on an e-reader
-    CloudBackup.in_child = true
+    CloudSync.in_child = true
     make("Uploaded to the cloud folder.")
     S.check(#inCloud() == 3 and #here() == 3, "uploaded by a child process")
     C.slow = 30
@@ -246,7 +246,7 @@ function steps.B1()
     local all = S.texts()
     S.check(#all == 6 and all[1]:find("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d %([%d.]+ %a+%), %S") ~= nil, "each with its date, its size and its device: " .. all[1])
     -- a download that breaks off, in the app
-    CloudBackup.in_child = false
+    CloudSync.in_child = false
     S.tap(all[1])
     S.check(rows() == "Delete|Close|Download", "one of them: Delete, Close, Download")
     S.shot("one_in_the_cloud")
@@ -268,7 +268,7 @@ function steps.B1()
     S.check(CloudSync.folder() == nil and CloudSync.anyFolder() ~= nil and S.plugin.settings:readSetting("features").backup_to_cloud ~= true,
         "what this device uploads by itself is its own choice: the backup does not bring it")
     -- in a child process: another one, then one that is here already, then one deleted
-    CloudBackup.in_child = true
+    CloudSync.in_child = true
     local function toCloud()
         open("View Backups")
         S.tap("Backups in the cloud folder…")
@@ -309,7 +309,7 @@ function steps.A2()
     local n_here, n_there = #here(), #inCloud()
     -- as a reader's settings are after they turned both on
     S.features({ auto_backup = "weekly", backup_to_cloud = true, api_keys = { anthropic = "a-key-of-this-device" } })
-    CloudBackup.in_child = true
+    CloudSync.in_child = true
     S.open(FERRY)
     local function auto()
         for _idx, backup in ipairs(BackupManager:new():listBackups()) do
@@ -358,7 +358,7 @@ function steps.B2()
     S.menuTap({ "^Cloud Folder" })
     S.tap("Turn Off Sync")
     S.check(said():find("Nothing was deleted", 1, true) ~= nil and CloudSync.folder() == nil, "the sync is off")
-    CloudBackup.in_child = false
+    CloudSync.in_child = false
     make("Uploaded to the cloud folder.", { "☐ " .. UPLOAD })
     S.check(#inCloud() == n + 1, "and the backups still go there")
     C.offline = true

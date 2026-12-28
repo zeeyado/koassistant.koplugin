@@ -48,7 +48,7 @@ local function with(fn)
     local kept, was_device = {}, BookSync.thisDevice
     local STAND_INS = { "koassistant.ui.waiting", "ui/trapper", "koassistant.storage.cloud_sync",
         "koassistant.storage.cloud_backup", "koassistant.storage.update_checker",
-        "koassistant.ui.background_tasks", "koassistant.xray.xray_auto" }
+        "koassistant.storage.auto_sync", "koassistant.ui.background_tasks", "koassistant.xray.xray_auto" }
     for _idx, name in ipairs(STAND_INS) do kept[name] = package.loaded[name] or false end
     local ui = Recorder.install()
     local was_paint = rawget(ui.UIManager, "forceRePaint")
@@ -71,7 +71,7 @@ local function with(fn)
     }
     package.loaded["ui/trapper"] = { wrap = function(_self, run) run() end }
     -- (no cloud folder, and a KOReader without Cloud storage, until a test says otherwise)
-    local sync = { folder = function() return nil end, isRunning = function() return false end }
+    local sync = { folder = function() return nil end, makeWay = function() return true end }
     sync.anyFolder = function() return sync.set end
     sync.hasPlugin = function() return sync.plugin == true end
     sync.folderName = function() return sync.set and sync.set.name end
@@ -100,6 +100,7 @@ local function with(fn)
         done(cloud.why, cloud.later)
     end
     package.loaded["koassistant.storage.cloud_backup"] = cloud
+    package.loaded["koassistant.storage.auto_sync"] = { hold = function() manager.held_sync = true end }
     local tasks = { any = function() return false end }
     local xray = { ladderBuild = function() return nil end, isInFlight = function() return false end }
     package.loaded["koassistant.ui.background_tasks"], package.loaded["koassistant.xray.xray_auto"] = tasks, xray
@@ -610,6 +611,7 @@ TestRunner:test("a restore: what is ticked, the way that is picked, and this ins
         -- the end of it
         TestRunner:assertEqual(#ui.stack .. texts(ui), "1Later|Restart Now")
         TestRunner:assertEqual(ui:top().title:match("^[^\n]+"), "Backup restored")
+        TestRunner:assertTrue(manager.held_sync, "no automatic sync before the restart")
         local restarts = 0
         ui.UIManager.restartKOReader = function() restarts = restarts + 1 end
         ui:tap("Restart Now")
@@ -700,13 +702,15 @@ TestRunner:test("nothing is restored while a sync, a background task or an X-Ray
             return ui:top().text
         end
         for _idx, case in ipairs({
-            { ui.sync, "isRunning", "A sync is in progress." }, { ui.tasks, "any", "There are unfinished or unopened background tasks." },
+            -- (one nobody asked for makes way; one the reader asked for does not)
+            { ui.sync, "makeWay", "A sync is in progress.", false },
+            { ui.tasks, "any", "There are unfinished or unopened background tasks." },
             { ui.xray, "ladderBuild", "An X-Ray is being updated in the background." },
             { ui.xray, "isInFlight", "An X-Ray is being updated in the background." },
         }) do
             local module, name, says = case[1], case[2], case[3]
             local was = module[name]
-            module[name] = function() return true end
+            module[name] = function() return case[4] == nil end
             TestRunner:assertEqual(tap():match("^[^.]+%."), says, name)
             module[name] = was
         end

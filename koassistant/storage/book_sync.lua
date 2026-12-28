@@ -87,7 +87,8 @@ end
 
 -- { id = this device's (thisDevice),
 --   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
---   codes = { [path] = { code, size, time } }, places = { [store] = memory },
+--   codes = { [path] = { code, size, time, what the list of the cloud folder said of it when
+--   nothing was left to do there (noteDone) } }, places = { [store] = memory },
 --   gone = { [path] = what stands for a book that is not here any more (to_cloud) },
 --   choice, choice_changed = what is synced (sync_choice.lua), and that it was changed
 --   since the last sync,
@@ -158,32 +159,53 @@ end
 -- the reader is told alone (cloud_sync.lua, state): a sync looks at the files themselves
 local WAITING = "koassistant_sync_waiting"
 
---- Something about a book was written on this device: its store's writer says so. (Of the
---- two stores that are no book's `waiting` asks the files.)
+-- { [path] = how often something of it was written since the app started }
+local writes = {}
+
+--- Something of a place was written on this device: its store's writer says so. (What waits of
+--- the two stores that are no book's `waiting` asks the files.)
 --- @param kind string "chats" | "results"
 function BookSync.touched(path, kind)
-    local folder = not STORE_CODES[path or BookSync.GENERAL] and deviceState().folder
-    if not folder or folder.backups_only or not SyncChoice.goesOfKind(kind) then return end
-    local waiting = G_reader_settings:readSetting(WAITING) or {}
-    if waiting[path] then return end
-    waiting[path] = true
-    G_reader_settings:saveSetting(WAITING, waiting)
+    local folder = deviceState().folder
+    if not folder or folder.backups_only then return end
+    path = path or BookSync.GENERAL
+    writes[path] = (writes[path] or 0) + 1
+    if not SyncChoice.goesOfKind(kind) then return end
+    if not STORE_CODES[path] then
+        local waiting = G_reader_settings:readSetting(WAITING) or {}
+        if not waiting[path] then
+            waiting[path] = true
+            G_reader_settings:saveSetting(WAITING, waiting)
+        end
+    end
+    if SyncChoice.goes(path, kind) then require("koassistant.storage.auto_sync").saved() end
 end
 
---- What a sync knows by its end of the places it looked at.
+--- What a sync knows of places it has just looked at. (At once: from then on a new write
+--- counts again.)
 --- @param waits table { [path] = whether something of it is still to be synced }
---- @param seen table|nil { [path] = true }, after a look at every book: one that is gone
----   waits for nothing
-function BookSync.saveWaiting(waits, seen)
+function BookSync.saveWaiting(waits)
     local waiting, changed = G_reader_settings:readSetting(WAITING) or {}, false
     for path, does in pairs(waits) do
         does = does or nil
         if waiting[path] ~= does then waiting[path], changed = does, true end
     end
-    for path in pairs(waiting) do
-        if seen and not seen[path] then waiting[path], changed = nil, true end
-    end
     if changed then G_reader_settings:saveSetting(WAITING, waiting) end
+end
+
+--- After a look at every book: a book that is gone waits for nothing.
+function BookSync.forgetGone()
+    local waiting, gone = G_reader_settings:readSetting(WAITING) or {}, {}
+    for path in pairs(waiting) do
+        if not (STORE_CODES[path] or exists(path)) then gone[path] = false end
+    end
+    BookSync.saveWaiting(gone)
+end
+
+--- The books something was written about here since their last sync.
+--- @return table { [path] = true }
+function BookSync.written()
+    return G_reader_settings:readSetting(WAITING) or {}
 end
 
 --- What a backup says of the device it was made on.
@@ -411,6 +433,7 @@ end
 -- A chat that waits for an answer in the background, or has one nobody has seen:
 -- the answer is still to be written behind the messages that are there now. And
 -- one that is open in a window: it saves the messages it knows at its next answer
+-- @return table { [id] = true }
 function Parts.chats.inUse()
     local left = {}
     for id in pairs(require("koassistant.ui.background_tasks").held("chat")) do left[id] = true end
@@ -418,7 +441,7 @@ function Parts.chats.inUse()
         local history = type(shown.widget) == "table" and shown.widget.original_history
         if type(history) == "table" and history.chat_id then left[history.chat_id] = true end
     end
-    return left, next(left) ~= nil
+    return left
 end
 
 function Parts.chats.print(_id, chat)
@@ -823,20 +846,23 @@ function Parts.versions.settle(_ctx, _id, a, b)
     return { rungs = out }
 end
 
--- A build that runs writes both: the list, and the X-Ray it installs from it
+-- Whether an X-Ray of the book is being made. A build writes both, the list and the X-Ray it
+-- installs from it; an update that comes back to another X-Ray than it left is thrown away, and
+-- was paid for. (Which book an answer in a window is about is not known here)
 local function building(path)
-    local build = require("koassistant.xray.xray_auto").ladderBuild()
-    return build ~= nil and require("koassistant.storage.doc_settings").samePath(build.file, path)
+    if _G.KOAssistantStreaming then return true end
+    local XrayAuto = require("koassistant.xray.xray_auto")
+    local build = XrayAuto.ladderBuild()
+    local file = build and build.file or XrayAuto.isInFlight() and XrayAuto.inFlightFile()
+    return file and require("koassistant.storage.doc_settings").samePath(file, path) or false
 end
 
 function Parts.ahead.inUse(path)
-    if STORE_CODES[path] or not building(path) then return {}, false end
-    return { [LADDER] = true }, true
+    return { [LADDER] = not STORE_CODES[path] and building(path) or nil }
 end
 
 function Parts.results.inUse(path)
-    if STORE_CODES[path] or not building(path) then return {}, false end
-    return { [XRAY] = true }, true
+    return { [XRAY] = not STORE_CODES[path] and building(path) or nil }
 end
 
 -- ── What a device remembers ──────────────────────────────────────────────────
@@ -882,7 +908,8 @@ function BookSync.saveMemory(path, memory)
         deviceState().places[path] = memory
         return
     end
-    local file = memoryFile(path)
+    -- (it was deleted or moved a moment ago: this would make it a folder of its own again)
+    local file = exists(path) and memoryFile(path)
     if file and not writeTable(file, memory) then
         logger.warn("KOAssistant sync: what was synced could not be noted, the next sync looks at it all again")
     end
@@ -901,6 +928,31 @@ function BookSync.pending(path, memory, marks, goes)
         end
     end
     return out
+end
+
+-- What the list in the cloud folder says of a book, in short
+-- @param marks table|nil { [part] = mark }
+local function saying(marks)
+    local out = {}
+    for i, part in ipairs(BookSync.PARTS) do out[i] = tostring(marks and marks[part] or "-") end
+    return table.concat(out, " ")
+end
+
+--- Whether the list says something of a book that this device has not looked at yet: found
+--- without opening a file of the book.
+--- @param marks table|nil the list's
+function BookSync.isNews(path, marks)
+    local known = deviceState().codes[path]
+    return known ~= nil and (known[4] or saying()) ~= saying(marks)
+end
+
+--- A sync has nothing left to do for a book.
+--- @param marks table|nil what the list says of it from now on
+--- @return boolean whether this is news to the device's file
+function BookSync.noteDone(path, marks)
+    if not BookSync.isNews(path, marks) then return false end
+    deviceState().codes[path][4] = saying(marks)
+    return true
 end
 
 --- Whether something of a place was written here that its last sync did not see.
@@ -946,36 +998,47 @@ local function waysOf(kind, ctx)
     }
 end
 
---- A place's part as sync_join.exchange takes it (`in_use`: something of it is not
---- touched now, so a later sync has to look at it again).
+--- A place's part as sync_join.exchange takes it. A sync goes on beside the app, so all of this
+--- is asked anew at each look: the book can be gone by then, opened or closed, a chat of it be
+--- open in a window. After it `in_use` says whether something had to be left for that reason:
+--- a later sync looks again.
 --- @param memory table memoryOf's: what is to be remembered is written into it
---- @param opts table { ui, features }
+--- @param opts table { ui, features } as they are now, each time they are read
 function BookSync.store(path, part, memory, opts)
     local kind = Parts[part]
-    local left, again = {}, false
-    if kind.inUse then left, again = kind.inUse(path) end
-    local ctx = { path = path, ui = opts.ui, features = opts.features, left = left, names = to_cloud }
-    local known, stamp = memory.parts[part], nil
-    return {
-        memory = known and known.mark and known or nil,
-        in_use = again,
-        how = waysOf(kind, ctx),
-        read = function()
-            stamp = stampOf(path, part)
-            for _idx, file in ipairs(kind.files(path)) do
-                if broken(file) then return nil, "unreadable_here" end
-            end
-            return kind.read(ctx)
-        end,
-        apply = function(changes)
-            if kind.apply(ctx, changes) then return true end
-            return nil, "not_saved"
-        end,
-        remember = function(mark, held)
-            -- (what was in use is looked at again next time)
-            memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held }
-        end,
-    }
+    local ctx = { path = path, left = {}, names = to_cloud }
+    local known = memory.parts[part]
+    local store = { memory = known and known.mark and known or nil, how = waysOf(kind, ctx) }
+    local busy, stamp, written = {}, nil, nil
+    -- An open chat goes to the other devices as it is, and only what is new for it waits. Of an
+    -- X-Ray that is being made all does
+    local is_sent = part == "chats"
+    store.how.keeps = function(id) return is_sent and busy[id] end
+    function store.read()
+        -- (without its files all that is in the cloud folder would look deleted here)
+        if not (STORE_CODES[path] or exists(path)) then return nil, "in_use" end
+        ctx.ui, ctx.features, ctx.left = opts.ui, opts.features, {}
+        busy = kind.inUse and kind.inUse(path) or {}
+        for id in pairs(is_sent and {} or busy) do ctx.left[id] = true end
+        stamp, written = stampOf(path, part), writes[path]
+        for _idx, file in ipairs(kind.files(path)) do
+            if broken(file) then return nil, "unreadable_here" end
+        end
+        return kind.read(ctx)
+    end
+    function store.apply(changes)
+        if kind.apply(ctx, changes) then return true end
+        return nil, "not_saved"
+    end
+    function store.remember(mark, held, left)
+        store.in_use = false
+        for id in pairs(left) do store.in_use = store.in_use or busy[id] or false end
+        if store.take_only then return end
+        -- (what was written while the file was on its way: its time and size need not tell)
+        local again = store.in_use or writes[path] ~= written
+        memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held }
+    end
+    return store
 end
 
 --- What a reader calls a record: "chat", "result", or nil for what goes along
@@ -1157,7 +1220,7 @@ end
 local function takeCopy(path, part, file, copy, opts, came)
     local kind = Parts[part]
     if broken(copy) or broken(file) then return false end
-    if kind.inUse and select(2, kind.inUse(path)) then return false end
+    if kind.inUse and next(kind.inUse(path)) then return false end
     local theirs = kind.read({ path = path, ui = opts.ui, left = {}, names = to_tokens,
         copy = { of = file, file = copy } })
     local how = { merge = true, ui = opts.ui, features = opts.features }
