@@ -1818,7 +1818,7 @@ TestRunner:test("dropNote: the kept answer leaves; a note changed since is said 
     local notice = lastNotice(rec)
     rec:restore()
     eq(#r.list, 1)
-    eq(notice, "The note has changed since. Remove it from the highlight's own menu.")
+    eq(notice, "The note was changed. Remove it in the book.")
 end)
 
 TestRunner:test("from the popup: a save says nothing and closes nothing, and hands the result over", function()

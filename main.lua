@@ -9582,6 +9582,7 @@ function AskGPT:_showSectionPicker(action, opts)
     is_borderless = true,
     is_popout = false,
     onScreenResize = require("koassistant.ui.full_page").onScreenResize,
+    title_bar_fm_style = true,
     single_line = true,
     align_baselines = true,
     with_dots = true,

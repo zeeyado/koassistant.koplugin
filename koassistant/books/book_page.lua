@@ -608,6 +608,7 @@ function BookPage.show(opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         single_line = true,
         items_font_size = 18,
         items_mandatory_font_size = 14,

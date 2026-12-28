@@ -507,6 +507,7 @@ local function showTiles(titleFor, tiles, on_close)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = menu,
         onMenuSelect = function(_self_menu, item)
@@ -1026,6 +1027,7 @@ local function showSet(set, on_close, new)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function() showMenu(list_items) end,
         onMenuSelect = function(_self_menu, item)
@@ -1155,6 +1157,7 @@ function ImageBrowser.show(opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = showMenu,
         close_callback = function() menu = nil end,

@@ -509,6 +509,7 @@ function ListRows.page(o)
         covers_fullscreen = true, is_borderless = true, is_popout = false,
         single_line = true, items_font_size = TEXT_SIZE, items_mandatory_font_size = RIGHT_SIZE,
         onScreenResize = require("koassistant.ui.full_page").onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             require("koassistant.ui.icon_menu").show(menu, o.rows(), o.plugin)

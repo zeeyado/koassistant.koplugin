@@ -1508,6 +1508,9 @@ function MinimalPopup:onTap(_arg, ges)
         return true
     end
     if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
+        -- (the way back on an X-Ray card reaches past the text: NameLinks:dress)
+        local box = self.scroll_w.htmlbox_widget
+        if box and box.tapBesideText and box:tapBesideText(ges.pos) then return true end
         if not self.more then return self:expand() end
         self:openMenu()
         return true

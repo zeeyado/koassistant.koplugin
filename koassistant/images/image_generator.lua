@@ -727,6 +727,7 @@ function ImageGenerator.pickEntries(tiers, picks, on_done, opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true

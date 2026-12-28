@@ -566,6 +566,10 @@ end
 WindowButtons.FONT_SIZE = 16
 WindowButtons.LEAST_FONT_SIZE = 14
 
+--- What a row is as high as: a button of KOReader's own, words at 20. The
+--- smaller words are for the eye, the height is the finger's.
+WindowButtons.HEIGHT_FONT_SIZE = 20
+
 --- In a row of icons: an icon alone, and an arrow, each at the size that
 --- draws it about as large as the title bar's gear and X. Words beside an
 --- icon keep the size of words.
@@ -678,16 +682,16 @@ function WindowButtons.fit(defs, width)
     return nil
 end
 
--- The height of a label at the size of words, as KOReader's button has it:
--- every button of our rows gets it, so a row is as high with icons as with
--- words, and as high where a language needs the smaller size
+-- The height of a label on a button of KOReader's own: every button of our
+-- rows gets it, so a row is as high as KOReader's, with icons as with words,
+-- and where a language needs the smaller size
 -- @return number|nil pixels; nil where nothing can be measured
 local function labelHeight()
     local key = "height " .. require("device").screen:scaleBySize(100)
     if not need_memo[key] then
         local ok, height = pcall(function()
             local label = require("ui/widget/textwidget"):new{
-                text = "A", face = require("ui/font"):getFace("cfont", WindowButtons.FONT_SIZE),
+                text = "A", face = require("ui/font"):getFace("cfont", WindowButtons.HEIGHT_FONT_SIZE), bold = true,
             }
             local h = label:getSize().h
             if label.free then label:free() end

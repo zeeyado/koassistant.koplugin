@@ -10,7 +10,8 @@ fonts and the translations a reader has.
   3. A long press on an icon says its name, a greyed one's too, and the words
      are still there once the finger has lifted (KOReader takes a notice off at
      the next touch); one whose button has choices of its own opens those.
-  4. The same row in words is as high.
+  4. The same row in words is as high, and both are as high as a row of
+     KOReader's own buttons.
   5. In every language of the app: with icons every button stands on the row
      at the size of words; with words every label is whole, none cut and none
      drawn smaller than the rest, and what has no room is under More….
@@ -159,6 +160,15 @@ local words = row(v)
 S.check(words[1].text == icons[1].text and words[2].text == gettext("Copy"), "in words Reply keeps its icon ("
     .. each(words, "text") .. ")")
 S.check(words[1].h == icons[1].h and spread(words, "h") == 0, "the row is as high as with icons")
+do
+    -- (a table of buttons with nothing said about its look, as KOReader's own windows have)
+    local own = require("ui/widget/buttontable"):new{
+        width = v.button_table.width, buttons = { { { text = "Highlight" }, { text = "Copy" } } }, show_parent = v,
+    }
+    local high = own.buttons_layout[1][1]:getSize().h
+    S.check(high == words[1].h, "and as KOReader's own row (" .. words[1].h .. ", KOReader " .. high .. ")")
+    own:free()
+end
 S.shot("words")
 
 -- ── 5. Every language ───────────────────────────────────────────────────────

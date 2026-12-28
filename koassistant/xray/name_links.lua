@@ -108,6 +108,18 @@ function NameLinks:link(text, name)
     end))
 end
 
+--- A link that stands alone over the text, in its first line (the way back to
+--- the text before this one): link's, and all of the text's window down to the
+--- line under it takes its tap (dress). A line of small letters is lower than a
+--- finger, and a miss did what a tap on the text does.
+--- @param text string
+--- @param name table what a tap on it hands over
+--- @return string HTML
+function NameLinks:head(text, name)
+    name.heads = true
+    return self:link(text, name)
+end
+
 --- Whether the text has any.
 function NameLinks:any()
     return #self.names > 0
@@ -124,12 +136,12 @@ local LOWER = 0.15
 --- line a name is written on.
 --- @param box table KOReader's HtmlBoxWidget
 --- @return table { { name, x0, y0, x1, y1 = the link's box, foot = where the
----   dots end }, ... } in the page's own pixels
+---   dots end, below = for a link over the text (head): where the line after it
+---   begins }, ... } in the page's own pixels
 function NameLinks:places(box)
     local page = box.document:openPage(box.page_number)
     local links = page:getPageLinks()
-    page:close()
-    local out, by_line = {}, {}
+    local out, by_line, heads = {}, {}, false
     for _idx, link in ipairs(links or {}) do
         local n = tonumber(tostring(link.uri):match("^" .. SCHEME .. "(%d+)"))
         local name = n and self.names[n]
@@ -144,9 +156,18 @@ function NameLinks:places(box)
                     foot = link.y1 + LOWER * (link.y1 - link.y0) }
                 by_line[line] = place
                 out[#out + 1] = place
+                heads = heads or name.heads
             end
         end
     end
+    for _idx, line in ipairs(heads and page:getPageText() or {}) do
+        for _idx2, p in ipairs(out) do
+            if p.name.heads and line.y0 + line.y1 > 2 * p.y1 then
+                p.below = math.min(p.below or math.huge, math.max(line.y0, p.y1))
+            end
+        end
+    end
+    page:close()
     return out
 end
 
@@ -158,7 +179,9 @@ local LARGER_REACH = 30
 
 --- Makes the names of a text live in the widget that shows it: the dots under
 --- them, and the taps on them or just beside them (the nearest one's where two
---- are in reach). Any other link stays the widget's.
+--- are in reach; all that is over the text for a link that heads it). Any other
+--- link stays the widget's. `box:tapBesideText(pos)` = whether a tap on the
+--- screen that the widget was not handed was the heading link's, and done.
 --- @param box table KOReader's HtmlBoxWidget, its content set
 --- @param on_name function(name, place): a name was tapped; `place` = where it
 ---   stands on the screen, { x, y, w, h }
@@ -182,7 +205,15 @@ function NameLinks:dress(box, on_name, opts)
         end
         NameLinks.dots(bb, boxes)
     end
+    -- the link over the text, for a height on the page (or over it)
+    local function headAt(w, y)
+        for _idx, p in ipairs(onPage(w)) do
+            if p.below and y < p.below then return p end
+        end
+    end
     box.getLinkByPosition = function(w, pos)
+        local over = headAt(w, pos.y)
+        if over then return over end
         if opts and opts.parts then
             local head
             for _idx, p in ipairs(onPage(w)) do
@@ -205,6 +236,13 @@ function NameLinks:dress(box, on_name, opts)
         if not link.name then return tapped and tapped(link) end
         on_name(link.name, { x = box.dimen.x + link.x0, y = box.dimen.y + link.y0,
             w = link.x1 - link.x0, h = math.ceil(link.foot - link.y0) })
+    end
+    -- KOReader hands its text widget no tap from outside it: the window that
+    -- holds the text asks here about one of its own, before it takes it
+    box.tapBesideText = function(w, pos)
+        local over = headAt(w, pos.y - w.dimen.y)
+        if over then w.html_link_tapped_callback(over) end
+        return over ~= nil
     end
 end
 

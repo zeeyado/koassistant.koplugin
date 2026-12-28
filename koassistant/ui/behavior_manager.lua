@@ -191,6 +191,7 @@ function BehaviorManager:showBehaviorMenu()
         end,
         item_table = menu_items,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         is_borderless = true,
         is_popout = false,
         onMenuSelect = function(_, item)

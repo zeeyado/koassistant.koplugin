@@ -182,7 +182,8 @@ function ImageGrid:init()
             Swipe = { GestureRange:new{ ges = "swipe", range = self.dimen } },
         }
     end
-    self.title_bar = TitleBar:new{
+    -- (the bar of the list the same pictures can be seen in)
+    self.title_bar = TitleBar:new(require("koassistant.ui.full_page").barFields{
         width = self.dimen.w,
         fullscreen = true,
         title = self.title,
@@ -190,7 +191,7 @@ function ImageGrid:init()
         left_icon_tap_callback = function() if self.on_menu then self.on_menu() end end,
         close_callback = function() self:onClose() end,
         show_parent = self,
-    }
+    })
     local first, left, right, last = "chevron.first", "chevron.left", "chevron.right", "chevron.last"
     if BD.mirroredUILayout() then
         left, right = right, left

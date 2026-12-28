@@ -5606,7 +5606,7 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
             if dialog_ref.dialog then UIManager:close(dialog_ref.dialog) end
             if SelectionExtend.start(inner) then
               UIManager:show(Notification:new{
-                text = _("Scroll if needed, then hold the word where the selection should end."),
+                text = _("Long-press the last word. You can scroll first."),
                 timeout = 4,
               })
             elseif clear_highlight then
@@ -6516,7 +6516,7 @@ function ChatGPTViewer:dropNote(saved)
   local removed, why = require("koassistant.chat.highlight_note").remove(reader_ui, saved)
   if removed or why == "gone" then return true end
   UIManager:show(Notification:new{
-    text = _("The note has changed since. Remove it from the highlight's own menu."),
+    text = _("The note was changed. Remove it in the book."),
     timeout = 3,
   })
   return false

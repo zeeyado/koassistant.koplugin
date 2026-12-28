@@ -64,13 +64,16 @@ package.loaded[BUTTON] = {
         return o
     end,
 }
--- (and how high a line of it is at 16)
-local LABEL = "ui/widget/textwidget"
-local saved_label = package.loaded[LABEL]
+-- (and how high a line of it is: six more than the size of its letters, 26 on
+-- a button of KOReader's own)
+local LABEL, FONT = "ui/widget/textwidget", "ui/font"
+local saved_label, saved_font = package.loaded[LABEL], package.loaded[FONT]
 package.loaded[LABEL] = { new = function(_cls, o)
-    o.getSize = function() return { w = 1, h = 22 } end
+    o.getSize = function() return { w = 1, h = o.face.size + 6 } end
     return o
 end }
+package.loaded[FONT] = setmetatable({ getFace = function(_font, _name, size) return { size = size or 16 } end },
+    { __index = saved_font })
 local UIManager = require("ui/uimanager")
 local saved_tick = rawget(UIManager, "nextTick")
 UIManager.nextTick = function(_um, fn) fn() end
@@ -372,7 +375,7 @@ TestRunner:test("a window's rows have one look: the same size on all of them, no
     for _r, row in ipairs(rows) do
         for _i, def in ipairs(row) do
             TestRunner:assertEqual(def.font_size, 15, "the second row's size is both rows'")
-            TestRunner:assertEqual(def.height, 22, "as high as a row of 16, whatever size its words have")
+            TestRunner:assertEqual(def.height, 26, "as high as a row of KOReader's, whatever size its words have")
             TestRunner:assertEqual(def.font_bold, false)
             TestRunner:assertTrue(type(def.width) == "number")
         end
@@ -394,7 +397,7 @@ TestRunner:test("a window's rows have one look: the same size on all of them, no
     rows = { { { text = "x Reply" }, { text = "x", koa_size = 21 } } }
     WindowButtons.dress(rows, 301)
     TestRunner:assertEqual(rows[1][1].font_size .. " " .. rows[1][2].font_size, "16 21")
-    TestRunner:assertEqual(rows[1][1].height .. " " .. rows[1][2].height, "22 22")
+    TestRunner:assertEqual(rows[1][1].height .. " " .. rows[1][2].height, "26 26")
     -- nothing to measure with: the window stands, at KOReader's shares
     local real = package.loaded[BUTTON]
     package.loaded[BUTTON] = { new = function() error("no such widget") end }
@@ -762,7 +765,7 @@ TestRunner:test("Button Icons: the row shows icons, More… and the list the ico
     local sizes = {}
     for i, d in ipairs(rows[1]) do
         sizes[i] = d.font_size
-        TestRunner:assertEqual(d.height, 22, "one height, a label's at the size of words")
+        TestRunner:assertEqual(d.height, 26, "one height, KOReader's own")
     end
     TestRunner:assertEqual(table.concat(sizes, " "), "16 21 21 16 18 21")
     TestRunner:assertTrue(rows[1][5].width > WindowButtons.FINGER, "among icons no button is narrower than the others")
@@ -1912,7 +1915,7 @@ ui:restore()
 UIManager.nextTick = saved_tick
 package.loaded[MENU] = saved_menu
 package.loaded[BUTTON] = saved_button
-package.loaded[LABEL] = saved_label
+package.loaded[LABEL], package.loaded[FONT] = saved_label, saved_font
 Screen.scaleBySize = saved_scale
 for _idx, name in ipairs(MODULES) do package.loaded[name] = saved_modules[name] end
 

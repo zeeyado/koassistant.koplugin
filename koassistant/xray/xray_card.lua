@@ -750,9 +750,10 @@ local function connectionsLine(c, html, links)
 end
 
 -- The way back to the card before, a small grey line over the card's name (at
--- its foot it would be out of sight on a card that scrolls); nil without one
+-- its foot it would be out of sight on a card that scrolls), which has all of
+-- the card over that name to itself; nil without one
 local function backHtml(back, links)
-    return back and links and links:link("\u{2190} " .. back.hit.name, { back = back }) or nil
+    return back and links and links:head("\u{2190} " .. back.hit.name, { back = back }) or nil
 end
 
 --- The inside-tap action for a card: advance a staged card in place
@@ -1592,6 +1593,7 @@ local function footnoteCard(FootnoteWidget, hit, opts, fit)
             UIManager:close(fw)
             return true
         end
+        if page and page.tapBesideText and page:tapBesideText(ges.pos) then return true end
         UIManager:close(fw)
         tapAction(hit, opts, c)
         return true

@@ -255,6 +255,7 @@ function ChatHistoryDialog:showChatsByDomainBrowser(ui, chat_history_manager, co
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         onLeftButtonTap = function()
             self_ref:_showViewMenu(ui, chat_history_manager, config, "domain",
                 self_ref:_findInAll(ui, chat_history_manager, config, nil, function()
@@ -811,6 +812,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = nav_context.select_mode and "appbar.search" or "appbar.menu",
         multilines_show_more_text = true,
         items_max_lines = 2,
@@ -3014,6 +3016,7 @@ function ChatHistoryDialog:showChatsByTagBrowser(ui, chat_history_manager, confi
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         onLeftButtonTap = function()
             self_ref:_showViewMenu(ui, chat_history_manager, config, "tag",
                 self_ref:_findInAll(ui, chat_history_manager, config, nil, function()

@@ -1,10 +1,18 @@
 --[[
-A full page of ours on a turned screen.
+A full page of ours: its title bar, and what it does on a turned screen.
 
 The plugin's pages (the X-Ray's list, Book Hub, the chat history, the
 managers, an entry's page) are KOReader's own list or text window over the
-whole screen. When the screen gets another shape KOReader tells every window,
-and those two answer badly:
+whole screen.
+
+The title bar is the one KOReader gives its own full lists (History, the
+contents, the bookmarks): the menu and the X large, with room around them that
+takes a touch, and a second line under the title, empty where a page has
+nothing to say there. A list of ours says `title_bar_fm_style = true` (the
+name is KOReader's); a page that makes its bar itself asks barFields.
+
+When the screen gets another shape KOReader tells every window, and its list
+and its text window answer badly:
 
 - its list starts over: the first page of its rows, the title it was made
   with, no way back, and the width and height it was handed when it opened;
@@ -37,12 +45,27 @@ function FullPage.shownTitle(bar)
         bar.subtitle_widget and bar.subtitle_widget.text or bar.subtitle
 end
 
+--- The bar of KOReader's own full lists for a page that is none and makes its
+--- title bar itself (the gallery's pictures): what `title_bar_fm_style` gives a
+--- list (KOReader's Menu:init), so that both look alike.
+--- @param o table The fields of a KOReader TitleBar
+--- @return table o, with the sizes and a second line
+function FullPage.barFields(o)
+    o.title_top_padding = Screen:scaleBySize(6)
+    o.button_padding = Screen:scaleBySize(5)
+    o.left_icon_size_ratio, o.right_icon_size_ratio = 1, 1
+    o.subtitle = o.subtitle or ""
+    return o
+end
+
 -- The paragraph of a page that has one, put into the title bar the list has
 -- just made. The rows keep the height they have without it, so that this page's
 -- are as high as every other page's: fewer of them stand on it.
 local function layDescription(menu)
     local bar, row = menu.title_bar, menu.item_dimen.h
     bar:clear()
+    -- (it stands in the empty second line's place, not under it)
+    if bar.subtitle == "" then bar.subtitle = nil end
     bar.info_text = menu.described
     bar.info_text_face = require("ui/font"):getFace("xx_smallinfofont")
     bar.info_text_h_padding = require("ui/size").padding.fullscreen

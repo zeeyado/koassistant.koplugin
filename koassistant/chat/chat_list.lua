@@ -187,6 +187,7 @@ function ChatList.page(o)
         is_borderless = true,
         is_popout = false,
         onScreenResize = require("koassistant.ui.full_page").onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = o.title_bar_left_icon,
         onLeftButtonTap = o.onLeftButtonTap,
         single_line = true,

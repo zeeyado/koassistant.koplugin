@@ -340,6 +340,7 @@ function ActionEditor.open(manager, action, opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         single_line = true,
         items_font_size = TEXT_SIZE,
         items_mandatory_font_size = VALUE_SIZE,

@@ -759,11 +759,11 @@ end)
 -- the link of number n
 local function linkBox()
     local box = { page_number = 1, dimen = { x = 0, y = 0 }, paintTo = function() end }
-    box.document = { openPage = function() return { close = function() end, getPageLinks = function()
+    box.document = { openPage = function()
         local out = {}
         for n = 1, 9 do out[n] = { uri = "koaentry://" .. n, x0 = 0, y0 = n * 100, x1 = 50, y1 = n * 100 + 20 } end
-        return out
-    end } end }
+        return { close = function() end, getPageLinks = function() return out end, getPageText = function() return out end }
+    end }
     -- a finger at a height of the page: whether it was on a link
     function box.touch(y)
         local link = box:getLinkByPosition({ x = 10, y = y })
@@ -844,6 +844,49 @@ TestRunner:test("a tap on a name: that entry's card in this one's place, the ful
         TestRunner:eq(full[1].name .. "/" .. full[1].query .. "/" .. full[1].source, "Edric Fenn/Edric Fenn/live")
         TestRunner:eq(full[1].category_key .. " " .. tostring(full[1].choices), "characters nil")
         assert(type(full[1].built_from) == "table", "what the X-Ray was built from goes with it")
+    end
+    touched(function()
+        cards("popup", walk)
+        cards("footnote", walk)
+    end)
+end)
+
+TestRunner:test("on a card with a way back all of it over the name in bold goes back, never to the full entry (B1143)", function()
+    ferryTown()
+    local function walk(style, now, closed)
+        local full = {}
+        local hit = assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false }))
+        local function second()
+            XrayCard.show(hit, { style = style, features = {}, on_full = function(h) full[#full + 1] = h.name end })
+            now().box.tap(1)
+            assert(now().html:find(a(1, "\u{2190} Osric Fenn"), 1, true), "the card a name led to: " .. now().html)
+        end
+        local function isFirst(what) assert(not now().html:find("\u{2190}", 1, true) and now().html:find("Osric Fenn", 1, true), what) end
+        second()
+        TestRunner:eq(now().box.touch(3), true, "over the line")
+        isFirst("over the line: " .. now().html)
+        second()
+        TestRunner:eq(now().box.touch(190), true, "under it, over the name")
+        isFirst("under the line: " .. now().html)
+        -- what KOReader does not hand the text: the card asks before it takes the tap
+        second()
+        TestRunner:eq(now().box:tapBesideText({ x = -8, y = 110 }), true)
+        isFirst("beside the arrow: " .. now().html)
+        second()
+        TestRunner:eq(now().box:tapBesideText({ x = 10, y = 450 }), false, "beside the text itself")
+        if style == "footnote" then
+            local panel = now().widget
+            panel.container = { dimen = {} }
+            local shut = closed()
+            panel:onTapClose(nil, { pos = { x = 10, y = -4, notIntersectWith = function() return false end } })
+            isFirst("over the text, inside the panel: " .. now().html)
+            TestRunner:eq(closed(), shut + 1, "closed once")
+            second()
+            panel = now().widget
+            panel.container = { dimen = {} }
+            panel:onTapClose(nil, { pos = { x = 10, y = 450, notIntersectWith = function() return false end } })
+            TestRunner:eq(table.concat(full, ","), "Edric Fenn", "on its text: the full entry, as ever")
+        end
     end
     touched(function()
         cards("popup", walk)

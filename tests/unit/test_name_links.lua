@@ -11,6 +11,8 @@
 --     of the marks in the book
 --   * a tap on a name, or just beside it, is its caller's; other links stay
 --     the widget's; in a text in parts, a tap anywhere in a part
+--   * a link over the text (the way back on a card) has all that stands over
+--     the line after it, what the text's widget is not handed too (B1143)
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua (the pages) and
 -- s20_xray_card_popup.lua (the cards).
 --
@@ -103,12 +105,19 @@ print("")
 print("  [on the screen]")
 
 -- KOReader's HTML widget as far as the links need it: `pages` = what the
--- engine reports of each page's links
-local function widget(pages)
+-- engine reports of each page's links, `texts` = where its lines stand
+local function widget(pages, texts)
     local w = { page_number = 1, dimen = { x = 0, y = 0 }, opened = 0, painted = {}, taps = {} }
     w.document = { openPage = function(_d, n)
         w.opened = w.opened + 1
-        return { getPageLinks = function() return pages[n] end, close = function() end }
+        local closed
+        return { getPageLinks = function() assert(not closed) return pages[n] end, close = function() closed = true end,
+            getPageText = function()
+                assert(not closed)
+                local lines = {}
+                for i, l in ipairs(assert(texts, "nobody asked for the lines")[n]) do lines[i] = { x0 = 0, y0 = l[1], x1 = 300, y1 = l[2] } end
+                return lines
+            end }
     end }
     function w.paintTo(self, _bb, x, y)
         self.dimen.x, self.dimen.y = x, y
@@ -227,6 +236,50 @@ TestRunner:test("a text in parts, a name at the head of each: a tap is the part'
         w.html_link_tapped_callback(w:getLinkByPosition({ x = 300, y = 170 }))
         eq(table.concat(tapped, ","), "Gil")
         TestRunner:assertTrue(#w.painted > 1, "the names have their dotted lines")
+    end)
+end)
+
+TestRunner:test("a link over the text has everything over the line after it, beside the text and above it too; under that line nothing changes", function()
+    on({}, {}, function()
+        local links = NameLinks.new(finder("Gil"))
+        eq(links:head("\u{2190} Osric", { name = "back" }), a(1, "\u{2190} Osric"), "written as any link")
+        links:html("Gil Rook")
+        -- the way back, Gil's name in bold under a gap, his text; on the second page a name alone
+        local w = widget({ { link("1.1", 4, 4, 12, 20), link("1.2", 16, 4, 70, 20), link("2.1", 0, 80, 40, 100) }, { link("2.1", 0, 4, 40, 24) } },
+            { { { 4, 20 }, { 34, 56 }, { 80, 100 } }, { { 4, 24 } } })
+        local tapped = {}
+        links:dress(w, function(name) tapped[#tapped + 1] = name.name end, { close = true })
+        w:paintTo(w.bb, 1000, 2000)
+        local function at(x, y)
+            local l = w:getLinkByPosition({ x = x, y = y })
+            return l and l.name and l.name.name or l.uri
+        end
+        eq(at(30, 12) .. " " .. at(290, 0) .. " " .. at(290, 33), "back back back", "the whole width, down to the name in bold")
+        eq(at(30, 34) .. " " .. at(290, 34), "KOReader's KOReader's", "on that name the tap is the card's")
+        eq(at(20, 90), "Gil", "a name in the text")
+        -- what the widget is not handed: on the screen, over its box, and left of it
+        eq(w:tapBesideText({ x = 1200, y = 1990 }), true)
+        eq(w:tapBesideText({ x = 985, y = 2030 }), true)
+        eq(w:tapBesideText({ x = 985, y = 2034 }), false, "beside the text itself")
+        eq(table.concat(tapped, " "), "back back")
+        w.page_number = 2
+        eq(at(290, 0), "KOReader's", "scrolled on, the line is out of sight and has nothing")
+        eq(w:tapBesideText({ x = 1200, y = 1990 }), false)
+        -- of a name so long that it takes two lines, both; with nothing under it, its own line
+        links = NameLinks.new()
+        links:head("\u{2190} Osric of the Lower Gate", { name = "back" })
+        w = widget({ { link("1.1", 4, 4, 200, 20), link("1.2", 4, 24, 90, 40) } }, { { { 4, 20 }, { 24, 40 } } })
+        links:dress(w, function() end, { close = true })
+        eq(at(290, 22), "back")
+        eq(at(290, 60), "KOReader's")
+        eq(at(50, 45), "back", "as near as any link")
+        -- a card of several: over the first name the way back, under it each name's part
+        links = NameLinks.new()
+        links:head("\u{2190} Osric", { name = "back" })
+        links:link("Gil", { name = "Gil" })
+        w = widget({ { link("1.1", 4, 4, 60, 20), link("2.1", 0, 60, 40, 80) } }, { { { 4, 20 }, { 30, 46 }, { 60, 80 }, { 84, 100 } } })
+        links:dress(w, function() end, { close = true, parts = true })
+        eq(at(290, 0) .. " " .. at(290, 40) .. " " .. at(290, 60) .. " " .. at(290, 300), "back back Gil Gil")
     end)
 end)
 

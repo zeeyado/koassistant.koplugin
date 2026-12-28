@@ -1313,6 +1313,28 @@ TestRunner:test("in the corner a link has its own words, the sign the rest (B110
     end)
 end)
 
+TestRunner:test("a tap inside is asked about first where the text has a line that reaches past it (the way back on an X-Ray card, B1143)", function()
+    withWidgets(function()
+        local asked, taken = {}, true
+        local viewer = menuViewer({ can = false }, {}, nil, { answerWidget = function(_self, _text, w, h)
+            local widget = htmlWidget(100)(w, h)
+            widget.htmlbox_widget.tapBesideText = function(_box, pos) asked[#asked + 1] = pos.x .. "," .. pos.y return taken end
+            return widget
+        end })
+        local expanded = 0
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer, on_expand = function() expanded = expanded + 1 end })
+        local p = shown
+        painted(p)
+        TestRunner:assertEqual(p:onTap(nil, { pos = at(103, 104) }), true)
+        TestRunner:assertEqual(table.concat(asked, " ") .. " " .. expanded, "103,104 0", "the line's, and the entry stays closed")
+        p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        TestRunner:assertEqual(#asked, 1, "the sign in the corner is the sign's")
+        taken = false
+        p:onTap(nil, { pos = at(300, 150) })
+        TestRunner:assertEqual(#asked .. " " .. expanded, "2 1", "not the line's: the full window, as ever")
+    end)
+end)
+
 TestRunner:test("a caller's own menu and shape: an X-Ray card's has no shape to pick, and the X-Ray's settings for its door (B1106)", function()
     withWidgets(function()
         local features, panels, again = { minimal_popup_style = "panel" }, {}, 0

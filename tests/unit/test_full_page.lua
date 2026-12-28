@@ -1,5 +1,6 @@
--- A full page of ours on a turned screen (koassistant/ui/full_page.lua): it
--- takes the screen's shape and keeps its title, its rows and its way back.
+-- A full page of ours (koassistant/ui/full_page.lua): the title bar of
+-- KOReader's own full lists, and what it does on a turned screen: it takes the
+-- screen's shape and keeps its title, its rows and its way back.
 -- KOReader's own list starts over at every change of the screen's size
 -- (Menu:onScreenResize = init()): the first page of the rows, the title it
 -- was made with, no way back, and the width it was handed. The guard at the
@@ -31,6 +32,7 @@ package.loaded["device"] = { screen = {
     getHeight = function() return screen.h end,
     getSize = function() return { w = screen.w, h = screen.h } end,
     getRotationMode = function() return screen.mode end,
+    scaleBySize = function(_self, n) return n end,
 } }
 package.loaded["koassistant.ui.full_page"] = nil
 local FullPage = require("koassistant.ui.full_page")
@@ -125,7 +127,7 @@ TestRunner:test("a paragraph under the title: fewer rows of the same height, on 
     function menu:init()
         self.page, self.paths = 1, {}
         self.dimen = { w = screen.w, h = screen.h }
-        self.title_bar = { title_widget = { text = self.title }, height = BAR,
+        self.title_bar = { title_widget = { text = self.title }, height = BAR, subtitle = self.subtitle or "",
             clear = function() self.cleared = self.cleared + 1 end,
             init = function(bar) bar.height = BAR + (LINES[bar.info_text] or 0) end }
         self:_recalculateDimen()
@@ -145,6 +147,7 @@ TestRunner:test("a paragraph under the title: fewer rows of the same height, on 
     local ok, err = pcall(function()
         FullPage.describe(menu, "long")
         TestRunner:assertEqual(menu.title_bar.info_text, "long")
+        TestRunner:assertEqual(menu.title_bar.subtitle, nil, "in the empty second line's place")
         TestRunner:assertEqual(menu.perpage, 11, "two rows' height and a bit went to the words")
         TestRunner:assertTrue(math.abs(menu.item_dimen.h - row) < 10, "a row is as high as before: " .. menu.item_dimen.h .. ", " .. row)
         FullPage.describe(menu, "long")
@@ -161,9 +164,24 @@ TestRunner:test("a paragraph under the title: fewer rows of the same height, on 
         FullPage.describe(menu, "")
         TestRunner:assertTrue(menu.described == nil and menu.title_bar.info_text == nil, "no paragraph any more")
         TestRunner:assertEqual(menu.perpage, 14, "and all the rows")
+        TestRunner:assertEqual(menu.title_bar.subtitle, "", "and the empty line as every page has it")
+        menu.title_bar.subtitle = "A book" -- (a page changes its bar alone)
+        FullPage.describe(menu, "short")
+        TestRunner:assertEqual(menu.title_bar.subtitle, "A book", "a second line that says something stays over the paragraph")
     end)
     package.loaded["ui/font"], package.loaded["ui/size"] = saved[1], saved[2]
     if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a bar a page makes itself has the sizes KOReader gives its full lists, and a second line", function()
+    local bar = FullPage.barFields({ title = "Generated Images" })
+    TestRunner:assertEqual(bar.title, "Generated Images", "the page's own fields stay")
+    TestRunner:assertEqual(bar.left_icon_size_ratio, 1)
+    TestRunner:assertEqual(bar.right_icon_size_ratio, 1)
+    TestRunner:assertEqual(bar.title_top_padding, 6)
+    TestRunner:assertEqual(bar.button_padding, 5)
+    TestRunner:assertEqual(bar.subtitle, "")
+    TestRunner:assertEqual(FullPage.barFields({ subtitle = "A book" }).subtitle, "A book")
 end)
 
 TestRunner:test("a page without a title bar, and one with a title and no subtitle", function()
@@ -278,7 +296,14 @@ local function calls(rel, what)
     for i, l in ipairs(lines) do
         local indent, name
         -- (the plain words first: the pattern on every line of the tree took seconds)
-        if l:find(":new{", 1, true) then indent, name = l:match("^(%s*).-([%w_]+):new{%s*$") end
+        if l:find(":new{", 1, true) then
+            indent, name = l:match("^(%s*).-([%w_]+):new{%s*$")
+            -- (a file that needs the list once asks for it on the spot)
+            if not name then
+                indent = l:match('^(%s*).-require%("ui/widget/menu"%):new{%s*$')
+                name = indent and "Menu"
+            end
+        end
         if name == what then
             local own, body = nil, {}
             for j = i + 1, #lines do
@@ -298,20 +323,21 @@ local function has(body, pattern)
     return false
 end
 
-TestRunner:test("every full page of the plugin answers a turned screen and hands its list no size", function()
+TestRunner:test("every full page of the plugin answers a turned screen, hands its list no size and has KOReader's title bar for a full list", function()
     local pages, bad = 0, {}
     for _idx, rel in ipairs(files()) do
         for _j, call in ipairs(calls(rel, "Menu")) do
             -- a page covers the screen; a list in a box is a popup
-            if has(call.body, "^is_popout = false") then
+            if has(call.body, "is_popout = false,") then
                 pages = pages + 1
                 if not has(call.body, "^onScreenResize = .*[%.]onScreenResize,") then bad[#bad + 1] = call.where .. ": no onScreenResize" end
                 if has(call.body, "^width = ") or has(call.body, "^height = ") then bad[#bad + 1] = call.where .. ": hands a size" end
+                if not has(call.body, "^title_bar_fm_style = true,") then bad[#bad + 1] = call.where .. ": a window's small menu and X" end
             end
         end
     end
     TestRunner:assertEqual(table.concat(bad, "; "), "")
-    TestRunner:assertTrue(pages >= 32, "the pages were found: " .. pages)
+    TestRunner:assertTrue(pages >= 34, "the pages were found: " .. pages)
 end)
 
 TestRunner:test("every text page over the whole screen answers it too", function()

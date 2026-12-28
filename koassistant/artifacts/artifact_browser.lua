@@ -349,6 +349,7 @@ function ArtifactBrowser:showArtifactBrowser(opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = not (opts and opts.select_mode) and "appbar.menu" or nil,
         onLeftButtonTap = function()
             self_ref:showBrowserMenuOptions(opts)
@@ -865,6 +866,7 @@ function ArtifactBrowser:_showTypeList(kind, AskGPT, opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true
@@ -952,6 +954,7 @@ function ArtifactBrowser:showPinnedList(entries, title, context_path, opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
             return true

@@ -152,6 +152,7 @@ function NotebookManager:showNotebookBrowser(opts)
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_fm_style = true,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             self_ref:showBrowserMenuOptions()

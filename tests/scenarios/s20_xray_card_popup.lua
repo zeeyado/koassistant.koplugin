@@ -45,6 +45,10 @@ window built for it and never shown draws the text and takes what is held).
      shows, changed there, shows the card again under the menu, also one a name
      led to, which keeps its way back. A name that reaches under the sign is
      followed from its own words; the sign itself is the sign's.
+ 16. The way back is more than its words (B1143), in both styles: a finger
+     anywhere on the card over the name in bold goes back (at the card's upper
+     edge, left of the arrow, at the far end of the line, in the gap under it);
+     on the name the full entry opens, as anywhere below.
 
 Parts 7 to 10 and 12 hand the card an entry the fixture does not hold (the
 same call a tapped name ends in).
@@ -746,6 +750,48 @@ do
     end
     ui.document.configurable.font_size = own_size
     set({ minimal_popup_font_size = false })
+    -- 16. The way back is more than its words
+    for _idx, style in ipairs({ "popup", "footnote" }) do
+        set({ xray_card_style = style })
+        -- the card a name led to: its way back, where the name in bold begins, the card's
+        -- edges (the popup's far end is its sign's)
+        local function second()
+            S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
+            S.settle()
+            UIManager:forceRePaint()
+            if not follow("Mira Dunmere") then follow("Mira") end
+            local top, box = S.top(), cardBox()
+            local pg = box.document:openPage(box.page_number)
+            local name = pg:getPageText()[2]
+            pg:close()
+            local d = top.frame and top.frame.dimen or top.container.dimen
+            local far = top.keep_place and d.x + top.keep_place.zone.x or d.x + d.w
+            return S.nameLinks(box)[1], box.dimen.y + name.y0, d, far, name.y1 - name.y0
+        end
+        local link, name_y, d, far, name_h = second()
+        S.closeAll()
+        local ys = { { "at the upper edge", d.y + 1 }, { "over the line", math.floor((d.y + link.y) / 2) },
+            { "on the line", math.floor(link.y + link.h / 2) }, { "under it", math.floor(name_y) - 2 }, { "on the name", math.floor(name_y + name_h / 2) } }
+        local xs = { { "left", d.x + 2 }, { "middle", math.floor(link.x + link.w / 2) }, { "right", far - 4 } }
+        local wrong, tapped = {}, 0
+        for _i, y in ipairs(ys) do
+            for _j, x in ipairs(xs) do
+                second()
+                gesture("tap", x[2], y[2])
+                S.settle()
+                UIManager:forceRePaint()
+                tapped = tapped + 1
+                local top = S.top()
+                local did = cardBox() and names():find("\u{2190}", 1, true) == nil and said():find("keeps the lower gate", 1, true) and "back"
+                    or type(top) == "table" and top.full_page ~= nil and tostring(top.text):find("^Mira Dunmere") and "entry" or "nothing"
+                if did ~= (y[1] == "on the name" and "entry" or "back") then wrong[#wrong + 1] = y[1] .. ", " .. x[1] .. ": " .. did end
+                S.closeAll()
+            end
+        end
+        S.note(string.format("%s: the card from %d, the line %d to %d, the name from %.0f", style, d.y, link.y, link.y + link.h, name_y))
+        S.check(#wrong == 0, string.format("%s: every tap over the name goes back, one on it opens the entry (%d taps; %s)", style, tapped,
+            #wrong > 0 and table.concat(wrong, " | ") or "none astray"))
+    end
     -- links off
     G_reader_settings:makeFalse("tap_to_follow_links")
     S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
