@@ -288,7 +288,7 @@ In a series, lookups look past a book only once it is read (marked **Finished**,
 
 **One person with two names.** Entries of different books are joined as [the carried list](#how-the-carried-list-fills) joins them: by a main name, and only within one kind. Somebody the books call by different names is listed twice, until you [link](#link-joining-two-names-free) the two names in a book's X-Ray. Two you keep apart stay apart.
 
-A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. One whose file is no longer on the device is named as **Missing: *Title***: its X-Ray went with the file, so the page cannot show it. What it gave to the other books is still in their X-Rays.
+A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. One whose file is no longer on the device is named as **Missing: *Title***: its X-Ray went with the file. What it gave to the other books is still in their X-Rays, so a volume you read and deleted stays on the page with that: the people, places and terms, each with its text, under the book's title and "(kept by the other books)". Its events and its Current State are not kept.
 
 ## Moving between the group's X-Rays
 

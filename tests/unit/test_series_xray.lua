@@ -1,8 +1,9 @@
 --[[
 Unit tests: the X-Ray of a series or a project (koassistant/xray/series_xray.lua,
 B1056, ref #90): which books it shows from where the reader is, the later ones
-held back and one more for each confirm, how the entries of several books are
-joined, what a page says, the search; and the results index's word on how far a
+held back and one more for each confirm, a volume whose file is gone from what the
+others keep of it, how the entries of several books are joined, what a page says,
+the search; and the results index's word on how far a
 book's X-Ray goes (ActionCache.xrayReach), which the Group Hub's rows read.
 
 Real ActionCache and BookGroups on per-book sidecar folders (test_xray_predecessor's
@@ -251,6 +252,124 @@ TestRunner:test("a book of a series and a project: a lookup reads both, a page t
     TestRunner:eq(#v.books .. v.books[1].file, "1" .. STUDY, "the project's page")
     v = SeriesXray.booksInView(group(series.id), TWO)
     TestRunner:eq(#v.books .. v.books[1].file, "1" .. ONE, "the series' page")
+end)
+
+-- ---------------------------------------------------------------- read and deleted
+TestRunner:suite("a volume whose file is gone, from what the others keep of it (B1096)")
+
+local GONE, NEXT, LAST = book("gone"), book("next"), book("last")
+local tales = BookGroups.create("Tales")
+for _idx, path in ipairs({ GONE, NEXT, LAST }) do BookGroups.addBook(tales.id, path) end
+local function from(text, extra)
+    local row = { source = "The First Tale", file = GONE, description = text }
+    for k, v in pairs(extra or {}) do row[k] = v end
+    return row
+end
+-- the view with these files gone
+local function without(gone, anchor)
+    local saved = BookGroups.fileExists
+    BookGroups.fileExists = function(file) return not gone[file] end
+    local ok, v = pcall(SeriesXray.booksInView, group(tales.id), anchor)
+    BookGroups.fileExists = saved
+    assert(ok, v)
+    return v
+end
+
+TestRunner:test("its entries, from the carried lists and the lines on the others' own; of two copies the longer", function()
+    saveXray(NEXT, {
+        characters = { { name = "Ada Reed", aliases = { "Ada" }, description = "Leaves the gate.",
+            background = { { source = "The First Tale", file = GONE, text = "Keeps the gate." } } } },
+        __dormant = {
+            from("Rows the mail.", { name = "Joss Fenn", category = "characters", role = "Rower" }),
+            from("The gate at the low road.", { name = "Tollgate", category = "locations" }),
+            from("What the road takes.", { name = "Toll", category = "lexicon" }),
+        } })
+    saveXray(LAST, {
+        characters = { { name = "Sefa Quill", description = "Comes at the end." } },
+        __dormant = {
+            from("Keeps the gate, and the book of who passed.", { name = "Ada", category = "characters" }),
+            -- (a row another book gave, with this one's line on it)
+            { name = "Joss Fenn", category = "characters", source = "The Next Tale", file = NEXT,
+                description = "Rows on.", background = { { source = "The First Tale", file = GONE, text = "Rows." } } },
+        } })
+    local v = without({ [GONE] = true }, LAST)
+    TestRunner:eq(#v.books, 3, "it stands in its place")
+    local first = v.books[1]
+    TestRunner:eq(first.file .. first.number .. tostring(first.gone), GONE .. "1true")
+    TestRunner:eq(first.title, "The First Tale", "by the title the others knew it by, not its file's name")
+    TestRunner:eq(table.concat(v.bare, "|"), GONE, "and is still named as missing")
+    TestRunner:eq(first.data.type .. #first.data.characters .. #first.data.locations .. #first.data.lexicon, "fiction211",
+        "each under its own kind, nobody twice")
+    local ada, joss
+    for _idx, item in ipairs(first.data.characters) do
+        if item.description:find("gate", 1, true) then ada = item else joss = item end
+    end
+    TestRunner:eq(ada.description, "Keeps the gate, and the book of who passed.", "the longer copy")
+    TestRunner:eq(joss.name .. joss.role .. joss.description, "Joss FennRowerRows the mail.")
+    TestRunner:eq(first.data.lexicon[1].term .. first.data.lexicon[1].definition, "TollWhat the road takes.")
+    TestRunner:eq(first.data[XrayParser.DORMANT_KEY], nil, "a list of its own it has none")
+end)
+
+TestRunner:test("it is joined with the others and says so over its text", function()
+    local v = without({ [GONE] = true }, LAST)
+    local kinds = SeriesXray.join(v.books, SeriesXray.neverPairs(v.books))
+    local people = kindOf(kinds, "people")
+    local ada, joss = rowOf(people, "Ada Reed") or rowOf(people, "Ada"), rowOf(people, "Joss Fenn")
+    TestRunner:eq(SeriesXray.booksLabel(ada, v), "Books 1, 2")
+    TestRunner:eq(SeriesXray.booksLabel(joss, v), "Book 1", "one no other book has an entry for")
+    local heads = {}
+    for _idx, piece in ipairs(SeriesXray.entryBlocks(ada, v)) do
+        if piece.kind == "heading" then heads[#heads + 1] = piece.text end
+    end
+    TestRunner:eq(heads[1], "Book 1 \u{00B7} The First Tale (kept by the other books)")
+    TestRunner:eq(#heads, 2)
+    TestRunner:ok(not heads[2]:find("kept", 1, true), "the second has its own X-Ray")
+    local hits = SeriesXray.search(kinds, "who passed")
+    TestRunner:eq(#hits, 1, "and the search reads it")
+end)
+
+TestRunner:test("its type is that of its own rows, whatever the books that keep them are", function()
+    saveXray(NEXT, { key_figures = { { name = "Ada Reed", description = "Her letters." } },
+        __dormant = { from("Kept the tolls.", { name = "Marten Low", category = "key_figures" }),
+            from("Who may pass.", { name = "Right of way", category = "core_concepts" }) } })
+    saveXray(LAST, { characters = { { name = "Marten Low", description = "In the tale.",
+        background = { { source = "The First Tale", file = GONE, text = "Tolls." } } } } })
+    local first = without({ [GONE] = true }, LAST).books[1]
+    TestRunner:eq(first.data.type .. #first.data.key_figures .. #first.data.core_concepts, "nonfiction11")
+    TestRunner:eq(first.data.key_figures[1].description, "Kept the tolls.")
+end)
+
+TestRunner:test("whom the reader keeps apart stay two", function()
+    -- (each in another book: within one a reading of its list joins them)
+    saveXray(NEXT, { characters = {}, __dormant = {
+        from("The elder.", { name = "Ada", category = "characters" }) } })
+    saveXray(LAST, { characters = {}, __dormant = {
+        from("The younger of the two.", { name = "Ada Reed", aliases = { "Ada" }, category = "characters" }) } })
+    local one = without({ [GONE] = true }, LAST).books[1]
+    TestRunner:eq(#one.data.characters, 1, "one's name is another's nickname: one")
+    local saved = ActionCache.getNeverMergePairs
+    ActionCache.getNeverMergePairs = function(file) return file == LAST and { { "Ada", "Ada Reed" } } or {} end
+    local ok, view_of_two = pcall(without, { [GONE] = true }, LAST)
+    ActionCache.getNeverMergePairs = saved
+    assert(ok, view_of_two)
+    local two = view_of_two.books[1]
+    TestRunner:eq(#two.data.characters, 2, "kept apart in a book of the series")
+end)
+
+TestRunner:test("nothing is made of a volume that is there, that nobody keeps anything of, or that is held back", function()
+    local v = without({}, LAST)
+    TestRunner:eq(#v.books .. table.concat(v.bare), "2" .. GONE, "there, and never had an X-Ray")
+    saveXray(NEXT, { characters = { { name = "Ada Reed", description = "Leaves." } } })
+    saveXray(LAST, { characters = { { name = "Sefa Quill", description = "Comes at the end." } } })
+    v = without({ [GONE] = true }, LAST)
+    TestRunner:eq(#v.books .. table.concat(v.bare), "2" .. GONE, "no other book knows anything of it")
+    BookGroups.moveBook(tales.id, GONE, 1)
+    BookGroups.moveBook(tales.id, GONE, 1)
+    saveXray(NEXT, { characters = { { name = "Ada Reed", description = "Leaves." } },
+        __dormant = { from("Kept.", { name = "Joss Fenn", category = "characters" }) } })
+    v = without({ [GONE] = true }, NEXT)
+    TestRunner:eq(group(tales.id).books[3], GONE, "(it is the last volume now)")
+    TestRunner:eq(#v.books .. #v.bare, "10", "a later volume is not named, nor shown from what an earlier one keeps")
 end)
 
 -- ---------------------------------------------------------------- the join

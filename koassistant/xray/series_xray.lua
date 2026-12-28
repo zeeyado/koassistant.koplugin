@@ -13,6 +13,9 @@ Who is one entry across the books is the carry's own rule
 the reader's links and Never pairs included. A name that changed and was never
 linked is there twice, as on the carried list.
 
+The X-Ray of a volume whose file is gone went with it. What it gave to the
+books in view is in theirs still, and stands in its place (givenBy, madeOf).
+
 Pure but for the two functions that read the store (booksInView, neverPairs).
 The pages that show it: koassistant/books/series_page.lua.
 ]]
@@ -62,16 +65,90 @@ function SeriesXray.anchorOf(group, open_file, read_to)
     return books[1]
 end
 
+-- An X-Ray of the type most of these carried rows are at home in, without entries
+local TYPES = { "fiction", "nonfiction", "academic" }
+local function homeOf(rows)
+    local best, most = nil, -1
+    for _idx, kind in ipairs(TYPES) do
+        local data, has, fits = { type = kind }, {}, 0
+        for _idx2, cat in ipairs(XrayParser.getCategories(data)) do has[cat.key] = true end
+        for _idx2, row in ipairs(rows) do
+            if has[row.category] then fits = fits + 1 end
+        end
+        if fits > most then best, most = data, fits end
+    end
+    return best
+end
+
+-- What these books keep of others: the entries on their carried lists, and the
+-- lines given to entries of theirs, as rows by the book each is from
+local function givenBy(files, books)
+    local of = {}
+    local function take(from, name, aliases, category, role)
+        local rows = of[from.file]
+        if not rows or type(name) ~= "string" or name == "" then return end
+        local names = {}
+        for i, alias in ipairs(type(aliases) == "table" and aliases or {}) do names[i] = alias end
+        local text = from.description or from.text
+        rows[#rows + 1] = { name = name, aliases = names, role = role, file = from.file,
+            source = type(from.source) == "string" and from.source ~= "" and from.source or nil,
+            category = type(category) == "string" and category ~= "" and category or "characters",
+            description = type(text) == "string" and text or "" }
+    end
+    local function takeLines(holder, name, aliases, category)
+        for _idx, line in ipairs(type(holder.background) == "table" and holder.background or {}) do
+            if type(line) == "table" and line.file then take(line, name, aliases, category) end
+        end
+    end
+    for _idx, file in ipairs(files) do of[file] = {} end
+    for _idx, book in ipairs(books) do
+        for _idx2, row in ipairs(book.data[XrayParser.DORMANT_KEY] or {}) do
+            if type(row) == "table" then
+                if row.file then take(row, row.name, row.aliases, row.category, row.role) end
+                takeLines(row, row.name, row.aliases, row.category)
+            end
+        end
+        for _idx2, row in ipairs(XrayParser.entriesAsRows(book.data)) do
+            takeLines(row.item, row.name, row.aliases, row.category)
+        end
+    end
+    return of
+end
+
+-- A volume whose file is gone, from the rows the others keep of it: an X-Ray of
+-- its entries. Of one entry the longest text stands: each book holds the copy it
+-- was given, and the volume was read on.
+local function madeOf(rows, never)
+    local place = {}
+    for i, row in ipairs(rows) do place[row] = i end
+    -- (of two rows that are one the first stays: foldLedger)
+    table.sort(rows, function(a, b)
+        if #a.description ~= #b.description then return #a.description > #b.description end
+        return place[a] < place[b]
+    end)
+    local data = homeOf(rows)
+    data[XrayParser.DORMANT_KEY] = rows
+    XrayParser.foldLedger(data, never)
+    for key, list in pairs((XrayParser.ledgerByCategory(data))) do
+        for _idx, at in ipairs(list) do at.stub.category = key end
+    end
+    for i = #rows, 1, -1 do XrayParser.promoteStub(data, i, rows[i].name) end
+    data[XrayParser.DORMANT_KEY] = nil
+    return data
+end
+
 --- The books whose X-Rays the reader may see together, in the group's order.
 --- @param group table
 --- @param anchor string anchorOf
 --- @param reveal number|nil later books confirmed on this look
 --- @return table view { books = { { file, title, data, entry, number = its
----   place in the group, revealed }, ... }, bare = the files in reach that have
----   no X-Ray, next = the next book held back ({ file, title, number }) or nil,
----   ordered, total = the group's books, stamp = changes with any of it }
+---   place in the group, revealed, gone = its file is gone: what the others keep
+---   of it, no entry }, ... }, bare = the files in reach that have no X-Ray, next
+---   = the next book held back ({ file, title, number }) or nil, ordered, total =
+---   the group's books, stamp = changes with any of it }
 function SeriesXray.booksInView(group, anchor, reveal)
     local ActionCache = require("koassistant.artifacts.action_cache")
+    local BookGroups = require("koassistant.books.book_groups")
     local at = {}
     for i, path in ipairs(group.books or {}) do at[path] = at[path] or i end
     local list, stamp, bare = ActionCache.groupXrays(anchor, { group = group, reveal = reveal })
@@ -82,13 +159,27 @@ function SeriesXray.booksInView(group, anchor, reveal)
         books[i] = { file = px.file, title = px.title, data = px.data, entry = px.entry,
             number = at[px.file], revealed = px.revealed }
     end
+    local gone = {}
+    for _idx, file in ipairs(bare) do
+        if not BookGroups.fileExists(file) then gone[#gone + 1] = file end
+    end
+    local given = #gone > 0 and givenBy(gone, list) or nil
+    local never = given and SeriesXray.neverPairs(books)
+    for _idx, file in ipairs(gone) do
+        local rows = given[file]
+        if #rows > 0 then
+            books[#books + 1] = { file = file, title = rows[1].source or BookGroups.displayTitle(file),
+                data = madeOf(rows, never), number = at[file], gone = true }
+            stamp = stamp .. "|gone:" .. at[file]
+        end
+    end
     table.sort(books, function(a, b) return a.number < b.number end)
     table.sort(bare, function(a, b) return at[a] < at[b] end)
     local held = ActionCache.nextHeldBackLaterXray(anchor, reveal, group)
     return {
         books = books, bare = bare, total = #(group.books or {}),
         next = held and { file = held.file, title = held.title, number = at[held.file] } or nil,
-        ordered = require("koassistant.books.book_groups").isOrdered(group),
+        ordered = BookGroups.isOrdered(group),
         stamp = stamp .. "|own:" .. (own and own.stamp or "-") .. "|next:" .. (held and held.file or "-"),
     }
 end
@@ -304,12 +395,13 @@ function SeriesXray.bookName(book, ordered)
 end
 
 --- A book's name over what it says, with how far its X-Ray goes when that is
---- not the end.
+--- not the end, or that it is what the others keep of a book that is gone.
 --- @param book table one of booksInView's
 --- @param ordered boolean
 --- @return string
 function SeriesXray.bookTitle(book, ordered)
     local title = SeriesXray.bookName(book, ordered)
+    if book.gone then return T(_("%1 (kept by the other books)"), title) end
     local reach = SeriesXray.reachOf(book.entry)
     if reach and reach < 1 then title = title .. " (" .. math.floor(reach * 100 + 0.5) .. "%)" end
     return title

@@ -155,18 +155,24 @@ local function openInBook(page, part)
 end
 
 -- The button that leads from an entry to a book's X-Ray: the one book's, or a
--- list of those that have it, hanging from the button
+-- list of those that have it, hanging from the button. A book that is gone has
+-- none to open: nil when no other knows the entry.
 local function openButton(page, row)
     local shortName, view = groups().shortName, page.view
-    if #row.parts == 1 then
-        local part = row.parts[1]
+    local parts = {}
+    for _idx, part in ipairs(row.parts) do
+        if not view.books[part.book].gone then parts[#parts + 1] = part end
+    end
+    if #parts == 0 then return nil end
+    if #parts == 1 then
+        local part = parts[1]
         return { text = T(_("Open in %1's X-Ray"), shortName(view.books[part.book].title)),
             callback = function() openInBook(page, part) end }
     end
     return { id = "open_in", text = _("Open in a book's X-Ray…"), callback = function()
         local dialog
         local buttons = {}
-        for i, part in ipairs(row.parts) do
+        for i, part in ipairs(parts) do
             buttons[i] = { {
                 text = shortName(SeriesXray.bookName(view.books[part.book], view.ordered)), align = "left",
                 callback = function()
@@ -205,10 +211,11 @@ local function showEntry(page, index)
         prev, next_one = go(index > 1 and index - 1 or #rows), go(index < #rows and index + 1 or 1)
         nav[2], nav[3] = { text = "◀", callback = prev }, { text = "▶", callback = next_one }
     end
+    local open = openButton(page, row)
     showText(page, {
         title = browser().pageTitle(label, index, #rows),
         blocks = SeriesXray.entryBlocks(row, page.view),
-        buttons = { { openButton(page, row) }, nav },
+        buttons = open and { { open }, nav } or { nav },
         prev = prev, next = next_one,
         -- (texts of several books: words selected in them go alone)
         describe = function()
@@ -294,13 +301,17 @@ local function addNextBook(page, items)
     }
 end
 
--- The books in reach that have nothing to show here: a row for those without
--- an X-Ray, and one for those whose file is gone, their X-Ray with it
+-- The books in reach that have no X-Ray of their own here: a row for those
+-- that never had one, and one for those whose file is gone, their X-Ray with it
+-- (of which the page has what the others keep)
 local function addBare(page, items)
-    local none, gone = {}, {}
+    local none, gone, kept = {}, {}, {}
+    for _idx, book in ipairs(page.view.books) do
+        if book.gone then kept[book.file] = book.title end
+    end
     for _idx, file in ipairs(page.view.bare) do
         local titles = groups().fileExists(file) and none or gone
-        titles[#titles + 1] = groups().displayTitle(file)
+        titles[#titles + 1] = kept[file] or groups().displayTitle(file)
     end
     local function add(titles, row, rows, one, several)
         if #titles == 0 then return end
@@ -317,8 +328,10 @@ local function addBare(page, items)
         _("%1 has no X-Ray yet, so nothing of it is shown here.") .. made,
         _("These books have no X-Ray yet, so nothing of them is shown here.") .. made)
     add(gone, _("Missing: %1"), _("Missing: %1 books"),
-        _("The file of %1 is not on the device, so its X-Ray cannot be read and nothing of it is shown here. What it gave to the other books is still in their X-Rays."),
-        _("The files of these books are not on the device, so their X-Rays cannot be read and nothing of them is shown here. What they gave to the other books is still in their X-Rays."))
+        next(kept) and _("The file of %1 is not on the device, so its X-Ray cannot be read. What the other books' X-Rays keep of it is shown here: its entries, but no events and no Current State.")
+            or _("The file of %1 is not on the device, so its X-Ray cannot be read, and the other books' X-Rays keep nothing of it."),
+        next(kept) and _("The files of these books are not on the device, so their X-Rays cannot be read. What the other books' X-Rays keep of them is shown here: their entries, but no events and no Current State.")
+            or _("The files of these books are not on the device, so their X-Rays cannot be read, and the other books' X-Rays keep nothing of them."))
 end
 
 -- Each level gives its title and its rows; one that lists entries also gives
