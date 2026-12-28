@@ -137,7 +137,8 @@ end
 local AskGPT = assert(load(table.concat({
     "local UIManager, Notification, ButtonDialog, T, _ = ...",
     "local AskGPT = {}",
-    cut("showBehaviorManager"), cut("showDomainManager"), cut("showDomainSettingsEntry"), cut("showDefaultTypePicker"),
+    cut("showBehaviorManager"), cut("showDomainManager"), cut("showDomainPopup"), cut("showDomainSettingsEntry"),
+    cut("showDefaultTypePicker"),
     cut("getProviderDisplayName"), cut("trustedProvidersLabel"), cut("showTrustedProvidersDialog"),
     cut("showCustomResetDialog"), cut("_showCustomResetOptionsDialog"), cut("_performCustomReset"),
     "return AskGPT",
@@ -244,18 +245,26 @@ TestRunner:test("Custom reset: the menu stays until a reset has run", function()
     TestRunner:assertEqual(ui:top().text, "Reset: action edits", "and without a menu nothing is closed")
 end)
 
-TestRunner:test("Default Domain and Default Type: the picker's close draws the menu's rows again", function()
+TestRunner:test("Domain and Type: the picker's close draws the menu's rows again", function()
     local p = plugin()
     local menu = touchMenu()
     local handed
     p.showDomainPopup = function(_self, on_close, target) handed = { on_close = on_close, target = target } end
     p[rows.default_domain.callback](p, menu)
     TestRunner:assertEqual(handed.target, "global")
-    TestRunner:assertEqual(menu.drawn, 0)
-    handed.on_close()
-    TestRunner:assertEqual(menu.drawn, 1)
     p:showDomainSettingsEntry()
     TestRunner:assertEqual(handed.on_close, nil, "without a menu there is nothing to draw")
+    -- the real picker: the domains alone, on the value for all books
+    local store
+    p, store = plugin()
+    p[rows.default_domain.callback](p, menu)
+    TestRunner:assertEqual(ui:top().title, "Domain")
+    TestRunner:assertTrue(ui:has("● None") and not ui:has("Type: Automatic ▾"), table.concat(ui:texts(), " | "))
+    TestRunner:assertEqual(menu.drawn, 0)
+    ui:tap("○ Synthesis")
+    TestRunner:assertEqual(store.features.selected_domain, "synthesis")
+    TestRunner:assertEqual(menu.drawn, 1)
+    TestRunner:assertEqual(rows.default_domain.text_func(p), "Domain: Synthesis")
     -- the Type's row, beside it: the real picker, on the value for all texts
     local BS = require("koassistant.books.book_settings")
     local features = { xray_default_type = "nonfiction" }

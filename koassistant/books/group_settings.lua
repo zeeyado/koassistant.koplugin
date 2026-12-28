@@ -814,7 +814,7 @@ function GroupSettings.show(opts)
     end
     if on_main then
     row(T(_("Type: %1"), typeText(BS.pickedType(facade).value ~= nil, BS.typeLabel)), picker(BS.showTypePicker))
-    row(T(_("Domain: %1"), value(BS.KEY_DOMAIN)), picker(BS.showDomainResearch))
+    row(T(_("Domain: %1"), value(BS.KEY_DOMAIN)), picker(BS.showDomainPicker))
     row(T(_("Background: %1"), value(BS.KEY_BACKGROUND)), picker(BS.showBackgroundEditor))
     row(BS.spoilerRow(value(BS.KEY_SPOILER_FREE), facade, {}), picker(BS.showSpoilerFree))
     -- #132: one look for the pictures of a series' volumes; side by side as in

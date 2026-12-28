@@ -2455,15 +2455,15 @@ end)
 
 print("")
 print(string.rep("-", 50))
-TestRunner:test("Domain & Type names the Type with who decides, a stored Off of Research Mode too (the sweep of 2026-11-06)", function()
+TestRunner:test("a long press on Domain names the Type with who decides, a stored Off of Research Mode too (the sweep of 2026-11-06)", function()
     local BD = package.loaded["ui/widget/buttondialog"]
     local orig_new, captured = BD.new, nil
     BD.new = function(_self, o) captured = o; return o end
     -- the row that opens the Type's own picker
     local function row(held, target)
-        BookSettings.showDomainResearch({ plugin = presetPlugin({ research_mode = true }), target_override = target,
-            doc_settings = presetDs(held), document_path = "/b/x.epub" })
-        TestRunner:assertEqual(captured.title, "Domain & Type")
+        BookSettings.showLayeredPicker(BookSettings.domainSpecs(), { plugin = presetPlugin({ research_mode = true }),
+            target_override = target, doc_settings = presetDs(held), document_path = "/b/x.epub" })
+        TestRunner:assertEqual(captured.title, "Domain")
         local out = {}
         for _idx, r in ipairs(captured.buttons) do
             if r[1].text:find("Type: ", 1, true) == 1 then out[#out + 1] = r[1].text end

@@ -167,11 +167,6 @@ S.check(blackUnder(S.top()) == "", "a window without tabs has no black line (" .
 S.closeAll()
 
 -- ── The windows with rows of their own ──
-BookSettings.showDomainResearch({ ui = ui, plugin = plugin, document_path = file, doc_settings = ui.doc_settings })
-S.settle()
-S.shot("domain_and_type")
-tabsAre(S.top(), "[For this book] | Global", LEFT, "Domain & Type")
-S.closeAll()
 BookSettings.showXrayCategoriesPicker({ ui = ui, plugin = plugin, document_path = file, doc_settings = ui.doc_settings })
 S.settle()
 S.shot("xray_categories")

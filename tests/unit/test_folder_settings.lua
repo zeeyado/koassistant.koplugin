@@ -352,16 +352,20 @@ test("the words for a book, a group and a folder", function()
     eq(FolderSettings.valueFor("/lib/Papers/a.pdf", SPOILER), nil)
 end)
 
-test("Domain & Type of a book: the folder's rows, and None as a pick of its own", function()
+test("the Domain of a book: the folder's rows, and None as a pick of its own; the Type beside it in the long press's window", function()
     for _idx, held in ipairs({ { [BS.KEY_TYPE] = "paper" }, { [BS.KEY_RESEARCH] = true } }) do
         held[DOMAIN] = "_none"
         fresh({ ["/lib/Papers"] = held })
         features.selected_domain = "history"
-        BS.showDomainResearch({ plugin = plugin, document_path = "/lib/Papers/a.pdf" })
+        BS.showDomainPicker({ plugin = plugin, document_path = "/lib/Papers/a.pdf" })
         local texts = table.concat(ui:texts(), " | ")
+        ok(texts:find("[For this book] | Global | ○ Follow global (", 1, true) == 1, texts)
         ok(texts:find("● Follow folder Papers (None)", 1, true), texts)
-        ok(texts:find("Type: Follow folder Papers (Paper) ▾", 1, true), texts)
         ok(texts:find("○ None", 1, true) and not texts:find("● None", 1, true), "the folder's None is not the book's own pick")
+        ok(not texts:find("Type", 1, true) and not texts:find("Background", 1, true), "the domains alone: " .. texts)
+        BS.showLayeredPicker(BS.domainSpecs(), { plugin = plugin, document_path = "/lib/Papers/a.pdf" })
+        texts = table.concat(ui:texts(), " | ")
+        ok(texts:find("Domain: Follow folder Papers (None) ▾ | Type: Follow folder Papers (Paper) ▾", 1, true), texts)
     end
 end)
 
@@ -496,6 +500,12 @@ test("the screen: what it sets, what a folder above gives, and Clear", function(
     ok(not ui:has("Research mode", w), "no row of its own any more")
     ok(ui:has("Spoiler protection: Follow folder lib (Off)", w), table.concat(ui:texts(w), " | "))
     ok(ui:has("Domain: not set", w), table.concat(ui:texts(w), " | "))
+    ui:tap("Domain: not set", w)
+    local texts = table.concat(ui:texts(), " | ")
+    ok(ui:top().title == "Domain" and texts:find("[For this folder] | Global | ● Not set (books follow global: ", 1, true) == 1, texts)
+    ok(not texts:find("Type", 1, true) and not texts:find("Background", 1, true), "the domains alone: they have rows of their own")
+    ui:tap("Close")
+    w = ui:top()
     FolderSettings.facade("/lib"):saveSetting(SPOILER, nil)
     ui:tap("Close")
     FolderUI.open("/lib/Papers/", { plugin = plugin, on_close = function() closed = closed + 1 end })

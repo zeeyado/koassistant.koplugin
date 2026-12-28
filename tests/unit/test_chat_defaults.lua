@@ -486,6 +486,115 @@ TestRunner:test("Context in a chat about words of a window: how much of that win
     TestRunner:assertEqual(told, 1)
 end)
 
+print("\n  [the Domain button]")
+
+-- The button's own function in dialogs.lua, as it stands there, in a chat about the open
+-- book or (`general`) about no book beside it: act(ui, press, chat) does what a reader
+-- does. press(held, note) = the button; chat = what the function reads and assigns, its
+-- configuration a copy of the plugin's shared one, as a chat about an X-Ray entry has it
+local function inChat(general, act)
+    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/dialogs.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    local last = "\n    end\n"
+    local from = src:find("    local function showDomainSelector(note, held)\n", 1, true)
+    TestRunner:assertTrue(from ~= nil, "the button's function is where it was")
+    src = src:sub(from, src:find(last, from, true) + #last) .. "return showDomainSelector"
+
+    local DomainLoader = require("koassistant.prompts.domain_loader")
+    local real_sorted, real_resolve = DomainLoader.getSortedDomains, SafeDocSettings.resolve
+    DomainLoader.getSortedDomains = function()
+        return { { id = "history", name = "History" }, { id = "philosophy", name = "Philosophy" } }
+    end
+    local stored, book = { selected_domain = "history" }, {}
+    local settings = {
+        readSetting = function(_self, k) if k == "features" then return stored end end,
+        saveSetting = function(_self, k, v) if k == "features" then stored = v end end,
+        flush = function() end,
+    }
+    local ds = {
+        readSetting = function(_self, k) return book[k] end,
+        readRaw = function(_self, k) return book[k] end,
+        saveSetting = function(_self, k, v) book[k] = v end,
+        delSetting = function(_self, k) book[k] = nil end,
+        flush = function() end,
+    }
+    -- (no path: KOReader's open book)
+    SafeDocSettings.resolve = function(path, ui) return (path == BOOK or path == nil and ui) and ds or nil end
+    local chat = setmetatable({
+        BookSettings = BookSettings, ui_instance = { document = { file = BOOK } },
+        plugin = { settings = settings, action_service = { settings = settings }, updateConfigFromSettings = function() end },
+        configuration = { features = { selected_domain = "history" } },
+        doc_settings = not general and ds or nil, document_path = not general and BOOK or nil,
+        getBookDomain = function(of) return of and of:readSetting(BookSettings.KEY_DOMAIN) end,
+        session_spoiler_free = true, drawn = 0, stored = function() return stored end,
+    }, { __index = _G })
+    chat.refreshInputDialog = function() chat.drawn = chat.drawn + 1 end
+    local chunk = assert((loadstring or load)(src, "the Domain button", "t", chat))
+    if setfenv then setfenv(chunk, chat) end
+    local showDomainSelector = chunk()
+    local ui = Recorder.install()
+    local ok, err = pcall(act, ui, function(held, note) showDomainSelector(note, held) end, chat)
+    ui:restore()
+    DomainLoader.getSortedDomains, SafeDocSettings.resolve = real_sorted, real_resolve
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a tap has the domains alone, for the book the chat is about; a chat about no book, those for all books", function()
+    inChat(false, function(ui, press, chat)
+        press()
+        local rows, title = window(ui)
+        TestRunner:assertEqual(title, "Domain")
+        TestRunner:assertEqual(rows, "[For this book] + Global / ● Follow global (History) / ○ None / ○ History / ○ Philosophy / Close")
+        ui:tap("○ Philosophy")
+        TestRunner:assertEqual(chat.book_domain_id, "philosophy", "the button shows it, and the Send uses it")
+        TestRunner:assertEqual(chat.drawn, 1, "the chat's window is there again")
+        TestRunner:assertEqual(#ui.stack, 0)
+        TestRunner:assertEqual(chat.stored().selected_domain, "history", "the one for all books stays")
+        press(false, "Quick leaves it out.")
+        TestRunner:assertEqual(ui:top().title, "Domain\nQuick leaves it out.", "what the asterisk on the button means")
+    end)
+    inChat(true, function(ui, press, chat)
+        press()
+        TestRunner:assertEqual(window(ui), "○ None / ● History / ○ Philosophy / Close", "the open book is not this chat's")
+        ui:tap("○ Philosophy")
+        TestRunner:assertEqual(chat.selected_domain, "philosophy")
+        TestRunner:assertEqual(chat.book_domain_id, nil)
+        press(true)
+        TestRunner:assertEqual(window(ui):match("^(.-) / =="), "Domain: Philosophy ▾ / Type: Automatic ▾", "nor its long press's")
+    end)
+end)
+
+-- Audit 2026-11-12: the button's close re-read the domain for all books from the chat's
+-- own configuration. A chat about an X-Ray entry holds that as a copy, which a Global pick
+-- (written to the settings and to the plugin's shared configuration) never reached. The
+-- same for a Type picked there: the Spoiler button had kept what the window opened with,
+-- so a question about a manual still went out as protected (B973).
+TestRunner:test("a Global pick reaches a chat that runs on a copy of the configuration; a Type from the long press, the Spoiler button", function()
+    inChat(false, function(ui, press, chat)
+        press()
+        ui:tap("Global")
+        ui:tap("○ Philosophy")
+        TestRunner:assertEqual(chat.stored().selected_domain, "philosophy", "the pick is in the settings")
+        TestRunner:assertEqual(chat.configuration.features.selected_domain, "philosophy", "and on the chat's own copy")
+        TestRunner:assertEqual(chat.selected_domain, "philosophy", "and it is the domain the button shows and the Send uses")
+        TestRunner:assertEqual(chat.session_spoiler_free, true, "a domain says nothing about spoilers: the button stays as it is")
+        press(true)
+        ui:tap("Type: Automatic ▾")
+        ui:tap("○ Manual")
+        TestRunner:assertTrue(ui:has("Type: Manual ▾"), "back on the window it came from")
+        TestRunner:assertEqual(chat.session_spoiler_free, true, "not before that window is closed")
+        ui:tap("Close")
+        TestRunner:assertEqual(chat.session_spoiler_free, nil, "nothing in a manual to spoil: the button starts anew")
+        chat.session_spoiler_free = true  -- (tapped on by the reader in this chat)
+        press(true)
+        ui:tap("Type: Manual ▾")
+        ui:tap("○ Paper")
+        ui:tap("Close")
+        TestRunner:assertEqual(chat.session_spoiler_free, true, "nothing changed about spoilers: what the reader tapped stays")
+    end)
+end)
+
 print("\n  [both windows]")
 
 TestRunner:test("the input window and the Reply box open these windows through it", function()

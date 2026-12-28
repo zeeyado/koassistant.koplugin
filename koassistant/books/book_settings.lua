@@ -1800,8 +1800,8 @@ function BookSettings.backgroundRowLabel(doc_settings)
 end
 
 --- Background editor (book_background_plan.md §4) — the reader's standing note about
--- this book. Module-level because two surfaces open it: the Book Settings screen and
--- the Domain & Type picker (book target only).
+-- this book. Module-level because several surfaces open it: Book Settings, a group's and
+-- a folder's settings, and the long press on Domain (backgroundRow).
 -- The explanation lives in `description` (always visible) rather than `input_hint`
 -- alone: this field reopens POPULATED, and a hint only shows on an empty field.
 -- Saving an empty field clears the setting — no separate "Clear" row needed.
@@ -1882,96 +1882,6 @@ function BookSettings.showBackgroundEditor(opts)
     input:onShowKeyboard()
 end
 
---- Build the Domain & Type picker button rows (pure — no I/O).
--- The caller supplies the current state and callbacks; each callback fully
--- performs its write + close/refresh.
---
--- @param state table:
---   domains         array of {id, display_name|name, ...} (already sorted)
---   has_book        bool   -- a book/doc_settings is in scope (show target toggle + book rows)
---   scope           nil | "group" | "folder" -- whose values these are (nil: a book's)
---   is_book_target  bool   -- currently editing the per-book layer (vs global)
---   book_domain     id | "_none" | nil -- the place's OWN pick (nil: it follows)
---   domain_rows     rows of what it can follow (BookSettings.followRows; book target only)
---   global_domain   id | nil
---   type_label      the Type at the edited layer, in words
---   background_label string|nil -- preview for the Background row (book target only)
--- @param cb table (each fully performs write + close/refresh):
---   set_target(new_target)               "book" | "global"
---   pick_book_domain(id | "_none" | nil | a marker)
---   pick_global_domain(id | nil)
---   edit_type()                          the Type's own picker, on the same layer
---   edit_background()                    optional -- omit to hide the Background row
---   close()
--- @param opts table|nil: { omit_close = bool }  -- caller appends its own rows + Close
--- @return table buttons (ButtonDialog rows)
-function BookSettings.buildDomainResearchButtons(state, cb, opts)
-    local buttons = {}
-    local function dot(active) return active and "● " or "○ " end
-
-    -- (tabs only when a book is in scope)
-    if state.has_book then
-        table.insert(buttons, BookSettings.tabsRow(state.scope, state.is_book_target, cb.set_target))
-    end
-
-    if state.is_book_target then
-        -- Book target: "Follow global (<value>)" + "None" + each domain (Q3
-        -- invariant: the follow row always names the current global value)
-        for _idx, row in ipairs(state.domain_rows) do table.insert(buttons, row) end
-        table.insert(buttons, {{
-            text = dot(state.book_domain == "_none") .. _("None"),
-            callback = function() cb.pick_book_domain("_none") end,
-        }})
-        for _idx, domain in ipairs(state.domains) do
-            local id = domain.id
-            table.insert(buttons, {{
-                text = dot(state.book_domain == id) .. (domain.display_name or domain.name or id),
-                callback = function() cb.pick_book_domain(id) end,
-            }})
-        end
-    else
-        -- Global target (or no book open): "None" + each domain
-        table.insert(buttons, {{
-            text = dot(state.global_domain == nil) .. _("None"),
-            callback = function() cb.pick_global_domain(nil) end,
-        }})
-        for _idx, domain in ipairs(state.domains) do
-            local id = domain.id
-            table.insert(buttons, {{
-                text = dot(state.global_domain == id) .. (domain.display_name or domain.name or id),
-                callback = function() cb.pick_global_domain(id) end,
-            }})
-        end
-    end
-
-    -- What the text is (B973), a picker of its own: with it goes the handling as
-    -- research, whose sign the button that opened this may carry
-    table.insert(buttons, {{
-        text = T(_("Type: %1 ▾"), state.type_label),
-        callback = function() cb.edit_type() end,
-    }})
-
-    -- Background (book_background_plan.md §4): book target only — a standing note
-    -- about THIS book has no global equivalent. Callers that don't supply
-    -- cb.edit_background simply don't get the row.
-    if state.is_book_target and cb.edit_background then
-        table.insert(buttons, {{
-            text = T(_("Background: %1"), state.background_label or _("not set")),
-            callback = function() cb.edit_background() end,
-        }})
-    end
-
-    if not (opts and opts.omit_close) then
-        table.insert(buttons, {{
-            text = _("Close"),
-            id = "close",
-            callback = function() cb.close() end,
-        }})
-    end
-
-    return buttons
-end
-
 -- Look up a domain's display name by id (nil id → nil). Bare name, no provenance
 -- suffix — used for current-state labels ("Domain: X", "Follow global (X)"); picker
 -- option lists keep display_name with its "(file)"/"(custom)" suffix.
@@ -1981,140 +1891,6 @@ local function domainDisplayName(id, features)
         if d.id == id then return d.name or d.display_name or id end
     end
     return id
-end
-
---- Domain & Type quick-picker (scope-aware: For this book / Global toggle).
--- A fast domain switch with the door to the Type — used by the Quick Settings panel
--- domain chip and the input-dialog domain button. This is NOT the per-book Book
--- Settings screen (see BookSettings.show); it is the place to set the GLOBAL domain.
--- @param opts table:
---   plugin          AskGPT instance (for plugin.settings + updateConfigFromSettings)
---   ui              KOReader UI (to find the open book's live doc_settings)
---   document_path   string|nil  -- explicit target book; nil = the open book
---   on_close        function|nil -- called after the dialog closes (e.g. reopen QS panel)
---   target_override "book" | "global" | nil  -- forces the editing layer (used by the toggle)
---   note            string|nil  -- a line under the title (showLayeredPicker's)
-function BookSettings.showDomainResearch(opts)
-    opts = opts or {}
-    local plugin = opts.plugin
-    local ui = opts.ui
-    local on_close = opts.on_close
-    local document_path = opts.document_path
-
-    -- opts.global_only: the global values alone (a general or library chat's
-    -- Domain chip beside an open book, B586)
-    local doc_settings = nil
-    if not opts.global_only then doc_settings = opts.doc_settings or resolveDocSettings(ui, document_path) end
-    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
-    local all_domains = DomainLoader.getSortedDomains(features.custom_domains or {})
-
-    -- Default to "book" whenever a book is in hand (2026-09-07: it used to
-    -- need an existing override, so the normal first visit opened on Global).
-    local domain_target = opts.target_override
-        or (doc_settings and "book")
-        or "global"
-
-    local dialog
-    local function closeDialog()
-        if dialog then UIManager:close(dialog); dialog = nil end
-    end
-    -- After a write: close, re-sync in-memory config from disk, notify caller.
-    local function commit()
-        closeDialog()
-        if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-        if on_close then on_close() end
-    end
-    local function setGlobalFeature(key, value)
-        local f = plugin.settings:readSetting("features") or {}
-        f[key] = value
-        plugin.settings:saveSetting("features", f)
-        plugin.settings:flush()
-    end
-
-    local on_book = (doc_settings and domain_target == "book") or false
-    local state = {
-        domains = all_domains,
-        has_book = doc_settings ~= nil,
-        is_book_target = on_book,
-        scope = opts.scope,
-        global_domain = features.selected_domain,
-        type_label = on_book and BookSettings.typeLabel(doc_settings, features)
-            or WorkType.label(BookSettings.pickedType(nil, features).value),
-        background_label = doc_settings and BookSettings.backgroundRowLabel(doc_settings) or nil,
-    }
-
-    -- This picker again, on one of its tabs
-    local function again(target)
-        BookSettings.showDomainResearch({
-            plugin = plugin, ui = ui, document_path = document_path,
-            doc_settings = opts.doc_settings, scope = opts.scope, global_only = opts.global_only,
-            on_close = on_close, target_override = target, note = opts.note,
-        })
-    end
-    local cb = {
-        set_target = function(new_target)
-            closeDialog()
-            again(new_target)
-        end,
-        pick_book_domain = function(val)
-            doc_settings:saveSetting(BookSettings.KEY_DOMAIN, val)
-            doc_settings:flush()
-            commit()
-        end,
-        pick_global_domain = function(id)
-            setGlobalFeature("selected_domain", id)
-            commit()
-        end,
-        edit_type = function()
-            closeDialog()
-            BookSettings.showTypePicker({
-                plugin = plugin, ui = ui, document_path = document_path,
-                doc_settings = doc_settings, scope = opts.scope, global_only = opts.global_only,
-                target_override = on_book and "book" or "global",
-                on_close = function() again(on_book and "book" or "global") end,
-            })
-        end,
-        edit_background = function()
-            closeDialog()
-            BookSettings.showBackgroundEditor({
-                plugin = plugin, doc_settings = doc_settings, scope = opts.scope,
-                document_path = document_path,
-                -- Reopen this picker on the same (book) target so the row's
-                -- preview refreshes in place
-                on_close = function() again("book") end,
-            })
-        end,
-        close = function()
-            closeDialog()
-            if on_close then on_close() end
-        end,
-    }
-
-    if state.is_book_target then
-        -- What the place follows, and its own pick (nothing while it follows)
-        local function follow(key, global_label, value_label, pick)
-            local rows, layer = BookSettings.followRows{
-                ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
-                scope = opts.scope, key = key, global = global_label, value_label = value_label, pick = pick,
-                dot = function(active) return active and "● " or "○ " end,
-            }
-            if layer ~= "own" then return rows, nil end
-            return rows, doc_settings:readSetting(key)
-        end
-        state.domain_rows, state.book_domain = follow(BookSettings.KEY_DOMAIN,
-            domainDisplayName(features.selected_domain, features) or features.selected_domain or _("None"),
-            function(v) return v == "_none" and _("None") or (domainDisplayName(v, features) or v) end,
-            cb.pick_book_domain)
-    end
-    dialog = ButtonDialog:new{
-        title = opts.note and _("Domain & Type") .. "\n" .. opts.note or _("Domain & Type"),
-        buttons = BookSettings.buildDomainResearchButtons(state, cb),
-        -- Tap-outside behaves like Close (plugin tenet, applied across every
-        -- picker in this file): the caller's surface must come back
-        tap_close_callback = function() dialog = nil; if on_close then on_close() end end,
-    }
-    require("koassistant.ui.tabs").dress(dialog)
-    UIManager:show(dialog)
 end
 
 --- Page-based (PDF/DJVU) detection that works with or without an open document.
@@ -3285,8 +3061,8 @@ function BookSettings.showSpoilerFree(opts)
     BookSettings.showLayeredPicker(BookSettings.spoilerSpec(), opts)
 end
 
--- The domain a request answers from, a value a book can have its own of (Domain & Type
--- has it with the door to the Type). A book's "_none" = none, whatever all books have.
+-- The domain a request answers from, a value a book can have its own of. A book's
+-- "_none" = none, whatever all books have.
 local function domainSpec(features)
     local for_all, for_book = { { value = nil, label = _("None") } }, { { value = "_none", label = _("None") } }
     for _idx, domain in ipairs(DomainLoader.getSortedDomains(features.custom_domains or {})) do
@@ -3304,10 +3080,14 @@ local function domainSpec(features)
     }
 end
 
---- Domain picker (For this book ↔ Global): a tap on the panels' tile. With a book open it
--- comes up on the book's own tab, also where the book follows the one for all books: a
--- domain is what a text is about.
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
+--- Domain picker (For this book ↔ Global), the one behind every door: a tap on the
+-- panels' tile (or its gesture) and on a chat's button, and the Domain row of Settings,
+-- Book Settings, a group's and a folder's settings. It has the domains alone: what the
+-- text is has a picker of its own (showTypePicker), and a long press on the tile or the
+-- button has both (domainSpecs). With a book in hand it comes up on the book's own tab,
+-- also where the book follows the one for all books: a domain is what a text is about.
+-- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close,
+--   target_override, note }
 function BookSettings.showDomainPicker(opts)
     local through = {}
     for k, v in pairs(opts) do through[k] = v end
@@ -4896,9 +4676,8 @@ function BookSettings.show(opts)
     -- Seam 2 (2026-08-12) + consolidation P2 (2026-08-16): rows open the SHARED
     -- scope-aware pickers on the book tab (Global one tap away) instead of
     -- hand-rolled book-only locals — the same dialogs as the chip holds and QS
-    -- tiles. The Domain's window has the Type's row (showDomainResearch). The
-    -- Chat behavior sub-screen keeps its own copy of this helper for the
-    -- tools/web/quick/highlight-context rows.
+    -- tiles. The Chat behavior sub-screen keeps its own copy of this helper for
+    -- the tools/web/quick/highlight-context rows.
     local function sharedPicker(show_fn)
         closeDialog()
         show_fn({
@@ -4959,7 +4738,7 @@ function BookSettings.show(opts)
     addButton({ text = T(_("Type: %1"), BookSettings.typeLabel(doc_settings, features)),
         callback = function() sharedPicker(BookSettings.showTypePicker) end })
     addButton({ text = T(_("Domain: %1"), domain_label),
-        callback = function() sharedPicker(BookSettings.showDomainResearch) end })
+        callback = function() sharedPicker(BookSettings.showDomainPicker) end })
     -- Background: the reader's standing note about this book (book_background_plan.md)
     addButton({ text = T(_("Background: %1"), BookSettings.backgroundRowLabel(doc_settings)),
         callback = function()

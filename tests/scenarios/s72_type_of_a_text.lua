@@ -9,8 +9,9 @@ from the requests as they would go out, what a reader sees from the screens:
   2. A listed Type, in the book's settings: the row and the request say it; there is nothing in a
      manual to spoil, so the reminder is gone and the spoiler row says why.
   3. A word of the reader's own: told as it was typed, with the reminder; it stays in the list.
-  4. From the Domain button of a chat: Paper, handled as research (the button's sign, the note in
-     the system text, a paper's own words for About).
+  4. From a long press on the Domain button of a chat, a tap on which has the domains alone:
+     Paper, handled as research (the button's sign, the note in the system text, a paper's own
+     words for About).
   5. That word in another book: listed there, taken out by a long press; the book that has it
      keeps it.
   6. A group's Type, and 7. a folder's, for books that hold none; the nearest place decides.
@@ -23,6 +24,8 @@ from the requests as they would go out, what a reader sees from the screens:
      a passage tells the AI the DOI too, as its prompt says it does (B1116).
   9. All texts: the row in the settings menu; a book with a Type of its own keeps it.
  10. Research Mode as it was set before there was a Type: it reads Paper until a Type is picked.
+ 11. The Domain is a setting of its own: a book's and a group's settings and the settings menu
+     have the domains alone, on the tab of the place (a chat's button: 4; the tile: s85_tiles).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -170,10 +173,16 @@ S.check(named(went, "Keeping a Lamp") == 'Sermon: "Keeping a Lamp"' and spoilers
 -- ── 4. From a chat ──────────────────────────────────────────────────────────
 chat()
 S.tap("Domain", box())
-S.check(title() == "Domain & Type" and S.find("Type: Sermon ▾") ~= nil, "4: the Domain button's window has the Type: " .. table.concat(S.texts(), " | "))
+S.check(title() == "Domain" and S.find("Type: ") == nil and S.find("Background: ") == nil,
+    "4: a tap on the Domain button has the domains alone: " .. table.concat(S.texts(), " | "))
+S.shot("chat_domain")
+S.tap("Close", S.top())
+S.hold("Domain", box())
+S.check(S.find("Type: Sermon ▾") ~= nil, "4: a long press has the Type: " .. table.concat(S.texts(), " | "))
+S.shot("chat_domain_held")
 S.tap("Type: Sermon ▾")
 S.tap("○ Paper")
-S.check(title() == "Domain & Type" and S.find("Type: Paper ▾") ~= nil, "4: a pick leads back to it")
+S.check(S.find("Type: Paper ▾") ~= nil, "4: a pick leads back to it")
 S.tap("Close", S.top())
 S.check(S.find("(research) Domain") ~= nil, "4: the button says that a paper is handled as research: " .. table.concat(S.texts(box()), " | "))
 S.check(S.find("\u{F132} OFF") ~= nil, "4: and the Spoiler button of the same window follows: " .. table.concat(S.texts(box()), " | "))
@@ -399,4 +408,26 @@ S.check(BookSettings.held(W.bookDS(), BookSettings.KEY_RESEARCH) == nil, "10: no
 went = ask()
 S.check(named(went, "Night Boats") == 'Title: "Night Boats"' and not research(went), "10: " .. named(went, "Night Boats"))
 S.check(BookGroups.byId(group.id).settings[BookSettings.KEY_TYPE] == "textbook", "(the group's Type is the group's all along)")
+
+-- ── 11. The Domain, by itself ───────────────────────────────────────────────
+local function domainsAlone(where, tabs)
+    local texts = table.concat(S.texts(), " | ")
+    S.check(title() == "Domain" and has(texts, tabs) and has(texts, " None | ") and not has(texts, "Type: ")
+        and not has(texts, "Background: "), "11: " .. where .. ": " .. title() .. ": " .. texts)
+end
+S.open(tolls)
+settings()
+local of_the_book = typeRow()
+S.tap({ "^Domain: " })
+domainsAlone("Book Settings", "[For this book] | Global")
+S.tap("○ Synthesis")
+S.check(rowOf("^Domain: ") == "Domain: Synthesis" and typeRow() == of_the_book, "11: a pick changes the domain and nothing else: "
+    .. rowOf("^Domain: ") .. ", " .. typeRow())
+groupPage()
+S.tap({ "^Domain: " })
+domainsAlone("a group", "[For this group] | Global")
+S.closeAll()
+S.menuPath({ MENU[1], MENU[2], { "^Domain: " } })
+domainsAlone("the settings menu", "For this book | [Global]")
+S.shot("domain_from_the_settings")
 S.finish()

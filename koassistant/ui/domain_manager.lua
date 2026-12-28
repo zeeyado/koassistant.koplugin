@@ -113,7 +113,7 @@ function DomainManager:showDomainMenu()
 
     -- Add help text at the top
     table.insert(menu_items, {
-        text = _("Hold for details • Select a domain in the Domain & Type picker"),
+        text = _("Hold for details • Select one in a chat or in Settings"),
         dim = true,
         enabled = false,
     })
@@ -181,7 +181,7 @@ function DomainManager:showDomainMenu()
                 callback = function()
                     -- Show hint about how domains work
                     UIManager:show(InfoMessage:new{
-                        text = _("Select a domain in the Domain & Type picker, globally or per book.\n\nHold to view details or edit."),
+                        text = _("To use a domain, tap Domain in a chat, in Settings or in Book Settings.\n\nHold to view details or edit."),
                         timeout = 2,
                     })
                 end,

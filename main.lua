@@ -17626,15 +17626,13 @@ function AskGPT:onKOAssistantBookSettings()
   return true
 end
 
---- Show Domain & Type: the gesture Change Domain and the Settings' domain row. (A tap on
---- the panels' tile opens the domain's picker alone: BookSettings.showDomainPicker.)
---- Thin wrapper over the shared BookSettings.showDomainResearch entry point — this
---- surface stays the domain's (it opens with no book too), NOT Book Settings.
---- @param on_close_callback function|nil: Called after popup closes (e.g., reopen quick settings)
+--- The Domain picker, for the open book and for all books: the Settings' Domain row, and
+--- the event KOAssistantChangeDomain (a gesture for the domain is its tile's).
+--- @param on_close_callback function|nil: Called after the picker closes
 --- @param target_override string|nil: "book" | "global" — forces the editing layer
 function AskGPT:showDomainPopup(on_close_callback, target_override)
   local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showDomainResearch({
+  BookSettings.showDomainPicker({
     plugin = self,
     ui = self.ui,
     on_close = on_close_callback,
@@ -17642,14 +17640,13 @@ function AskGPT:showDomainPopup(on_close_callback, target_override)
   })
 end
 
---- "Default Domain" settings entry (Actions & Prompts submenu) — the shared
--- scope-aware picker, opened targeting the GLOBAL default (a book target stays one tap
--- away when a book is open). The menu's rows are drawn again when it closes.
+--- The Settings' Domain row: that picker on the value for all books (the open book's is
+-- one tap away). The menu's rows are drawn again when it closes.
 function AskGPT:showDomainSettingsEntry(touchmenu_instance)
   self:showDomainPopup(touchmenu_instance and function() touchmenu_instance:updateItems() end, "global")
 end
 
---- "Default Type" beside it (B973): what every text is unless it, its group or
+--- The Type row beside it (B973): what every text is unless it, its group or
 --- its folder says otherwise.
 function AskGPT:showDefaultTypePicker(touchmenu_instance)
   require("koassistant.books.book_settings").showTypePicker({

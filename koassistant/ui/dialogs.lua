@@ -8769,19 +8769,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     -- Forward declaration (showDomainSelector uses refreshInputDialog, defined later)
     local refreshInputDialog
 
-    -- Domain target: "book" or "global" — controls where selection is saved
-    -- Default to "book" whenever the dialog is about a book (2026-09-07: it used
-    -- to need an existing override, so the first visit opened on Global);
-    -- general and library chats keep the global target
-    local domain_target = (doc_settings and input_context ~= "general" and input_context ~= "library")
-        and "book" or "global"
-
-    -- The Domain chip (B586): the chip opens Book Settings' own Domain &
-    -- Type screen, one engine for the book's value, its group's (a book
-    -- that follows its group keeps following; the chip's own list wrote a
-    -- plain value over the marker) and the global one, as the Web and Tools
-    -- chips' holds open the engine. Its close re-reads what the chip shows.
-    -- held: the chip was held, which opens the same settings as its window
+    -- The Domain chip (B586): a tap opens the one Domain picker there is, for
+    -- the book's value, its group's (a book that follows its group keeps
+    -- following; the chip's own list wrote a plain value over the marker) and
+    -- the global one. held: the chip was held, whose window has the Type and
+    -- the Background too. The close of either re-reads what the chip shows.
     local function showDomainSelector(note, held)
         local function protected()
             return BookSettings.resolveSpoilerFree(doc_settings, configuration and configuration.features)
@@ -8804,22 +8796,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             end
             selected_domain = configuration and configuration.features
                 and configuration.features.selected_domain or nil
-            -- A Type picked there can end what there is to spoil, or bring
-            -- it back: the Spoiler button starts anew from it
+            -- A Type picked in the long press's window can end what there is to
+            -- spoil, or bring it back: the Spoiler button starts anew from it
             if protected() ~= was_protected then session_spoiler_free = nil end
             refreshInputDialog()
         end
-        if held then
-            return BookSettings.showChatDefault("domain", {
-                plugin = plugin, note = note, on_close = done,
-                ui = doc_settings and ui_instance or nil, document_path = doc_settings and document_path or nil,
-            })
-        end
-        BookSettings.showDomainResearch({
-            plugin = plugin, ui = ui_instance, doc_settings = doc_settings,
-            document_path = document_path, global_only = doc_settings == nil,
-            note = note, on_close = done,
-        })
+        -- (a chat about no book has the global values alone, beside an open one too)
+        local opts = {
+            plugin = plugin, note = note, on_close = done, doc_settings = doc_settings,
+            ui = doc_settings and ui_instance or nil, document_path = doc_settings and document_path or nil,
+        }
+        if held then return BookSettings.showChatDefault("domain", opts) end
+        BookSettings.showDomainPicker(opts)
     end
 
     -- Get domain display name for button
@@ -10193,9 +10181,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- reads as a mode flip); text mode prefixes "(research)" and lets the
                 -- NAME truncate instead — research-on is the exceptional state, and
                 -- the full name is one tap away. It follows the text's Type (Paper) or
-                -- its DOI, as a Send from here does; the selector this chip opens has
-                -- the Type's row, so the marker sits on its own entry point and
-                -- refreshes with it.
+                -- its DOI, as a Send from here does; the window of a long press on
+                -- this chip has the Type's row, and the marker refreshes with it.
                 local has_domain = (book_domain_id or selected_domain) and book_domain_id ~= "_none"
                 local research_on = doc_settings ~= nil and chips_book_or_highlight
                     and require("koassistant.books.book_settings").resolveResearch(doc_settings, configuration.features)
