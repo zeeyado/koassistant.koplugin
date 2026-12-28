@@ -472,6 +472,27 @@ test("Spoiler Protection: what follows from the Type or from being finished is n
     eq(ds:readRaw(SPOILER), false)
 end)
 
+test("Spoiler Protection of a finished book: On counts where it is the book's own, never what its folder says", function()
+    fresh({ ["/lib/Novels"] = { [SPOILER] = true } })
+    local path = "/lib/Novels/a.epub"
+    local ds = BookStore.wrap({ data = { doc_path = path },
+        readSetting = function(_s, key) return key == "summary" and { status = "complete" } or nil end }, path)
+    local function now() return BS.resolveSpoilerPosture(ds, features) end
+    local function try() return BS.turnOver(BS.spoilerSpec(), plugin, ds, now().protected) end
+    eq(ds:readSetting(SPOILER), true, "the folder says On")
+    eq(now().protected, false, "that was said of all its books, the unread ones among them")
+    eq(now().reason, "finished")
+    eq(BS.spoilerRowText(ds, features), "Spoiler protection: Follow folder Novels (On) (off: book finished)")
+    ds:saveSetting(SPOILER, true)
+    eq(now().protected, true, "On for this book itself")
+    eq(now().reason, "book")
+    eq(BS.spoilerRowText(ds, features), "Spoiler protection: On")
+    eq(try(), true, "and a tap turns it over")
+    eq(ds:readRaw(SPOILER), false)
+    eq(now().reason, "finished", "then the book is finished again, and nothing more")
+    eq(try(), false, "which is no tap's to change")
+end)
+
 -- ------------------------------------------------------------------ the folder's own screen
 print("\n  [a folder's screen]")
 

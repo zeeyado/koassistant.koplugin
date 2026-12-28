@@ -69,8 +69,9 @@ end
 
 --- THE spoiler-posture resolver (Track 36 / spoiler_posture_plan.md §2): one
 -- rule, two layers. Request layer (prompts, tool reading clamps, scope
--- checks): session chip > the text's Type, where somebody picked it > finished
--- book > per-book override > the Type a sign in the file says it has > global.
+-- checks): session chip > the text's Type, where somebody picked it > On, set
+-- for the book itself > finished book > per-book override (Off, or what its
+-- group or its folder says) > the Type a sign in the file says it has > global.
 -- Mechanical layer (X-Ray installs/promotion): the same MINUS the
 -- session chip — by design a per-chat toggle must never silently reinstall a
 -- different X-Ray version for the book, so opts.session is ignored there.
@@ -81,14 +82,15 @@ end
 -- its group, its folder or all. A paper or an article that only its file says
 -- it is (resolveType: a short one, never whatever has a DOI) starts without
 -- protection, and what somebody set for it (KEY_SPOILER_FREE) stands over that.
--- A book marked Finished (KOReader's summary.status == "complete") stands
--- protection down the same way (maintainer 2026-08-11): there is nothing
--- left to protect, so a re-reader can flip around without touching their
--- spoiler settings. The stored settings stay untouched — un-finishing the
--- book restores whatever was set. Like the Type this beats the per-book
--- override (it is a factual signal, not a preference); the session chip
--- still wins in the request layer (an explicit "No spoilers" tap is
--- honored even on a finished book).
+-- A book marked Finished (KOReader's summary.status == "complete") starts
+-- without protection (maintainer 2026-08-11): there is nothing left to
+-- protect, so a re-reader can flip around without touching their spoiler
+-- settings. The stored settings stay untouched — un-finishing the book
+-- restores whatever was set. On, set for the book ITSELF, stands over it
+-- (B1176, maintainer 2026-12-28: somebody who reads a book again may want it
+-- protected without changing its status); what the book has from its group or
+-- its folder does not: that was said of many books, the unread ones among them.
+-- The session chip wins in the request layer either way.
 -- @param doc_settings table|nil The book's DocSettings (live instance for open books)
 -- @param features table|nil
 -- @param opts table|nil { layer = "request" (default) | "mechanical",
@@ -114,11 +116,12 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     local by_type = t.nothing_to_spoil
         and { protected = false, reason = "type", type = t.type, found = t.found, layer = layer }
     if by_type and not t.found then return by_type end
+    local book = doc_settings and doc_settings:readSetting(BookSettings.KEY_SPOILER_FREE)
     local summary = doc_settings and doc_settings:readSetting("summary")
-    if summary and summary.status == "complete" then
+    if summary and summary.status == "complete" and not (book == true
+            and BookSettings.layerOf(doc_settings, BookSettings.KEY_SPOILER_FREE) == "own") then
         return { protected = false, reason = "finished", layer = layer }
     end
-    local book = doc_settings and doc_settings:readSetting(BookSettings.KEY_SPOILER_FREE)
     if book ~= nil then
         return { protected = book == true, reason = "book", layer = layer }
     end
@@ -3032,7 +3035,7 @@ function BookSettings.spoilerSpec()
                 return T(_("Off here, whatever is picked below: the Type is %1, and there is nothing in one to spoil."),
                     WorkType.label(posture.type))
             elseif posture.reason == "finished" then
-                return _("This book is marked finished: protection is off while it stays finished.")
+                return _("Off here by itself: this book is marked finished. Pick On for this book to keep it on.")
             end
         end,
         key = BookSettings.KEY_SPOILER_FREE,

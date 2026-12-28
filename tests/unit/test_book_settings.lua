@@ -1730,13 +1730,24 @@ TestRunner:test("the Type > book > global; book research OFF is the escape hatch
 end)
 
 TestRunner:test("finished book stands protection down (2026-08-11)", function()
-    local p = BookSettings.resolveSpoilerPosture(fakeDocSettings({
-        summary = { status = "complete" },
-        koassistant_book_spoiler_free = true,
-    }), { spoiler_free_chat = true })
-    TestRunner:assertEqual(p.protected, false,
-        "finished disables outright, even over book+global spoiler on")
+    local p = BookSettings.resolveSpoilerPosture(
+        fakeDocSettings({ summary = { status = "complete" } }), { spoiler_free_chat = true })
+    TestRunner:assertEqual(p.protected, false, "finished disables it, even over global on")
     TestRunner:assertEqual(p.reason, "finished")
+    p = BookSettings.resolveSpoilerPosture(fakeDocSettings({
+        summary = { status = "complete" },
+        koassistant_book_spoiler_free = false,
+    }), { spoiler_free_chat = true })
+    TestRunner:assertEqual(p.protected, false)
+    TestRunner:assertEqual(p.reason, "finished", "Off for the book itself changes nothing about it")
+    -- On, set for the book itself, stands over it (B1176), in both layers
+    local again = fakeDocSettings({ summary = { status = "complete" }, koassistant_book_spoiler_free = true })
+    p = BookSettings.resolveSpoilerPosture(again, { spoiler_free_chat = false })
+    TestRunner:assertEqual(p.protected, true, "somebody who reads it again wants it protected")
+    TestRunner:assertEqual(p.reason, "book")
+    TestRunner:assertEqual((BookSettings.resolveXrayPosture(again, {})), "track", "the X-Ray follows the reader's place")
+    TestRunner:assertEqual(BookSettings.resolveSpoilerPosture(again, {}, { session = false }).protected, false,
+        "a chat's own chip still wins")
     -- The session chip is an explicit per-chat ask — honored even when finished
     p = BookSettings.resolveSpoilerPosture(
         fakeDocSettings({ summary = { status = "complete" } }), {}, { session = true })

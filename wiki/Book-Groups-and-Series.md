@@ -265,7 +265,7 @@ Looking a name up in a later book answers from the whole group, not only the ope
 
 ## The series reveal
 
-In a series, lookups look past a book only once it is read (marked **Finished**, or read to its last page) or its own spoiler protection is off (globally, for that book, or by its [Type](Types-of-Text)). The first book of the chain that is still unread and protected hides every book after it, whatever their own settings: volume 3 stays out of reach while volume 1 is unread and protected. See [Spoiler Protection](Spoiler-Protection).
+In a series, lookups look past a book only once it is read (marked **Finished** with no **On** of its own for spoiler protection, or read to its last page) or its own spoiler protection is off (globally, for that book, or by its [Type](Types-of-Text)). The first book of the chain that is still unread and protected hides every book after it, whatever their own settings: volume 3 stays out of reach while volume 1 is unread and protected. See [Spoiler Protection](Spoiler-Protection).
 
 - When a later book with an X-Ray is held back, the search results and the no-results message carry a row naming it: **Search *Title* too (may contain spoilers)…**. The row shows whether or not that book has a hit, so it gives nothing away.
 - Each confirm (**Search this book**) opens exactly one more book, on its own page (**Results for "…" in *Title***), stacked over the page you confirmed from, so going back steps to the previous book. That page carries the row for the next one. A reveal does not stick: the next search starts at the chain again.

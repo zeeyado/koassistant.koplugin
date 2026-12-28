@@ -494,6 +494,10 @@ test("spoiler protection: off for a picked Type with nothing to spoil, over the 
     end
     metadata[B] = { summary = { status = "complete" } }
     eq(BS.spoilerRowText(bookOf(B), features), "Spoiler protection: Follow global (On) (off: book finished)")
+    bookOf(B):saveSetting(SPOILER, true)
+    eq(BS.spoilerRowText(bookOf(B), features), "Spoiler protection: On", "On for the book itself counts, finished or not")
+    bookOf(B):saveSetting(TYPE, "paper")
+    eq(BS.resolveSpoilerPosture(bookOf(B), features).reason, "type", "a Type with nothing to spoil still stands over both")
 end)
 
 test("spoiler protection by a sign: off for an article and for a paper that is one, never for whatever has a DOI", function()

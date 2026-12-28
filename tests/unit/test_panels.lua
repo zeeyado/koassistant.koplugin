@@ -1344,10 +1344,16 @@ TestRunner:test("Spoiler Protection of a finished book: a tap opens the window, 
         local p, store = plugin{ book = BOOK, ds = ds }
         Panels.show(p, QS)
         button("^Spoiler Protection: Off %(book finished%)$").callback()
-        TestRunner:assertTrue(top().title:find("This book is marked finished: protection is off while it stays finished.", 1, true) ~= nil,
+        TestRunner:assertTrue(top().title:find("Off here by itself: this book is marked finished. Pick On for this book to keep it on.", 1, true) ~= nil,
             top().title)
         TestRunner:assertTrue(rowsOf():find("^%[For this book%] %+ Global / ● Follow global %(On%) / ○ On %+ ○ Off / ") ~= nil, rowsOf())
         TestRunner:assertEqual(store.features.spoiler_free_chat, nil)
+        -- what the line says to pick does it, and the line goes
+        button("^○ On$").callback()
+        TestRunner:assertTrue(rowsOf():find("● On + ○ Off", 1, true) ~= nil, rowsOf())
+        TestRunner:assertTrue(top().title:find("marked finished", 1, true) == nil, top().title)
+        button("^Close$").callback()
+        TestRunner:assertTrue(button("^Spoiler Protection: On %(book%)$") ~= nil, rowsOf())
     end)
 end)
 

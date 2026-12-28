@@ -859,7 +859,7 @@ local SettingsSchema = {
                     -- sites check ~= false; the resolver's "default" branch is
                     -- the single flip point for requests AND X-Ray promotion.
                     default = true,
-                    help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. It is off by itself for a book marked Finished and for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual). Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
+                    help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. It is off by itself for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual) and for a book marked Finished, unless you pick On for that book. Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
                 },
                 -- Content Format
                 {

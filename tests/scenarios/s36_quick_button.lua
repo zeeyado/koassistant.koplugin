@@ -242,7 +242,7 @@ do
     for _i, why in ipairs({
         { mark = "Type: Paper", says = "Off here, whatever is picked below: the Type is Paper, and there is nothing in one to spoil.",
           set = function(on) ds:saveSetting(BookSettings.KEY_TYPE, on and "paper" or nil) end },
-        { mark = "book finished", says = "This book is marked finished: protection is off while it stays finished.",
+        { mark = "book finished", says = "Off here by itself: this book is marked finished. Pick On for this book to keep it on.",
           set = function(on)
               local summary = S.ui.doc_settings:readSetting("summary") or {}
               summary.status = on and "complete" or "reading"
@@ -260,6 +260,17 @@ do
         S.shot("spoiler_" .. (why.mark:find("Type") and "type" or "finished"))
         S.check((S.plugin.settings:readSetting("features") or {}).spoiler_free_chat == value
             and ds:readSetting(BookSettings.KEY_SPOILER_FREE) == nil, "and nothing was changed")
+        if why.mark == "book finished" then
+            -- On for this book itself counts, though it is finished; a tap on the tile turns it over
+            S.tap("○ On")
+            S.tap("Close")
+            S.shot("spoiler_finished_on")
+            S.tap({ "Spoiler Protection: On %(book%)" })
+            S.check(ds:readSetting(BookSettings.KEY_SPOILER_FREE) == false
+                and table.concat(S.texts(), " | "):find("Spoiler Protection: Off (book finished)", 1, true) ~= nil,
+                "a finished book is protected where the reader says so for it: " .. tostring(ds:readSetting(BookSettings.KEY_SPOILER_FREE)))
+            ds:saveSetting(BookSettings.KEY_SPOILER_FREE, nil)
+        end
         S.closeAll()
         why.set(false)
     end
