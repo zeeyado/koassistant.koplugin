@@ -126,7 +126,8 @@ end)
 
 TestRunner:test("Quick Settings arranged while it shipped with more tiles: it stays as it is, without the three that now stand for several", function()
     local mine = { "web_search", "model", "translation_language", "action:recap" }
-    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = mine, seen = BEFORE } } }, QS), line(mine))
+    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = mine, seen = BEFORE } } }, QS), line(mine),
+        "and without the bypasses and the Dictionary they had taken off, which ship again")
     -- all of them taken off, and still nothing in their place
     TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = { "model" }, seen = BEFORE } } }, QS), "model")
     -- put back as it ships, it has today's
@@ -368,6 +369,22 @@ TestRunner:test("Quick Settings: the reader's order, without what they had hidde
     TestRunner:assertTrue(not PanelStore.holds(features, QS, "provider") and not PanelStore.holds(features, QS, "chat_history"), now)
     TestRunner:assertEqual(PanelStore.isLeft(features, QS), false)
     TestRunner:assertEqual(PanelStore.isArranged(features, QA), false, "the other panel was as shipped")
+end)
+
+TestRunner:test("Quick Settings: what a reader had hidden stays off, also where it ships again, today or in a later version", function()
+    local features = moved({ features = { qs_show_h_bypass = false, qs_show_d_bypass = false,
+        qs_show_translation_language = false, qs_show_provider = false } })
+    for _idx, id in ipairs({ "h_bypass", "d_bypass", "translation_language", "provider", "long_press", "languages", "browse" }) do
+        TestRunner:assertTrue(not PanelStore.holds(features, QS, id), id .. ": " .. tiles(features, QS))
+    end
+    TestRunner:assertEqual(#PanelStore.tiles(features, QS), #BEFORE - 4, "and what they had is all there")
+    -- (Provider ships with it no more: the list knows it all the same)
+    local knows = {}
+    for _idx, id in ipairs(features.panels[1].seen) do knows[id] = true end
+    for _idx, id in ipairs(BEFORE) do TestRunner:assertTrue(knows[id], id .. " is nothing new to it") end
+    for _idx, id in ipairs(PanelStore.shipped(QS)) do
+        TestRunner:assertTrue(knows[id] or PanelStore.isLine(id), id .. " is nothing new to it")
+    end
 end)
 
 TestRunner:test("Quick Actions: the actions, then the rest, each in the reader's order, with their own actions and without what they took off", function()

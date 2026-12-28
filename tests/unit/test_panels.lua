@@ -234,9 +234,9 @@ end
 
 TestRunner:test("Quick Settings as shipped: its tiles and their order", function()
     TestRunner:assertEqual(kept(plugin(), QS),
-        "model extended_thinking behavior domain web_search book_tools quick_answer spoiler minimal_popup long_press "
-        .. "languages text_extraction line:1 general_chat continue_last_chat library_actions browse background_tasks "
-        .. "quick_actions more_settings")
+        "model extended_thinking behavior domain web_search book_tools quick_answer spoiler minimal_popup languages "
+        .. "dictionary_language translation_language d_bypass h_bypass long_press text_extraction line:1 general_chat "
+        .. "continue_last_chat library_actions browse background_tasks quick_actions more_settings")
 end)
 
 TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", function()
@@ -288,10 +288,10 @@ TestRunner:test("Quick Settings with no book open: the tiles that need one are l
     TestRunner:assertEqual(top().title, "Quick Settings")
     TestRunner:assertTrue(words():find("Quick Actions", 1, true) == nil, words())
     TestRunner:assertTrue(words():find("Background tasks", 1, true) == nil, "nothing runs behind the page: " .. words())
-    TestRunner:assertEqual(#buttons(), 17)
+    TestRunner:assertEqual(#buttons(), 21)
     -- with one
     Panels.show(plugin{ book = BOOK }, QS)
-    TestRunner:assertEqual(#buttons(), 18)
+    TestRunner:assertEqual(#buttons(), 22)
     TestRunner:assertTrue(words():find("Quick Actions…", 1, true) ~= nil, words())
 end)
 
@@ -365,8 +365,8 @@ TestRunner:test("the words on a tile: name and value, a sign before them, and th
     -- the three that lead to a window of their own say so, or say the value most ask about
     -- (no language set, and none known from KOReader's: the AI is told English)
     Panels.show(plugin{ answers = { getEffectivePrimaryLanguage = false } }, QS)
-    TestRunner:assertTrue(words():find("| Text Selection: Default | Language: English | Privacy & Data |", 1, true) ~= nil
-        and words():find("| Browse… |", 1, true) ~= nil, words())
+    TestRunner:assertTrue(words():find("| Language: English | Dictionary: English ↵T | Translate: English ↵ | D.Bypass: Off | H.Bypass: Off "
+        .. "| Text Selection: Default | Privacy & Data |", 1, true) ~= nil and words():find("| Browse… |", 1, true) ~= nil, words())
 end)
 
 -- The rows of a panel, "==" for a line
@@ -398,15 +398,15 @@ end)
 TestRunner:test("two to a row; at the left, a last one alone stands in the middle", function()
     Panels.show(plugin(), QS)
     local rows = top().buttons
-    TestRunner:assertEqual(#rows, 10)
+    TestRunner:assertEqual(#rows, 12)
     TestRunner:assertEqual(#rows[1], 2)
     TestRunner:assertEqual(rows[1][1].align, "left", "Quick Settings is at the left as shipped")
-    TestRunner:assertEqual(#rows[7], 0, "a line between what is set and what is opened")
-    TestRunner:assertEqual(#rows[10], 1)
-    TestRunner:assertEqual(rows[10][1].align, "center")
+    TestRunner:assertEqual(#rows[9], 0, "a line between what is set and what is opened")
+    TestRunner:assertEqual(#rows[12], 1)
+    TestRunner:assertEqual(rows[12][1].align, "center")
     Panels.show(plugin{ features = { panels = { { id = QS, left = false } } } }, QS)
     TestRunner:assertTrue(top().buttons[1][1].align == nil)
-    TestRunner:assertTrue(top().buttons[10][1].align == nil)
+    TestRunner:assertTrue(top().buttons[12][1].align == nil)
     Panels.show(plugin{ book = BOOK }, QA)
     TestRunner:assertTrue(top().buttons[1][1].align == nil, "Quick Actions is not")
     Panels.show(plugin{ book = BOOK, features = { panels = { { id = QA, left = true } } } }, QA)

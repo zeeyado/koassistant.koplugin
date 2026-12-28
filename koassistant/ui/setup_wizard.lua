@@ -1514,7 +1514,7 @@ function SetupWizard.stepPanels(plugin, ctx, next_step)
     ask(ctx, {
         title = topicLabel("panels"),
         text = {
-            _("The panel has a new, shorter set of tiles: what you change while reading. Behind Browse… and More Settings… is the rest."),
+            _("The panel has a new, shorter set of tiles: what you change while reading. Behind Browse… and More Settings… is the rest. Long-press a tile to move or remove it."),
             _("You had arranged yours, so it is as you left it. The new set would take its place."),
         },
         rows = {
@@ -1633,6 +1633,7 @@ function SetupWizard.stepFinish(plugin, ctx, next_step)
     if not ctx.update then
         after[1] = SetupWizard.tryLine(probeRaw(plugin, "provider") == true,
             plugin.ui ~= nil and plugin.ui.document ~= nil)
+        after[2] = _("Quick Settings has more tiles than you may need. Long-press one to move or remove it.")
     end
     if ctx.restart_needed then after[#after + 1] = _("Restart KOReader to finish.") end
     ask(ctx, {

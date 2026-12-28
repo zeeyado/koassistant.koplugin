@@ -93,15 +93,18 @@ function PanelStore.idOf(entry) return type(entry) == "table" and entry.id or en
 
 -- ── What a panel ships with ─────────────────────────────────────────────────
 
--- What is changed while reading has a tile; what is set once, and the lists of
+-- What is changed while reading has a tile of its own, with more of them than one
+-- reader needs: taking one off is a long press. What is set once, and the lists of
 -- what was saved, share one
 local QUICK_SETTINGS = {
     "model", "extended_thinking",
     "behavior", "domain",
     "web_search", "book_tools",
     "quick_answer", "spoiler",
-    "minimal_popup", "long_press",
-    "languages", "text_extraction",
+    "minimal_popup", "languages",
+    "dictionary_language", "translation_language",
+    "d_bypass", "h_bypass",
+    "long_press", "text_extraction",
     "line:1",
     "general_chat", "continue_last_chat",
     "library_actions", "browse",
@@ -487,7 +490,11 @@ function PanelStore.adoptOldLists(settings, features)
         withNew(entries, shipped, have)
         local same = #entries == #shipped
         for i, tile_id in ipairs(shipped) do same = same and entries[i] == tile_id end
-        if not same then PanelStore.setTiles(features, id, entries) end
+        if not same then
+            -- (it knew these too: one of them that ships again some day is nothing new)
+            ownRecord(features, id).seen = shipped
+            PanelStore.setTiles(features, id, entries)
+        end
     end
     local function listAt(key)
         local list = settings:readSetting(key)

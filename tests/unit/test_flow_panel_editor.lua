@@ -279,6 +279,7 @@ TestRunner:test("how a panel is used: a few sentences, a tap, a long press and t
     local text = PanelEditor.HELP
     TestRunner:assertTrue(#text > 150 and #text < 620, #text .. " bytes")
     TestRunner:assertTrue(text:find("Tap", 1, true) ~= nil and text:find("Hold", 1, true) ~= nil and text:find("gear", 1, true) ~= nil)
+    TestRunner:assertTrue(text:find("more tiles than you may need: remove", 1, true) ~= nil, "that there are many on purpose")
     TestRunner:assertTrue(text:find("\226\128\148", 1, true) == nil, "no em dash")
 end)
 

@@ -522,6 +522,8 @@ TestRunner:test("the last window offers Quick Settings and the wizard's other to
     SetupWizard.stepFinish(set_up, { topics = {}, mark_complete = true, page = aPage() })
     TestRunner:assertTrue(more:top().title:find("Try it: select a sentence on the page (long-press and drag) and tap Explain.", 1, true) ~= nil,
         "with a provider and a book open: " .. more:top().title)
+    TestRunner:assertTrue(more:top().title:find("Quick Settings has more tiles than you may need. Long-press one to move or remove it.", 1, true) ~= nil,
+        "said beside the button that opens it: " .. more:top().title)
     more:tap("More choices…")
     TestRunner:assertEqual(#more.stack, 1, "the topics stand over the reader's own page")
     TestRunner:assertEqual(table.concat(more:texts(), " | "), "AI provider: ✓ anthropic | Privacy: not set | Language: not set"
@@ -919,6 +921,7 @@ TestRunner:test("the question about Quick Settings' new tiles: theirs or the new
     local title = ui:top().title
     TestRunner:assertTrue(title:find("Quick Settings\n", 1, true) == 1 and title:find("You had arranged yours, so it is as you left it.", 1, true) ~= nil, title)
     TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
+    TestRunner:assertTrue(title:find("Long-press a tile to move or remove it.", 1, true) ~= nil, title)
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "● Keep mine | ○ Use the new tiles | Skip")
     ui:tap("● Keep mine")
     TestRunner:assertEqual(#PanelStore.tiles(stored.features, "quick_settings"), theirs, "nothing of theirs is touched")

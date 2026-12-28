@@ -37,8 +37,9 @@ After the wizard, complete these steps for the best experience:
 - [ ] **Decide what you share:** your highlights, notes, notebook, book text, library scan and reading habits are on Ask by default, so you can simply answer when an action asks; **Settings → Privacy & Data** sets a kind to Allow or Never for all books. See [Privacy and Data](Privacy-and-Data).
 - [ ] **Set up gestures** (if you skipped the wizard). See [Gestures](#gestures).
 - [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **In menus → Highlight menu**), or in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions**. See [Actions and Menus](Actions-and-Menus).
-- [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**Quick Settings → Text Selection → Dictionary Bypass**). See [Bypass Modes](#bypass-modes).
-- [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**Quick Settings → Text Selection → Highlight Bypass**).
+- [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**D.Bypass** on [Quick Settings](#quick-settings)). See [Bypass Modes](#bypass-modes).
+- [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**H.Bypass** on Quick Settings).
+- [ ] **Make Quick Settings your own:** it comes with more tiles than you may need. Hold one, then **Move** or **Remove from Panel**. See [Arranging a panel](#arranging-a-panel).
 - [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → Language**. See [Languages](Languages).
 - [ ] **Give what you use most a gesture:** any tile of a panel, an action or a setting (hold it, then **Gesture…**). See [Gestures for actions](#gestures-for-actions) and [A gesture for a tile](#a-gesture-for-a-tile).
 - [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
@@ -59,7 +60,7 @@ Give each a gesture for one-tap access (**Gesture…** behind its gear, or [Gest
 
 ### Quick Settings
 
-Assign **KOAssistant: Quick Settings** to a gesture for one-tap access to the settings you change most.
+Assign **KOAssistant: Quick Settings** to a gesture for one-tap access to the settings you change most. It comes with more tiles than you may need: hold one to move it or to take it off, and **Add a Tile…** behind the gear brings it back ([Arranging a panel](#arranging-a-panel)).
 
 A gesture works on the reading screen and in the file browser. A full page of KOAssistant's covers both (the Book Hub, a Group Hub and the Groups list, the X-Ray browser, Chat History, the notebooks list, the artifact browser, the picture gallery), so each such page's ☰ menu ends with a **Quick Settings** row that opens the panel over the page.
 
@@ -74,8 +75,10 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
 - **Spoiler Protection:** turn it on or off globally.
 - **Minimal Popup:** turn the small popup beside your text on or off ([Minimal Popup](Chat-Windows#minimal-popup)).
-- **Text Selection:** what happens when you select text. **Default** is KOReader's dictionary for a single word and its highlight menu for more, **Bypass** means that an action runs at once. A tap opens the window with both bypasses ([Text Selection](#text-selection)).
 - **Language:** the language the AI answers in, the one it translates into and the one it explains words in, with the way to the open book's own languages, to Translate Settings and to Dictionary Settings. The list behind **Answers** starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)).
+- **Dictionary and Translate:** the language words are explained in and the one Translate writes in; a sign after it says which other language it follows ([Languages](Languages#the-ais-languages)). Hold either for its other settings.
+- **D.Bypass and H.Bypass:** the two [bypasses](#bypass-modes), each turned on and off with one tap: a single word, or a longer selection, then runs an action at once. Hold one to pick the action.
+- **Text Selection:** what happens when you select text. **Default** is KOReader's dictionary for a single word and its highlight menu for more, **Bypass** means that an action runs at once. A tap opens the window with both bypasses ([Text Selection](#text-selection)).
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). It opens on the open book's tab, or on the values for all books when no book is open. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **General Chat/Action:** start a context-free conversation or run a general action.
 - **Continue Last Chat:** resume your most recent conversation.
@@ -89,7 +92,7 @@ While something runs in the background or waits to be opened, a **Background tas
 
 With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
 
-The panel's gear icon adds tiles, arranges them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel). What stands behind one of these tiles can have a tile of its own there too: **Provider**, **H.Bypass** and **D.Bypass** (the two [bypasses](#bypass-modes), each turned on and off with one tap), **Answer Language**, **Translate**, **Dictionary**, **Chat History**, **Notebooks**, **Artifacts**, **Generated Images** and **Groups**. **Manage Actions** can stand there as well.
+The panel's gear icon adds tiles, arranges them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel). What stands behind one of these tiles can have a tile of its own there too: **Provider**, **Answer Language**, **Chat History**, **Notebooks**, **Artifacts**, **Generated Images** and **Groups**. **Manage Actions** can stand there as well.
 
 ### Quick Actions
 
@@ -332,7 +335,7 @@ An action you pick stays picked while its bypass is off. The window has no setti
 
 **Bypass (not running)** means that this action is **Do nothing**, under which no text can be selected. Turning a bypass on then offers to change it ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
 
-To turn a bypass on and off with one tap, put its own tile on a panel, **D.Bypass** or **H.Bypass** ([Arranging a panel](#arranging-a-panel)), or give it a gesture ([Gesture Toggles](#gesture-toggles)).
+To turn a bypass on and off with one tap, use its own tile on Quick Settings, **D.Bypass** or **H.Bypass**, or give it a gesture ([Gesture Toggles](#gesture-toggles)).
 
 ### Highlight Bypass
 
@@ -342,9 +345,9 @@ Skip the highlight menu when you select text. Useful when you always want the sa
 2. Instead of the highlight menu, the AI action runs immediately.
 3. The response appears in the action's own view: translations land in the minimal popup next to your selection (a long one scrolls there, and a tap opens Translate View), and most other actions use the full chat viewer. See [Chat Windows](Chat-Windows).
 
-Turn it on with **Quick Settings → [Text Selection](#text-selection) → Highlight Bypass**, or in **Settings → Text Selection → Highlight Bypass**.
+Turn it on with **H.Bypass** on [Quick Settings](#quick-settings), or in **Settings → Text Selection → Highlight Bypass**.
 
-It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (KOReader's gear menu → Taps and gestures → Long-press on text). KOReader's setting is not changed. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, a gesture for the bypass is all you need ([Gesture Toggles](#gesture-toggles)), or its own tile, **H.Bypass**, on a panel. Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
+It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (KOReader's gear menu → Taps and gestures → Long-press on text). KOReader's setting is not changed. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, the **H.Bypass** tile or a gesture for the bypass is all you need ([Gesture Toggles](#gesture-toggles)). Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
 
 The bypass steps aside in four cases:
 
@@ -355,7 +358,7 @@ The bypass steps aside in four cases:
 
 ### Dictionary Bypass
 
-Selecting a word skips KOReader's dictionary popup and runs your chosen AI action instead. Turn it on with **Quick Settings → [Text Selection](#text-selection) → Dictionary Bypass**, or in **Settings → Dictionary → Dictionary Bypass**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
+Selecting a word skips KOReader's dictionary popup and runs your chosen AI action instead. Turn it on with **D.Bypass** on [Quick Settings](#quick-settings), or in **Settings → Dictionary → Dictionary Bypass**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Choosing the Bypass Action
 

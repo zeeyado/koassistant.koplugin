@@ -519,6 +519,7 @@ end
 --- How a panel is used, in a few sentences (B808).
 PanelEditor.HELP = _("Tap a tile to change it, to open what it names, or to run the action.")
     .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to give it a gesture, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
+    .. "\n\n" .. _("The panels come with more tiles than you may need: remove what you do not use.")
     .. "\n\n" .. _("The gear adds tiles (settings, actions, pages, chats and KOReader's own functions), arranges them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
 
 --- The menu behind a panel's gear.
