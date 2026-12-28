@@ -2280,6 +2280,17 @@ function BookSettings.layerOf(doc_settings, key)
     return nil
 end
 
+--- A value in words, for a button or a row that is not a picker of it: with the place
+--- it comes from beside it ("On (book)", "On (group)", "On (folder)"), and alone where
+--- it is the one for all books.
+--- @param label string
+--- @param key string|table
+function BookSettings.withPlace(label, doc_settings, key)
+    local layer = BookSettings.layerOf(doc_settings, key)
+    if not layer then return label end
+    return T(BookSettings.byPlace(layer, _("%1 (book)"), _("%1 (group)"), _("%1 (folder)")), label)
+end
+
 --- What a pick of "Follow global" writes: nothing, or, where the folder gives a
 --- value, the mark that passes it by (BookStore.globalMarker).
 function BookSettings.globalPick(doc_settings, key)
@@ -2497,13 +2508,16 @@ end
 --- @param spec table see showLayeredPicker
 --- @param opts table likewise
 --- @param host table the window:
----   target     "book" | "global" | nil: the tab (nil = the book's where it has a value of its own)
+---   target     "book" | "global" | nil: the tab (nil = the one that holds what counts:
+---              the book's where it has or follows a value, or something else of the
+---              book's decides; else Global)
 ---   setTarget  function(target): the other tab was tapped
 ---   close      function: off the screen, for what opens in its place
 ---   leave      function|nil: at a pick, before anything else (a window that a pick closes)
 ---   done       function|nil: at the end of a pick
 ---   on_close   function|nil: what a picker opened from here comes back to
----   beside     true: up to three values stand side by side
+---   beside     true: the window has more under these rows (a long press's): up to three
+---              values stand side by side, and a black line ends what the tabs hold
 --- @return table rows
 --- @return table ctx what the spec's own functions are handed
 function BookSettings.layeredRows(spec, opts, host)
@@ -2528,10 +2542,10 @@ function BookSettings.layeredRows(spec, opts, host)
     if not spec.rows then book_val = specHeld(spec, doc_settings) end
     local global_val = spec.global and spec.global(features)
 
-    -- Default to "book" only when the book already has an override (a list
-    -- screen: whenever there is a book), else "global".
+    -- The tab that holds what counts (a list screen: the book's whenever there is one)
     local target = spec.book_only and "book" or host.target
-        or (doc_settings and (spec.rows or book_val ~= nil) and "book")
+        or (doc_settings and (spec.rows or book_val ~= nil
+            or spec.decided and spec.decided(doc_settings, features)) and "book")
         or "global"
     local is_book_target = doc_settings ~= nil and target == "book"
 
@@ -2636,7 +2650,34 @@ function BookSettings.layeredRows(spec, opts, host)
     if spec.bottom_rows then
         for _idx, row in ipairs(spec.bottom_rows(ctx)) do table.insert(buttons, row) end
     end
+    if host.beside and doc_settings and not spec.book_only then buttons[#buttons].tabs_end = true end
     return buttons, ctx
+end
+
+--- A tap on a switch a book can have its own value of (a panel's tile, the highlight
+--- menu's Quick Answer): what the button shows is turned over where it is kept, in the
+--- open book where that has its own, else for all books. A value the book has from its
+--- group or its folder, or that follows from something else about it, is not a tap's to
+--- change: nothing is written then, and the button opens the window of its long press,
+--- which says where the value comes from.
+--- @param spec table see showLayeredPicker
+--- @param doc_settings table|nil the open book's settings
+--- @param on boolean what the button shows now
+--- @return boolean whether it was turned over
+function BookSettings.turnOver(spec, plugin, doc_settings, on)
+    local layer = nil
+    if specHeld(spec, doc_settings) ~= nil then
+        layer = (spec.layer_of or BookSettings.layerOf)(doc_settings, spec.key)
+    end
+    if layer == "group" or layer == "folder"
+            or spec.decided and spec.decided(doc_settings, plugin.settings:readSetting("features") or {}) then
+        return false
+    end
+    -- (the write is the one of a pick on that tab)
+    local ctx = select(2, BookSettings.layeredRows(spec, { plugin = plugin, doc_settings = doc_settings },
+        { target = layer and "book" or "global" }))
+    ctx.pick(not on)
+    return true
 end
 
 --- Canonical two-layer picker engine (book_global_consolidation_plan.md P1,
@@ -2687,6 +2728,9 @@ end
 --   option_extra optional fn(ctx, value, selected) -> button|nil appended to
 --                that option's row (inline dials, e.g. the context amount)
 --   on_commit    optional fn(plugin, is_book_target) extra hook after any write
+--   decided      optional fn(doc_settings, features) -> true while the value in effect
+--                follows from something else about the book (spoiler protection: its
+--                Type, its being finished)
 --   rows         optional fn(ctx) -> button rows: a LIST screen under the same
 --                tabs (several settings at the tab's layer, each row opening
 --                its own picker and coming back through ctx.reopen; the
@@ -3144,38 +3188,14 @@ function BookSettings.showQuickAnswerDefault(opts)
     BookSettings.showLayeredPicker(BookSettings.quickAnswerSpec(), opts)
 end
 
---- Whether a book has a value of its own under a per-book key, which the one for
--- all books does not reach.
--- @param doc_settings table|nil the book's settings
-function BookSettings.hasOwn(doc_settings, key)
-    doc_settings = BookStore.wrap(doc_settings)
-    return doc_settings ~= nil and doc_settings:readSetting(key) ~= nil
-end
-
---- After a tap on a button that turns something over for all books (the on/off
--- tiles of Quick Settings, the highlight menu's Quick Answer): where the open
--- book has a value of its own nothing changes on the button, so a line says
--- where the tap went.
--- @param doc_settings table|nil the open book's settings
--- @param key string the per-book key
-function BookSettings.sayBookKeepsOwn(doc_settings, key)
-    if not BookSettings.hasOwn(doc_settings, key) then return end
-    UIManager:show(require("ui/widget/notification"):new{
-        -- (a notice is one line: KOReader cuts it at about sixty letters)
-        text = _("Changed for all other books. Long-press for this one."),
-        timeout = 3,
-    })
-end
-
 --- The Quick Answer switch as a button, one way for the panels' tile and the
--- highlight menu's button (B1051): the value in effect, with "(book)" where the
--- open book has one of its own.
+-- highlight menu's button (B1051): the value in effect, and whose it is.
 -- @param doc_settings table|nil the open book's settings
 -- @return string
 function BookSettings.quickAnswerValue(doc_settings, features)
-    local value = BookSettings.resolveQuickAnswerDefault(doc_settings, features) and _("On") or _("Off")
-    if BookSettings.hasOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER) then value = value .. _(" (book)") end
-    return value
+    return BookSettings.withPlace(
+        BookSettings.resolveQuickAnswerDefault(doc_settings, features) and _("On") or _("Off"),
+        doc_settings, BookSettings.KEY_QUICK_ANSWER)
 end
 
 --- The button's words. The ⚡ before them is the caller's (the panels and the
@@ -3184,17 +3204,13 @@ function BookSettings.quickAnswerLabel(doc_settings, features)
     return T(_("Quick Answer: %1"), BookSettings.quickAnswerValue(doc_settings, features))
 end
 
---- A tap on it: the value for all books turns over, as every on/off tile of
--- Quick Settings does.
+--- A tap on it (turnOver).
 -- @param plugin table the plugin's instance
 -- @param doc_settings table|nil the open book's settings
+-- @return boolean false: the button opens its window
 function BookSettings.toggleQuickAnswer(plugin, doc_settings)
-    local f = plugin.settings:readSetting("features") or {}
-    f.quick_answer_default = f.quick_answer_default ~= true
-    plugin.settings:saveSetting("features", f)
-    plugin.settings:flush()
-    plugin:updateConfigFromSettings()
-    BookSettings.sayBookKeepsOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER)
+    return BookSettings.turnOver(BookSettings.quickAnswerSpec(), plugin, doc_settings,
+        BookSettings.resolveQuickAnswerDefault(doc_settings, plugin.settings:readSetting("features") or {}))
 end
 
 --- Spoiler protection as a two-layer setting. Book: Follow global / On / Off
@@ -3220,6 +3236,10 @@ function BookSettings.spoilerSpec()
         key = BookSettings.KEY_SPOILER_FREE,
         field = "spoiler_free_chat",
         global = function(f) return f.spoiler_free_chat ~= false end,
+        decided = function(ds, f)
+            local reason = BookSettings.resolveSpoilerPosture(ds, f).reason
+            return reason == "type" or reason == "finished"
+        end,
         options = ON_OFF,
         on_commit = function(plugin)
             -- 50(f): spoiler posture may have flipped — let X-Ray promotion
@@ -3239,8 +3259,8 @@ function BookSettings.showSpoilerFree(opts)
     BookSettings.showLayeredPicker(BookSettings.spoilerSpec(), opts)
 end
 
--- The domain a request answers from (Domain & Type has it with the door to the
--- Type). A book's "_none" = none, whatever all books have.
+-- The domain a request answers from, a value a book can have its own of (Domain & Type
+-- has it with the door to the Type). A book's "_none" = none, whatever all books have.
 local function domainSpec(features)
     local for_all, for_book = { { value = nil, label = _("None") } }, { { value = "_none", label = _("None") } }
     for _idx, domain in ipairs(DomainLoader.getSortedDomains(features.custom_domains or {})) do
@@ -3256,6 +3276,17 @@ local function domainSpec(features)
         options = for_all,
         book_options = for_book,
     }
+end
+
+--- Domain picker (For this book ↔ Global): a tap on the panels' tile. With a book open it
+-- comes up on the book's own tab, also where the book follows the one for all books: a
+-- domain is what a text is about.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showDomainPicker(opts)
+    local through = {}
+    for k, v in pairs(opts) do through[k] = v end
+    through.target_override = opts.target_override or "book"
+    BookSettings.showLayeredPicker(domainSpec(opts.plugin.settings:readSetting("features") or {}), through)
 end
 
 -- What the text is, as a row
@@ -6138,7 +6169,9 @@ end
 -- Settings. Each row shows the per-book value (or "Follow global (X)") and opens a language
 -- picker (Follow global / a language from the list / Custom… / Cancel). Stored values are
 -- language ids (same as the global pickers), so the request pipeline treats them identically.
--- @param opts table: { plugin, ui, document_path, on_close }
+-- @param opts table: { plugin, ui, document_path, on_close, only }
+--   only: the list of one of the three alone, by its key (KEY_RESPONSE_LANG,
+--   KEY_TRANSLATION_LANG, KEY_DICTIONARY_LANG); on_close runs once that is closed
 function BookSettings.showLanguageConfig(opts)
     opts = opts or {}
     local plugin = opts.plugin
@@ -6161,6 +6194,14 @@ function BookSettings.showLanguageConfig(opts)
         if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
     end
     local function dot(active) return active and "● " or "○ " end
+    -- What a list goes back to: this screen, or what it was opened from alone
+    local function back()
+        if not opts.only then
+            BookSettings.showLanguageConfig(opts)
+        elseif on_close then
+            on_close()
+        end
+    end
 
     -- Free-text custom language (matches the global picker's "Custom language…" input).
     local function editCustom(key, dialog_title)
@@ -6171,7 +6212,7 @@ function BookSettings.showLanguageConfig(opts)
             input = doc_settings:readSetting(key) or "",
             input_hint = _("Language name (e.g. Spanish)"),
             buttons = {{
-                { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
+                { text = _("Cancel"), id = "close", callback = function() UIManager:close(input); back() end },
                 {
                     text = _("Save"),
                     is_enter_default = true,
@@ -6182,7 +6223,7 @@ function BookSettings.showLanguageConfig(opts)
                         doc_settings:flush()
                         syncConfig()
                         UIManager:close(input)
-                        BookSettings.showLanguageConfig(opts)
+                        back()
                     end,
                 },
             }},
@@ -6211,7 +6252,7 @@ function BookSettings.showLanguageConfig(opts)
             doc_settings:flush()
             syncConfig()
             UIManager:close(picker)
-            BookSettings.showLanguageConfig(opts)
+            back()
         end
         local rows, layer = followRows(key, global_display, Languages.getDisplay, setVal)
         for _i, id in ipairs(Languages.getAllIds()) do
@@ -6221,9 +6262,8 @@ function BookSettings.showLanguageConfig(opts)
         table.insert(rows, {{ text = _("Custom…"),
             callback = function() UIManager:close(picker); editCustom(key, dialog_title) end }})
         table.insert(rows, {{ text = _("Cancel"), id = "close",
-            callback = function() UIManager:close(picker); BookSettings.showLanguageConfig(opts) end }})
-        picker = ButtonDialog:new{ title = dialog_title, buttons = rows,
-            tap_close_callback = function() BookSettings.showLanguageConfig(opts) end }
+            callback = function() UIManager:close(picker); back() end }})
+        picker = ButtonDialog:new{ title = dialog_title, buttons = rows, tap_close_callback = back }
         UIManager:show(picker)
     end
 
@@ -6316,29 +6356,26 @@ function BookSettings.showLanguageConfig(opts)
         end
     end
 
-    local cur_r = doc_settings:readSetting(BookSettings.KEY_RESPONSE_LANG)
-    local cur_t = doc_settings:readSetting(BookSettings.KEY_TRANSLATION_LANG)
-    local cur_d = doc_settings:readSetting(BookSettings.KEY_DICTIONARY_LANG)
-
-    local buttons = {
-        {{ text = T(_("AI response language: %1"), langLabel(BookSettings.KEY_RESPONSE_LANG, cur_r, response_display)),
-            callback = function()
-                showLangPicker(BookSettings.KEY_RESPONSE_LANG,
-                    BookSettings.byPlace(opts.scope, _("AI response language (this book)"),
-                        _("AI response language (this group)"), _("AI response language (this folder)")), response_display)
-            end }},
-        {{ text = T(_("Translation language: %1"), langLabel(BookSettings.KEY_TRANSLATION_LANG, cur_t, gdisp(global_trans))),
-            callback = function()
-                showLangPicker(BookSettings.KEY_TRANSLATION_LANG,
-                    BookSettings.byPlace(opts.scope, _("Translation language (this book)"),
-                        _("Translation language (this group)"), _("Translation language (this folder)")), gdisp(global_trans))
-            end }},
-        {{ text = T(_("Dictionary language: %1"), langLabel(BookSettings.KEY_DICTIONARY_LANG, cur_d, gdisp(global_dict))),
-            callback = function()
-                showLangPicker(BookSettings.KEY_DICTIONARY_LANG,
-                    BookSettings.byPlace(opts.scope, _("Dictionary language (this book)"),
-                        _("Dictionary language (this group)"), _("Dictionary language (this folder)")), gdisp(global_dict))
-            end }},
+    -- The three languages the AI writes in: a row each
+    local buttons = {}
+    for _idx, lang in ipairs({
+        { key = BookSettings.KEY_RESPONSE_LANG, row = _("AI response language: %1"), for_all = response_display,
+            title = BookSettings.byPlace(opts.scope, _("AI response language (this book)"),
+                _("AI response language (this group)"), _("AI response language (this folder)")) },
+        { key = BookSettings.KEY_TRANSLATION_LANG, row = _("Translation language: %1"), for_all = gdisp(global_trans),
+            title = BookSettings.byPlace(opts.scope, _("Translation language (this book)"),
+                _("Translation language (this group)"), _("Translation language (this folder)")) },
+        { key = BookSettings.KEY_DICTIONARY_LANG, row = _("Dictionary language: %1"), for_all = gdisp(global_dict),
+            title = BookSettings.byPlace(opts.scope, _("Dictionary language (this book)"),
+                _("Dictionary language (this group)"), _("Dictionary language (this folder)")) },
+    }) do
+        if opts.only == lang.key then return showLangPicker(lang.key, lang.title, lang.for_all) end
+        buttons[#buttons + 1] = {{
+            text = T(lang.row, langLabel(lang.key, doc_settings:readSetting(lang.key), lang.for_all)),
+            callback = function() showLangPicker(lang.key, lang.title, lang.for_all) end,
+        }}
+    end
+    buttons[#buttons + 1] =
         {{ text = T(_("Book text language: %1"), (function()
                 local cur_x = doc_settings:readSetting(BookSettings.KEY_TEXT_LANG)
                 if cur_x == nil or cur_x == "" then
@@ -6348,12 +6385,11 @@ function BookSettings.showLanguageConfig(opts)
                 local own = BookSettings.textLanguageLabel(cur_x, metadata_language)
                 return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_TEXT_LANG, own) or own
             end)()),
-            callback = showTextLangPicker }},
-        {{ text = _("Close"), id = "close", callback = function()
-            closeDialog()
-            if on_close then on_close() end
-        end }},
-    }
+            callback = showTextLangPicker }}
+    buttons[#buttons + 1] = {{ text = _("Close"), id = "close", callback = function()
+        closeDialog()
+        if on_close then on_close() end
+    end }}
 
     -- Who translates, for this book (a group and a folder hold no such value):
     -- right under the translation language it goes with

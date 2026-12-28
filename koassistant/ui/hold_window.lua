@@ -130,6 +130,9 @@ function HoldWindow.show(spec)
                     beside = true,
                 })
             rows = layered
+            -- (it stays on the tab it came up on, also where a pick there leaves the book
+            -- nothing of its own)
+            target = ctx.is_book_target and "book" or "global"
             local note = spec.layered.spec.note and spec.layered.spec.note(ctx)
             if note then words = words and words .. "\n" .. note or note end
         end

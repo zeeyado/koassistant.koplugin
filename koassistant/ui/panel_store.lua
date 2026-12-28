@@ -132,6 +132,9 @@ local QUICK_SETTINGS_BEFORE = {
 -- new to a list that was arranged while those came with the panel
 local IN_PLACE_OF = { long_press = "h_bypass", languages = "language", browse = "chat_history" }
 
+-- A tile that was made one with another: a panel that keeps it shows that one
+local NOW = { language = "languages" }
+
 -- (after the actions)
 local QUICK_ACTIONS = {
     "translate_page", "select_from_page",
@@ -255,8 +258,12 @@ end
 function PanelStore.tiles(features, id)
     local record = recordOf(features, id)
     if not (record and type(record.tiles) == "table") then return PanelStore.shipped(id) end
-    local entries = {}
-    for i, entry in ipairs(record.tiles) do entries[i] = entry end
+    local entries, have = {}, setOf(record.tiles)
+    for _idx, entry in ipairs(record.tiles) do
+        local now = NOW[entry]
+        -- (where that one stands on it too, once)
+        if not (now and have[now]) then entries[#entries + 1] = now or entry end
+    end
     return withNew(entries, PanelStore.shipped(id), setOf(entries, record.seen or {}))
 end
 

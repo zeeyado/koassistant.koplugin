@@ -435,6 +435,24 @@ TestRunner:test("a long list of boxes to tick stands two to a row, a mark on eac
         -- (a short one is one to a row, as before)
         plugin:showQuickSettingsPopup("Actions", items(12), false)
         eq(said(rec:top()):sub(1, 40), ("Action 1 | " .. TICK .. "Action 2 | " .. TICK .. "Action 3 | "):sub(1, 40))
+        -- a row that is no box (Add Custom Language...) has a row to itself and no mark
+        local long = items(14)
+        table.insert(long, 1, { text = "Another one…", callback = function() end })
+        plugin:showQuickSettingsPopup("Actions", long, false)
+        eq(#rec:top().buttons[1], 1)
+        eq(rec:top().buttons[1][1].text .. " | " .. rec:top().buttons[2][1].text, "Another one… | ○ Action 1")
+        -- a list that scrolls stays where it was
+        rec:top().getScrolledOffset = function() return { x = 0, y = 420 } end
+        local at
+        local new = package.loaded["ui/widget/buttondialog"].new
+        package.loaded["ui/widget/buttondialog"].new = function(class, o)
+            local w = new(class, o)
+            w.setScrolledOffset = function(_self, offset) at = offset.y end
+            return w
+        end
+        rec:top().buttons[5][1].callback()
+        package.loaded["ui/widget/buttondialog"].new = new
+        eq(at, 420, "ticked far down, the list is still there")
     end)
 end)
 

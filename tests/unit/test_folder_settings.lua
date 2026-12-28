@@ -8,6 +8,9 @@ screens over it, driven through the real code with the dialogs recorded.
   folders above, the value for all books; "Follow global" passes a folder by
 - a Never of a folder holds for a book nobody has opened
 - the pickers for a book, a group and a folder: the rows, the marks, what a pick writes
+- a tap on a switch (BookSettings.turnOver): the book's own value or the one for all
+  books, nothing where a group, a folder or something else about the book says it; and
+  the words beside a value that say whose it is
 - a folder moved, gone, chosen again; the doors
 - main.lua's own part, cut from the source and run: the spacing picker, Cancel after
   Automatic X-Ray was turned on, the question about a folder that is gone
@@ -363,6 +366,101 @@ test("the counts: a book's own settings and the group's, not what a folder gives
     eq(BS.countCustomized(ds, { SPOILER, DOMAIN }), 0)
     ds:saveSetting(DOMAIN, BookStore.globalMarker())
     eq(BS.countCustomized(ds, { SPOILER, DOMAIN }), 1, "passing the folder by is a pick")
+end)
+
+-- The switches of the panels that a book can have its own value of, as a tap finds them
+local SWITCHES = {
+    { name = "Web Search", spec = BS.webSearchSpec, key = BS.KEY_WEB_SEARCH,
+        on = function(ds) return BS.resolveWebSearch(ds, features) end },
+    { name = "Text Search", spec = BS.textSearchSpec, key = BS.KEY_TOOLS,
+        on = function(ds) return (BS.resolveBookTools(ds, features)) end },
+    { name = "Quick Answer", spec = BS.quickAnswerSpec, key = BS.KEY_QUICK_ANSWER,
+        on = function(ds) return BS.resolveQuickAnswerDefault(ds, features) end },
+    { name = "Spoiler Protection", spec = BS.spoilerSpec, key = SPOILER,
+        on = function(ds) return BS.resolveSpoilerPosture(ds, features).protected end },
+}
+
+test("a tap on a switch turns over what it shows, where that is kept: the book's own value, else the one for all books", function()
+    for _idx, one in ipairs(SWITCHES) do
+        fresh()
+        local function tap(ds) return BS.turnOver(one.spec(), plugin, ds, one.on(ds)) end
+        local function said(ds) return BS.withPlace(one.on(ds) and "On" or "Off", ds, one.key) end
+        -- no book open
+        local was = one.on(nil)
+        eq(tap(nil), true, one.name)
+        eq(one.on(nil), not was, one.name .. ": for all books")
+        eq(said(nil), was and "Off" or "On", one.name)
+        -- a book with nothing of its own: likewise, and it still has nothing
+        local ds = bookOf("/lib/a.pdf")
+        eq(tap(ds), true)
+        eq(one.on(nil), was, one.name .. ": for all books again")
+        eq(ds:readRaw(one.key), nil, one.name)
+        eq(said(ds), was and "On" or "Off", one.name .. ": nothing beside it")
+        -- its own value: turned over there, as often as wanted, and nothing else changes
+        ds:saveSetting(one.key, not was)
+        eq(said(ds), (was and "Off" or "On") .. " (book)", one.name)
+        eq(tap(ds), true)
+        eq(said(ds), (was and "On" or "Off") .. " (book)", one.name)
+        eq(tap(ds), true)
+        eq(ds:readRaw(one.key), not was, one.name)
+        eq(one.on(nil), was, one.name .. ": the one for all books stays as it is")
+    end
+end)
+
+test("a value from the book's group or folder is no tap's to change: nothing is written, and the words say whose it is", function()
+    for _idx, one in ipairs(SWITCHES) do
+        fresh({ ["/lib/Papers"] = { [one.key] = false } })
+        local before = {}
+        for k, v in pairs(features) do before[k] = v end
+        local function unchanged(what)
+            for k, v in pairs(features) do eq(v, before[k], one.name .. ", " .. what .. ": " .. k) end
+        end
+        local function try(ds) return BS.turnOver(one.spec(), plugin, ds, one.on(ds)) end
+        local ds = bookOf("/lib/Papers/a.pdf")
+        eq(try(ds), false, one.name)
+        eq(ds:readRaw(one.key), nil)
+        eq(FolderSettings.get("/lib/Papers", one.key), false)
+        unchanged("the folder's")
+        eq(BS.withPlace("Off", ds, one.key), "Off (folder)", one.name)
+        -- passed by with Follow global: the value for all books again, which a tap changes
+        ds:saveSetting(one.key, BookStore.globalMarker())
+        eq(BS.withPlace("On", ds, one.key), "On", one.name)
+        local was = one.on(ds)
+        eq(try(ds), true, one.name)
+        eq(one.on(nil), not was)
+        ok(BookStore.isGlobalMarker(ds:readRaw(one.key)), one.name .. ": the book still follows it")
+        eq(try(ds), true)
+        -- its group's
+        local g = BookGroups.create("Course")
+        BookGroups.addBook(g.id, "/other/b.epub")
+        BookGroups.setSetting(g.id, one.key, false)
+        ds = bookOf("/other/b.epub")
+        ds:saveSetting(one.key, BookStore.marker(g.id))
+        for k in pairs(before) do before[k] = nil end
+        for k, v in pairs(features) do before[k] = v end
+        eq(try(ds), false, one.name)
+        ok(BookStore.isMarker(ds:readRaw(one.key)), one.name .. ": the book still follows its group")
+        eq(BookGroups.getSetting(g.id, one.key), false, one.name)
+        unchanged("the group's")
+        eq(BS.withPlace("Off", ds, one.key), "Off (group)", one.name)
+    end
+end)
+
+test("Spoiler Protection: what follows from the Type or from being finished is no tap's to change either", function()
+    fresh()
+    local ds = bookOf("/lib/a.pdf")
+    local function try() return BS.turnOver(BS.spoilerSpec(), plugin, ds, BS.resolveSpoilerPosture(ds, features).protected) end
+    ds:saveSetting(BS.KEY_TYPE, "paper")
+    eq(try(), false, "a paper has nothing to spoil")
+    eq(features.spoiler_free_chat, true)
+    eq(ds:readRaw(SPOILER), nil)
+    -- (whatever the book has of its own)
+    ds:saveSetting(SPOILER, true)
+    eq(try(), false)
+    eq(ds:readRaw(SPOILER), true)
+    ds:saveSetting(BS.KEY_TYPE, nil)
+    eq(try(), true, "without it, its own value")
+    eq(ds:readRaw(SPOILER), false)
 end)
 
 -- ------------------------------------------------------------------ the folder's own screen

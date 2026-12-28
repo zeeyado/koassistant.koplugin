@@ -105,7 +105,11 @@ function ActionButtons:switch(index)
         end
     else
         tap = function()
-            require("koassistant.books.book_settings").toggleQuickAnswer(plugin, plugin:_openBookDS())
+            if not require("koassistant.books.book_settings").toggleQuickAnswer(plugin, plugin:_openBookDS()) then
+                -- (the book's group or its folder says it: the window has the ways to change that)
+                return require("koassistant.ui.panel_tiles").window(plugin, "quick_answer",
+                    { on_close = changed, back = changed })
+            end
             changed()
         end
     end

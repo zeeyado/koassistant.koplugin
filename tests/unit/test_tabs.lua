@@ -92,7 +92,8 @@ local function tabs(shown)
         { text = "Global", active = shown == 2, callback = function() end },
     }
 end
--- Which lines of the window are its own, "T" where the tabs' frame stands
+-- Which lines of the window are its own, "T" where the tabs' frame stands (or the black
+-- line that ends what they hold)
 local function lines(dialog)
     local out = {}
     for _idx, part in ipairs(dialog.buttontable.container) do
@@ -136,6 +137,34 @@ TestRunner:test("the frame: open at its foot, on a line that runs on under the o
         "the first one: a line from its right side to the border, that side, its head from the border")
     TestRunner:assertEqual(painted(2), "-3,23 102x2 | 99,-4 2x29 | 99,-4 104x2",
         "the last one: the same the other way round")
+end)
+
+TestRunner:test("what the tabs hold ends with a black line under its last row, from border to border, also after a new layout", function()
+    local last = plain("Search Depth")
+    last.tabs_end = true
+    local w = window{ tabs(1), plain("On", "Off"), last, {}, plain("Move", "Remove"), plain("Close") }
+    Tabs.dress(w)
+    TestRunner:assertEqual(lines(w), "T - T - - -", "under the tabs and under their last row; the double line and the rest stay KOReader's")
+    w:init()
+    TestRunner:assertEqual(lines(w), "T - T - - -")
+    local out = {}
+    local bb = { paintRect = function(_bb, x, y, wide, high, color)
+        out[#out + 1] = x .. "," .. y .. " " .. wide .. "x" .. high .. " " .. tostring(color)
+    end }
+    local n = 0
+    for _idx, part in ipairs(w.buttontable.container) do
+        if type(part) == "table" and part.paintTo then
+            n = n + 1
+            if n == 2 then part:paintTo(bb, 0, 72) end
+        end
+    end
+    TestRunner:assertEqual(table.concat(out, " | "), "-3,71 206x2 black", "as thick as the tab's frame, and it ends where KOReader's line does")
+    -- a row that is the only one the tabs hold, and rows above the tabs
+    last = plain("On", "Off")
+    last.tabs_end = true
+    w = window{ plain("Model"), {}, tabs(2), last, plain("Close") }
+    Tabs.dress(w)
+    TestRunner:assertEqual(lines(w), "- - T T -")
 end)
 
 TestRunner:test("a window without tabs, or one that KOReader builds another way, stays as it is", function()

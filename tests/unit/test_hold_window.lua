@@ -309,6 +309,38 @@ TestRunner:test("a setting a book can have its own value of: its tabs, its value
     TestRunner:assertTrue(BookSettings.layeredRows ~= nil)
 end)
 
+TestRunner:test("it comes up on the tab that holds what counts, and stays there when a pick leaves the book nothing of its own", function()
+    local book, features, decided = { own_key = false }, {}, nil
+    local ds = {
+        readSetting = function(_self, key) return book[key] end,
+        saveSetting = function(_self, key, value) book[key] = value end,
+        flush = function() end,
+    }
+    local plugin = {
+        settings = { readSetting = function() return features end, saveSetting = function() end, flush = function() end },
+        updateConfigFromSettings = function() end,
+    }
+    local function look()
+        open{ plugin = plugin, layered = { opts = { plugin = plugin, doc_settings = ds }, spec = {
+            key = "own_key", global = function(f) return f.all_key == true end, field = "all_key",
+            decided = function() return decided end,
+            options = { { value = true, label = "On" }, { value = false, label = "Off" } },
+        } } }
+        return rows()
+    end
+    TestRunner:assertEqual(look(), "[For this book] + Global / ○ Follow global (Off) / ○ On + ● Off / == / Close")
+    tap("○ Follow global (Off)")
+    TestRunner:assertEqual(rows(), "[For this book] + Global / ● Follow global (Off) / ○ On + ○ Off / == / Close",
+        "a next tap here is still this book's")
+    tap("○ On")
+    TestRunner:assertEqual(tostring(book.own_key) .. " " .. tostring(features.all_key), "true nil")
+    book.own_key = nil
+    TestRunner:assertEqual(look(), "For this book + [Global] / ○ On + ● Off / == / Close", "nothing of its own")
+    decided = true
+    TestRunner:assertEqual(look(), "[For this book] + Global / ● Follow global (Off) / ○ On + ○ Off / == / Close",
+        "something else about the book decides")
+end)
+
 UIManager.show, UIManager.close = real_show, real_close
 for name in pairs(package.loaded) do
     if type(name) == "string" and name:find("^koassistant%.") and not loaded_before[name] then package.loaded[name] = nil end

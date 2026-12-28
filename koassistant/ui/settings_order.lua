@@ -143,7 +143,8 @@ SettingsOrder.SETTINGS = {
     }),
     page("minimal_popup_settings", {
         text = _("Minimal Popup"), emoji = "💭",
-        quick = { { "minimal_popup_mode", "minimal_popup_style", "minimal_popup_font_size", "minimal_popup_actions" } },
+        quick = { { "minimal_popup_mode", "minimal_popup_style", "minimal_popup_font_size", "minimal_popup_actions",
+            "dictionary_in_popup" } },
     }, {
         "minimal_popup_mode", "minimal_popup_style", "minimal_popup_font_size", "minimal_popup_actions",
         door("kept_answer_popup"), door("dictionary_in_popup"), "dict_popup_buttons",

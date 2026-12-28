@@ -527,7 +527,7 @@ function TestConstants:runAll()
             { "browse_notebooks", "browse_notebooks", "notebook" },
             { "browse_artifacts", "browse_artifacts", "view_caches" },
             { "book_groups", "book_groups", "book_group" },
-            { "ai_language_settings", "languages", "language" },
+            { "ai_language_settings", "languages" },
             { "translate_settings", "translation_language" },
             { "dictionary_settings", "dictionary_language" },
             { "minimal_popup_settings", "minimal_popup" },
@@ -541,7 +541,7 @@ function TestConstants:runAll()
         -- from one panel to the other: a pair of arrows on both doors, no page's own sign
         self:assertEquals(tile("quick_actions"), Constants.SIGNS.other_panel)
         self:assertEquals(tile("ai_quick_settings"), Constants.SIGNS.other_panel)
-        self:assert(tile("language") ~= tile("translation_language") and tile("language") ~= tile("dictionary_language")
+        self:assert(tile("languages") ~= tile("translation_language") and tile("languages") ~= tile("dictionary_language")
             and tile("translation_language") ~= tile("dictionary_language"), "language, translation and dictionary each have their own")
     end)
 

@@ -14,7 +14,9 @@ here off the screen, in KOReader's own window:
   long press on a tile), and in a window its caller lays out again;
 - in every window with such tabs: a setting a book can have its own value of, Domain &
   Type, the X-Ray's categories, the model of a chat, and Reasoning, whose tabs are the
-  model's and all.
+  model's and all, and which opens on the one that holds what counts;
+- where the window goes on under what the tabs hold, that ends with a black line, to the
+  border on both sides; every other line between two rows is KOReader's gray one.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -88,6 +90,31 @@ local function tabsAre(w, words, shows, what)
 end
 local LEFT, RIGHT = "frame + line", "line + frame"
 
+-- The rows of a window under its tabs that end with a black line, by their first words;
+-- "short" with one that does not run from border to border
+local function blackUnder(w)
+    UIManager:forceRePaint()
+    local box, found, last = w.movable.dimen, {}, nil
+    local from, to = box.x + Size.border.window, box.x + box.w - Size.border.window - 1
+    local near = Size.span.vertical_default + Size.line.thick
+    for i, b in ipairs(S.buttons(w)) do
+        local d = b.button.dimen
+        -- (one for each row; the tabs' own line is drawn above)
+        if i > 2 and d.y ~= last then
+            last = d.y
+            local y = d.y + d.h + Size.span.vertical_default
+            -- (the window's own border lies under its last row)
+            if y + near < box.y + box.h - Size.border.window then
+                local inside = across(d.x + d.w * 0.2, d.x + d.w * 0.8, y, near)
+                if inside then
+                    found[#found + 1] = b.text .. (across(from, to, inside, 0) and "" or " (short)")
+                end
+            end
+        end
+    end
+    return table.concat(found, " | ")
+end
+
 -- ── A setting of a book's own ──
 local function webSearch()
     BookSettings.showLayeredPicker(BookSettings.webSearchSpec(),
@@ -98,6 +125,7 @@ end
 local w = webSearch()
 S.shot("web_search")
 local first = tabsAre(w, "For this book | [Global]", RIGHT, "Web Search opens on what counts for all")
+S.check(blackUnder(w) == "", "nothing but the tabs' rows and Close in it: no black line (" .. blackUnder(w) .. ")")
 S.tap("Global")
 tabsAre(S.top(), "For this book | [Global]", RIGHT, "a tap on the shown one")
 S.tap("For this book")
@@ -119,6 +147,23 @@ do
     S.check(math.abs(side - (below.x + below.w)) <= Size.line.medium, "its side stands over the line between On and Off ("
         .. side .. ", " .. below.x + below.w .. ")")
 end
+-- (Search Depth is a value of the tab's too: the line stands under it, on both tabs)
+S.check(blackUnder(w):find("^Search Depth: [^|]*$") and not blackUnder(w):find("short"),
+    "one black line, under the last row the tabs hold, from border to border: " .. blackUnder(w))
+S.tap("For this book")
+S.shot("long_press_book")
+S.check(blackUnder(S.top()):find("^Search Depth: Follow[^|]*$") and not blackUnder(S.top()):find("short"),
+    "and on the other tab: " .. blackUnder(S.top()))
+S.closeAll()
+PanelTiles.hold(PanelTiles.get(plugin, "quick_answer"), ctx)
+S.settle()
+S.shot("long_press_with_a_row")
+S.check(blackUnder(S.top()) == S.texts(S.top())[3] and S.texts(S.top())[5] == "What It Turns Off…",
+    "a row that is the same on both tabs stands under it: " .. blackUnder(S.top()) .. " (black), " .. table.concat(S.texts(S.top()), " | "))
+S.closeAll()
+PanelTiles.hold(PanelTiles.get(plugin, "languages"), ctx)
+S.settle()
+S.check(blackUnder(S.top()) == "", "a window without tabs has no black line (" .. blackUnder(S.top()) .. ")")
 S.closeAll()
 
 -- ── The windows with rows of their own ──
@@ -143,6 +188,14 @@ tabsAre(S.top(), "For this model | [Global]", RIGHT, "Reasoning")
 S.tap("For this model")
 S.shot("reasoning_model")
 tabsAre(S.top(), "[For this model] | Global", LEFT, "Reasoning of the model")
+S.tap({ "High" })
+tabsAre(S.top(), "[For this model] | Global", LEFT, "a level picked for the model")
+S.closeAll()
+plugin:showReasoningQuickPopup()
+S.settle()
+tabsAre(S.top(), "[For this model] | Global", LEFT, "opened again, it shows what the model has of its own")
+S.tap("Global")
+tabsAre(S.top(), "For this model | [Global]", RIGHT, "the other one tapped")
 S.closeAll()
 
 -- ── Laid out again by its caller ──

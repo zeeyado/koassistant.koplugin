@@ -183,18 +183,24 @@ TestRunner:test("what a touch on text does is one page, with a second door where
     TestRunner:assertEqual(defaults["features.dictionary_bypass_vocab_add"], true)
 end)
 
--- main.lua's list, cut and run
+-- main.lua's lists, cut and run
 local shown = {}
+local custom_box = main_src:find("\nlocal function showAddCustomLanguageDialog(", 1, true)
 local chunk = table.concat({
-    "local UIManager, Notification, T, _, getLanguageDisplay = ...",
+    "local UIManager, Notification, T, _, getLanguageDisplay, REGULAR_LANGUAGES, CLASSICAL_LANGUAGES = ...",
     "local AskGPT = {}",
     cut("buildTranslationLanguageMenu"),
     cut("buildDictionaryLanguageMenu"),
+    cut("refreshTouchMenu"),
+    main_src:sub(custom_box + 1, main_src:find("\nend\n", custom_box, true) + 4),
+    cut("buildInteractionLanguagesSubmenu"),
+    cut("buildAdditionalLanguagesSubmenu"),
     "return AskGPT",
 }, "\n")
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(
     { show = function(_self, widget) shown[#shown + 1] = widget end, close = function() end },
-    { new = function(_self, o) return o end }, T, _, function(lang) return lang end)
+    { new = function(_self, o) return o end }, T, _, function(lang) return lang end,
+    { { id = "English", display = "English" }, { id = "French", display = "Français" } }, { "Latin" })
 
 local function ticked(items)
     local names = {}
@@ -267,6 +273,51 @@ TestRunner:test("Custom...: a typed language is stored, and every way out of its
             TestRunner:assertEqual(back, 2)
             leave("Save", "Frisian")
             TestRunner:assertEqual(store.features[key], "Frisian")
+            TestRunner:assertEqual(back, 3)
+        end
+    end)
+    package.loaded["ui/widget/inputdialog"] = kept_box
+    if not ok then error(err, 0) end
+end)
+
+-- The same of the box in the two lists of the reader's own languages, which the panels open as well
+TestRunner:test("Add Custom Language...: a typed one is ticked, and every way out of its box leads back to a list with it", function()
+    local kept_box, typed = package.loaded["ui/widget/inputdialog"], nil
+    package.loaded["ui/widget/inputdialog"] = { new = function(_self, o)
+        o.getInputText = function() return typed end
+        o.onShowKeyboard = function() end
+        return o
+    end }
+    local ok, err = pcall(function()
+        for name, key in pairs({ buildInteractionLanguagesSubmenu = "interaction_languages",
+                buildAdditionalLanguagesSubmenu = "additional_languages" }) do
+            local p, store = plugin({}, { [name] = AskGPT[name], refreshTouchMenu = AskGPT.refreshTouchMenu,
+                updateConfigFromSettings = function() end })
+            local add
+            for _idx, item in ipairs(p[name](p)) do
+                if item.text == "Add Custom Language..." then add = item end
+            end
+            TestRunner:assertTrue(add.opens_dialog and add.keep_menu_open, name)
+            local menu, back = {}, 0
+            function menu.updateItems() back = back + 1 end
+            local function leave(way, text)
+                typed = text
+                add.callback(menu)
+                for _idx, b in ipairs(shown[#shown].buttons[1]) do
+                    if b.id == way or b.text == way then b.callback() end
+                end
+            end
+            leave("close", "Frisian")
+            TestRunner:assertEqual(store.features[key], nil, name .. ": nothing is stored")
+            TestRunner:assertEqual(back, 1, name .. ": Cancel leads back")
+            leave("Add", "Frisian")
+            TestRunner:assertEqual(table.concat(store.features[key], ", "), "Frisian")
+            TestRunner:assertEqual(back, 2, name .. ": told once")
+            local row_there
+            for _idx, item in ipairs(menu.item_table) do row_there = row_there or item.text == "Frisian" and item.checked_func() end
+            TestRunner:assertEqual(row_there, true, name .. ": the list has it, ticked")
+            leave("Add", "Frisian")
+            TestRunner:assertEqual(#store.features[key], 1, name .. ": once is enough")
             TestRunner:assertEqual(back, 3)
         end
     end)

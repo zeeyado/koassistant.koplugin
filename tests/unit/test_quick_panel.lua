@@ -364,7 +364,8 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         dictionary_settings = "dictionary_language | dictionary_bypass short_selection_words dictionary_in_popup"
             .. " | dictionary_context_mode auto_note_actions",
         -- (the saved answers' switch is on the Settings screen alone: set once)
-        minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size minimal_popup_actions",
+        minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size minimal_popup_actions"
+            .. " dictionary_in_popup",
         -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
         -- own rows are the caller's)
         xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",

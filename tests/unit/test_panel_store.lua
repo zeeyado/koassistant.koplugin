@@ -139,6 +139,25 @@ TestRunner:test("Quick Settings arranged while it shipped with more tiles: it st
     end
 end)
 
+TestRunner:test("a tile that was made one with another: a list that keeps it shows that one, in its place and once", function()
+    TestRunner:assertEqual(tiles(arranged("model", "language", "web_search"), QS), "model languages web_search")
+    TestRunner:assertEqual(tiles(arranged("language", "model", "languages"), QS), "model languages", "both: the one that is left keeps its place")
+    -- (one that knew the first alone, from before the second)
+    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = { "domain", "language" }, seen = BEFORE } } }, QS), "domain languages")
+    -- on every panel, the reader's own too
+    TestRunner:assertEqual(tiles({ panels = { { id = QA, tiles = { "notebook", "language" }, seen = PanelStore.shipped(QA) } } }, QA),
+        "notebook languages")
+    TestRunner:assertEqual(tiles({ panels = { { id = "own_1_2", name = "Mine", tiles = { "language" } } } }, "own_1_2"), "languages")
+    -- reading writes nothing; a change writes the list as it reads
+    local features = arranged("language", "model")
+    PanelStore.tiles(features, QS)
+    TestRunner:assertEqual(line(features.panels[1].tiles), "language model")
+    PanelStore.moveTo(features, QS, "languages")
+    TestRunner:assertEqual(line(features.panels[1].tiles), "model languages")
+    PanelStore.take(features, QS, "languages")
+    TestRunner:assertEqual(tiles(features, QS), "model", "taken off, it stays off")
+end)
+
 -- ── Changing ────────────────────────────────────────────────────────────────
 
 TestRunner:test("put, take: a tile comes last, is there once, and what was taken off stays off", function()
@@ -374,10 +393,12 @@ end)
 TestRunner:test("Quick Settings: what a reader had hidden stays off, also where it ships again, today or in a later version", function()
     local features = moved({ features = { qs_show_h_bypass = false, qs_show_d_bypass = false,
         qs_show_translation_language = false, qs_show_provider = false } })
-    for _idx, id in ipairs({ "h_bypass", "d_bypass", "translation_language", "provider", "long_press", "languages", "browse" }) do
+    for _idx, id in ipairs({ "h_bypass", "d_bypass", "translation_language", "provider", "long_press", "browse" }) do
         TestRunner:assertTrue(not PanelStore.holds(features, QS, id), id .. ": " .. tiles(features, QS))
     end
     TestRunner:assertEqual(#PanelStore.tiles(features, QS), #BEFORE - 4, "and what they had is all there")
+    TestRunner:assertTrue(tiles(features, QS):find(" minimal_popup languages dictionary_language ", 1, true) ~= nil,
+        "Answer Language, which is one tile with Language now, in its place: " .. tiles(features, QS))
     -- (Provider ships with it no more: the list knows it all the same)
     local knows = {}
     for _idx, id in ipairs(features.panels[1].seen) do knows[id] = true end

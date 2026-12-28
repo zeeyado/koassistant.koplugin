@@ -26,6 +26,7 @@ were set to it. Checked here:
 - {response_language} as handlePredefinedPrompt resolves it (its lines cut
   from dialogs.lua and run), and that it names what the system instruction
   says for every request shape
+- The Language screen of a book: its first row, and the list of one language alone
 
 Run: lua tests/unit/test_book_language_answers.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -416,6 +417,81 @@ TestRunner:test("Follow global names the book's language when the setting is on"
         "a group: the primary, " .. row)
 end)
 
+-- The list of one of the three languages alone, as the panels' tiles open it: what it
+-- goes back to at each of its exits is the tile's window or the panel, not this screen
+TestRunner:test("one language's list alone: a pick, Cancel, a tap outside and both ways out of Custom… go back to who opened it", function()
+    local BD, UIManager = package.loaded["ui/widget/buttondialog"], require("ui/uimanager")
+    local saved_new, saved_input = BD.new, package.loaded["ui/widget/inputdialog"]
+    local saved_show, saved_close = UIManager.show, UIManager.close
+    local shown, typed = {}, ""
+    BD.new = function(_self, o) return o end
+    package.loaded["ui/widget/inputdialog"] = { new = function(_self, o)
+        o.getInputText = function() return typed end
+        o.onShowKeyboard = function() end
+        return o
+    end }
+    UIManager.show = function(_um, w) shown[#shown + 1] = w end
+    UIManager.close = function(_um, w)
+        for i = #shown, 1, -1 do if shown[i] == w then table.remove(shown, i) end end
+    end
+    local data, back = { [KRL] = "German" }, 0
+    local ds = {
+        readSetting = function(_s, key) return data[key] end,
+        saveSetting = function(_s, key, value) data[key] = value end,
+        flush = function() end,
+    }
+    local function open(key)
+        shown = {}
+        BookSettings.showLanguageConfig({ doc_settings = ds, document_path = "/books/roman.epub", only = key,
+            on_close = function() back = back + 1 end,
+            plugin = { settings = { readSetting = function() return { interaction_languages = { "English", "German" } } end } } })
+        return shown[1]
+    end
+    local function tap(text)
+        for _idx, row in ipairs(shown[#shown].buttons) do
+            for _j, b in ipairs(row) do
+                if b.text == text then return b.callback() end
+            end
+        end
+        error("no " .. text)
+    end
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(open(KRL).title, "AI response language (this book)", "no screen before it")
+        TestRunner:assertEqual(#shown, 1)
+        tap("● " .. Languages.getDisplay("German"))
+        TestRunner:assertEqual(#shown .. " " .. back, "0 1")
+        open(KRL)
+        tap("○ " .. Languages.getDisplay("French"))
+        TestRunner:assertEqual(data[KRL] .. " " .. #shown .. " " .. back, "French 0 2")
+        open(KRL)
+        tap("Cancel")
+        open(KRL).tap_close_callback()
+        TestRunner:assertEqual(back, 4)
+        open(BookSettings.KEY_DICTIONARY_LANG)
+        TestRunner:assertEqual(shown[1].title, "Dictionary language (this book)")
+        tap("Custom…")
+        tap("Cancel")
+        TestRunner:assertEqual(#shown .. " " .. back, "0 5")
+        open(BookSettings.KEY_TRANSLATION_LANG)
+        TestRunner:assertEqual(shown[1].title, "Translation language (this book)")
+        tap("Custom…")
+        typed = "Latin"
+        tap("Save")
+        TestRunner:assertEqual(data[BookSettings.KEY_TRANSLATION_LANG] .. " " .. #shown .. " " .. back, "Latin 0 6")
+        -- from the screen itself, a list goes back to that
+        open(nil)
+        for _idx, row in ipairs(shown[1].buttons) do
+            if row[1].text:find("^Dictionary language: ") then row[1].callback() break end
+        end
+        TestRunner:assertEqual(shown[1].title, "Dictionary language (this book)")
+        tap("Cancel")
+        TestRunner:assertTrue(shown[1].buttons[1][1].text:find("^AI response language: ") ~= nil and back == 6, shown[1].title)
+    end)
+    BD.new, package.loaded["ui/widget/inputdialog"] = saved_new, saved_input
+    UIManager.show, UIManager.close = saved_show, saved_close
+    if not ok then error(err, 0) end
+end)
+
 -- ── The real request bake ───────────────────────────────────────────────────
 
 print("  [the request bake]")
@@ -561,52 +637,6 @@ TestRunner:test("the system instruction and {response_language} name the same la
                 shape.name .. (on and " (on)" or " (off)") .. ": " .. said .. " vs " .. text:sub(-300))
         end
     end
-end)
-
--- ── The Quick Settings Language list ────────────────────────────────────────
-
-print("  [Quick Settings → Language]")
-
--- AskGPT:quickLanguageItems, cut from main.lua and run on a stand-in plugin
-local quick_ok, quickLanguageItems = pcall(function()
-    local here = debug.getinfo(1, "S").source:match("@?(.*)")
-    local root = here:match("(.+)/tests/unit/[^/]+$") or "."
-    local fh = assert(io.open(root .. "/main.lua", "r"))
-    local src = fh:read("*a")
-    fh:close()
-    local body = cut(src, "function AskGPT:quickLanguageItems()", "\n  return items\nend\n")
-    local load_fn = loadstring or load
-    return assert(load_fn("local AskGPT = {}\nlocal T, _ = ...\n" .. body .. "return AskGPT.quickLanguageItems\n"))(
-        function(template, a, b) return (template:gsub("%%1", a):gsub("%%2", b)) end,
-        function(text) return text end)
-end)
-if not quick_ok then
-    local why = quickLanguageItems
-    quickLanguageItems = function() error("quickLanguageItems not found in main.lua: " .. tostring(why)) end
-end
-
-TestRunner:test("the list starts with the switch, and a tap flips it", function()
-    local features = { interaction_languages = { "English", "German" }, primary_language = "English" }
-    local saves = 0
-    local plugin = {
-        settings = {
-            readSetting = function(_s, k) if k == "features" then return features end end,
-            saveSetting = function(_s, k, v) if k == "features" then features = v; saves = saves + 1 end end,
-            flush = function() end,
-        },
-        buildPrimaryLanguageMenu = function() return { { text = "English" }, { text = "Deutsch" } } end,
-    }
-    local items = quickLanguageItems(plugin)
-    TestRunner:assertEqual(items[1].text, "Answer in the Book's Language: Off")
-    TestRunner:assertEqual(items[2].text, "English", "the primary's choices follow")
-    TestRunner:assertEqual(#items, 3)
-    items[1].callback()
-    TestRunner:assertEqual(features.answer_in_book_language, true, "a tap turns it on")
-    items = quickLanguageItems(plugin)
-    TestRunner:assertEqual(items[1].text, "Answer in the Book's Language: On")
-    items[1].callback()
-    TestRunner:assertEqual(features.answer_in_book_language, false, "and a second one off")
-    TestRunner:assertEqual(saves, 2, "each tap is saved")
 end)
 
 package.loaded["docsettings"] = saved_docsettings

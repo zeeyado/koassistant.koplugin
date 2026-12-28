@@ -349,14 +349,34 @@ TestRunner:test("Quick Answer turned on in the menu: it stays open, and every bu
     local r = reader({ features = {} })
     r.service:addToHighlightMenu("quick_switch")
     local toggle, label = BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel
-    BookSettings.toggleQuickAnswer = function() r.data.features.quick_answer_default = not r.data.features.quick_answer_default end
+    local PanelTiles = require("koassistant.ui.panel_tiles")
+    local window, opened = PanelTiles.window, nil
+    PanelTiles.window = function(_plugin, tile, o) opened = { tile = tile, o = o } end
+    local its_own_to_change = true
+    BookSettings.toggleQuickAnswer = function()
+        if its_own_to_change then r.data.features.quick_answer_default = not r.data.features.quick_answer_default end
+        return its_own_to_change
+    end
     BookSettings.quickAnswerLabel = function(_ds, f) return "Quick Answer: " .. (f.quick_answer_default and "On" or "Off") end
     local ok, err = pcall(function()
         TestRunner:assertTrue(r.open():find("Model: m-1 | Quick Answer: Off |", 1, true) == 1, r.texts())
         r.button("Quick Answer: Off").callback()
         TestRunner:assertTrue(r.texts():find("Model: m-1 | Quick Answer: On |", 1, true) == 1, r.texts())
         TestRunner:assertEqual(r.shown, 1, "the same menu")
+        TestRunner:assertTrue(opened == nil, "no window for it")
+        -- the book has it from its group: the window of its long press, and the menu follows what is done there
+        its_own_to_change = false
+        r.button("Quick Answer: On").callback()
+        TestRunner:assertEqual(opened.tile, "quick_answer")
+        TestRunner:assertTrue(r.texts():find("| Quick Answer: On |", 1, true) ~= nil, "nothing is turned over: " .. r.texts())
+        r.data.features.quick_answer_default = false
+        opened.o.on_close()
+        TestRunner:assertTrue(r.texts():find("| Quick Answer: Off |", 1, true) ~= nil, r.texts())
+        r.data.features.quick_answer_default = true
+        opened.o.back()
+        TestRunner:assertTrue(r.texts():find("| Quick Answer: On |", 1, true) ~= nil, "from the page behind All Settings… too: " .. r.texts())
     end)
+    PanelTiles.window = window
     BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel = toggle, label
     if not ok then error(err, 0) end
 end)

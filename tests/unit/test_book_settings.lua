@@ -1047,9 +1047,14 @@ TestRunner:test("resolveQuickAnswerDefault: per-book override > global (opt-in, 
 end)
 
 -- The Quick Settings tile and the highlight menu's button are one switch (B1051)
-TestRunner:test("the Quick Answer switch: its words, a tap, and the line where the book keeps its own", function()
-    local own = {}
-    local ds = { readSetting = function(_, key) return own[key] end }
+-- (whose value a tap turns over, for every such switch: test_folder_settings.lua)
+TestRunner:test("the Quick Answer switch: its words, and a tap, which says where it could change nothing", function()
+    local own, layer = {}, nil
+    local ds = {
+        readSetting = function(_, key) return own[key] end,
+        saveSetting = function(_, key, value) own[key] = value end,
+        flush = function() end,
+    }
     local function label(global) return BookSettings.quickAnswerLabel(ds, { quick_answer_default = global }) end
     TestRunner:assertEqual(label(nil), "Quick Answer: Off")
     TestRunner:assertEqual(label(true), "Quick Answer: On")
@@ -1057,34 +1062,31 @@ TestRunner:test("the Quick Answer switch: its words, a tap, and the line where t
     own[BookSettings.KEY_QUICK_ANSWER] = false
     TestRunner:assertEqual(label(true), "Quick Answer: Off (book)", "the value in effect, and whose it is")
 
-    local UIManager = require("ui/uimanager")
-    local real_show, real_notification = UIManager.show, package.loaded["ui/widget/notification"]
-    package.loaded["ui/widget/notification"] = { new = function(_cls, o) return o end }
-    local shown = {}
-    UIManager.show = function(_ui, w) shown[#shown + 1] = w.text end
     local features, saved = {}, 0
     local plugin = {
         settings = { readSetting = function() return features end, saveSetting = function() end,
             flush = function() saved = saved + 1 end },
         updateConfigFromSettings = function() saved = saved + 1 end,
     }
-    local ok, err = pcall(function()
-        own = {}
-        BookSettings.toggleQuickAnswer(plugin, ds)
-        TestRunner:assertEqual(features.quick_answer_default, true, "never set: on")
-        BookSettings.toggleQuickAnswer(plugin, nil)
-        TestRunner:assertEqual(features.quick_answer_default, false, "and off again")
-        TestRunner:assertEqual(saved, 4, "written, and handed on, each time")
-        TestRunner:assertEqual(#shown, 0, "the button itself shows it: no line")
-        own = { [BookSettings.KEY_QUICK_ANSWER] = false }
-        BookSettings.toggleQuickAnswer(plugin, ds)
-        TestRunner:assertEqual(features.quick_answer_default, true, "the value for all books")
-        TestRunner:assertEqual(#shown, 1, "a book with its own value: the button stays as it is, so a line says so")
-        TestRunner:assertEqual(#shown[1] <= 60, true, "short enough for one line of KOReader's: " .. #shown[1])
-        TestRunner:assertEqual(own[BookSettings.KEY_QUICK_ANSWER], false, "which is not touched")
-    end)
-    UIManager.show, package.loaded["ui/widget/notification"] = real_show, real_notification
-    if not ok then error(err, 0) end
+    own = {}
+    TestRunner:assertEqual(BookSettings.toggleQuickAnswer(plugin, ds), true)
+    TestRunner:assertEqual(features.quick_answer_default, true, "never set: on")
+    BookSettings.toggleQuickAnswer(plugin, nil)
+    TestRunner:assertEqual(features.quick_answer_default, false, "and off again")
+    TestRunner:assertEqual(saved, 4, "written, and handed on, each time")
+    own = { [BookSettings.KEY_QUICK_ANSWER] = false }
+    TestRunner:assertEqual(BookSettings.toggleQuickAnswer(plugin, ds), true)
+    TestRunner:assertEqual(own[BookSettings.KEY_QUICK_ANSWER], true, "a book with its own value: that one, which the button shows")
+    TestRunner:assertEqual(features.quick_answer_default, false, "the one for all books is not touched")
+    TestRunner:assertEqual(label(false), "Quick Answer: On (book)")
+    -- (its group's or its folder's: the button opens its window)
+    ds.lookup = function(_, key) return own[key], layer end
+    for _idx, one in ipairs({ "group", "folder" }) do
+        layer = one
+        TestRunner:assertEqual(BookSettings.toggleQuickAnswer(plugin, ds), false)
+        TestRunner:assertEqual(own[BookSettings.KEY_QUICK_ANSWER], true)
+        TestRunner:assertEqual(label(false), "Quick Answer: On (" .. one .. ")")
+    end
 end)
 
 TestRunner:suite("Surrounding-context per-book layer (surrounding_context_plan.md §2)")

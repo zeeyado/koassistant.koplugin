@@ -10,10 +10,12 @@ menu, with a real selection:
   follow a model picked from the model button);
 - the action tapped next runs as the button says;
 - the tile in Quick Settings and the button are one switch and say the same;
-- a book with a value of its own keeps it: the button says "(book)", and a tap
-  on it, or on any on/off tile of Quick Settings, says in one line that fits
-  the screen where it went; the long press leads to that value and to the
-  preset;
+- a book with a value of its own: the button says "(book)", and a tap on it, or
+  on any on/off tile of Quick Settings, turns that value over and leaves the one
+  for all books as it is; the long press leads to both and to the preset;
+- a value the book has from its group ("(group)"), and one that follows from its
+  Type or from being finished: a tap opens the window of the long press, which
+  says where the value comes from;
 - a label longer than the one before it is fitted, not cut.
 
 KOReader's lookup window, given the model button, follows a pick the same way.
@@ -175,13 +177,38 @@ do
     end
     S.check(cut == false, "and drawn whole")
 end
-local OTHERS = "Changed for all other books. Long-press for this one."
 noticed()
 S.tap("⚡ Quick Answer: Off (book)")
-S.check(not setting(), "a tap changes the value for all books")
-local said = noticed()
-S.check(said == OTHERS, "and says so, in a line that fits: " .. said)
-S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: Off (book)", "the button still shows the book's own")
+S.check(S.top() == menu and setting(), "a tap leaves the value for all books as it is")
+says(menu, "⚡ Quick Answer: On (book) | Explain " .. MARKS.quick .. " | Quick Explain " .. MARKS.quick
+    .. " | Explain in Context " .. MARKS.book_text .. MARKS.quick .. " | Connect " .. MARKS.web, "and turns over the book's own, which the button shows")
+S.tap("⚡ Quick Answer: On (book)")
+S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: Off (book)" and noticed() == "", "and back, with no line about it")
+
+-- the same value from the book's group: no tap's to change, so its window opens
+do
+    local BookSettings = require("koassistant.books.book_settings")
+    local BookGroups = require("koassistant.books.book_groups")
+    local ds = S.plugin:_openBookDS()
+    local group = BookGroups.groupsFor(S.ui.document.file)[1]
+    BookGroups.setSetting(group.id, BookSettings.KEY_QUICK_ANSWER, false)
+    ds:saveSetting(BookSettings.KEY_QUICK_ANSWER, require("koassistant.storage.book_store").marker(group.id))
+    menu = openMenu()
+    S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: Off (group)", "a value of the book's group: " .. reads(menu, { "\u{26A1}" }))
+    S.tap("⚡ Quick Answer: Off (group)")
+    local opened = table.concat(S.texts(), " | ")
+    S.check(S.top().title == "Quick Answer" and opened == "[For this book] | Global | ○ Follow global (On) | ● Follow group " .. group.name
+        .. " (Off) | ○ On | ○ Off | What It Turns Off… | All Settings… | Close", "a tap opens the window, which says where it is from: " .. opened)
+    S.check(setting() and BookGroups.getSetting(group.id, BookSettings.KEY_QUICK_ANSWER) == false, "and has changed nothing")
+    S.shot("group_window")
+    S.tap("○ Follow global (On)")
+    S.check(S.find("[For this book]") ~= nil and S.find("● Follow global (On)") ~= nil, "a pick there stays on the book's tab")
+    S.tap("Close")
+    S.check(S.top() == menu and reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: On", "and the menu says what holds now: "
+        .. reads(menu, { "\u{26A1}" }))
+    BookGroups.setSetting(group.id, BookSettings.KEY_QUICK_ANSWER, nil)
+    ds:saveSetting(BookSettings.KEY_QUICK_ANSWER, false)
+end
 
 -- the on/off tiles of Quick Settings a book can have its own value for
 do
@@ -201,20 +228,21 @@ do
         local value = (S.plugin.settings:readSetting("features") or {})[tile.field]
         noticed()
         S.tap({ tile.name .. ": On %(book%)" })
-        local said_there = noticed()
-        local now = (S.plugin.settings:readSetting("features") or {})[tile.field]
-        S.check(now ~= value and said_there == OTHERS, "the " .. tile.name .. " tile says the same: " .. said_there)
-        -- (turned back: the next tile, and the rest of this scenario, start as before)
-        S.tap({ tile.name .. ": On %(book%)" })
+        S.check(ds:readSetting(tile.key) == false
+            and table.concat(S.texts(), " | "):find(tile.name .. ": Off (book)", 1, true) ~= nil, "the " .. tile.name .. " tile: a tap turns over this book's own value, and the tile says so")
+        local now, line = (S.plugin.settings:readSetting("features") or {})[tile.field], noticed()
+        -- (with protection off the X-Ray's newest checkpoint is shown at once, and that is said)
+        S.check(now == value and (line == "" or line:find("^X%-Ray updated to ") ~= nil),
+            "the one for all books is left alone, with no line about it: " .. tostring(value) .. ", " .. tostring(now) .. " " .. line)
         ds:saveSetting(tile.key, before)
     end
-    -- the two other reasons a book is not protected, whatever is set for all
+    -- the two other reasons a book is not protected, whatever is set for all: the window says which
     S.closeAll()
     ds:saveSetting(BookSettings.KEY_SPOILER_FREE, nil)
     for _i, why in ipairs({
-        { mark = "Type: Paper", says = "Changed for all other books. Type here: Paper.",
+        { mark = "Type: Paper", says = "Off here, whatever is picked below: the Type is Paper, and there is nothing in one to spoil.",
           set = function(on) ds:saveSetting(BookSettings.KEY_TYPE, on and "paper" or nil) end },
-        { mark = "book finished", says = "Changed for all other books. This one is finished.",
+        { mark = "book finished", says = "This book is marked finished: protection is off while it stays finished.",
           set = function(on)
               local summary = S.ui.doc_settings:readSetting("summary") or {}
               summary.status = on and "complete" or "reading"
@@ -224,11 +252,14 @@ do
         why.set(true)
         S.plugin:onKOAssistantAISettings()
         S.settle()
-        noticed()
+        local value = (S.plugin.settings:readSetting("features") or {}).spoiler_free_chat
         S.tap({ "Spoiler Protection: Off %(" .. why.mark .. "%)" })
-        local said_there = noticed()
-        S.check(said_there == why.says, "Spoiler Protection, " .. why.mark .. ": " .. said_there)
-        S.tap({ "Spoiler Protection: Off %(" .. why.mark .. "%)" })
+        local window = S.top()
+        S.check(window.title == "Spoiler Protection" and window.text:find(why.says, 1, true) ~= nil
+            and S.find("[For this book]") ~= nil, "Spoiler Protection, " .. why.mark .. ": its window says why: " .. tostring(window.text))
+        S.shot("spoiler_" .. (why.mark:find("Type") and "type" or "finished"))
+        S.check((S.plugin.settings:readSetting("features") or {}).spoiler_free_chat == value
+            and ds:readSetting(BookSettings.KEY_SPOILER_FREE) == nil, "and nothing was changed")
         S.closeAll()
         why.set(false)
     end

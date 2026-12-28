@@ -1390,7 +1390,10 @@ TestRunner:test("the model's button and Quick Answer's: the menu stays, and its 
     ModelSwitch.show = function(_plugin, on_switched) changed = on_switched end
     plugin.getCurrentModel = function() return model end
     plugin._openBookDS = function() return nil end
-    BookSettings.toggleQuickAnswer = function() stored.quick_answer_default = not stored.quick_answer_default end
+    BookSettings.toggleQuickAnswer = function()
+        stored.quick_answer_default = not stored.quick_answer_default
+        return true
+    end
     ActionService.tapIndicatorOpts = function(_plugin, features) return { quick_on = features.quick_answer_default == true, usable = {} } end
     local ok, err = pcall(function()
         local record = picture("page")

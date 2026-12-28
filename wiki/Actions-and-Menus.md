@@ -433,7 +433,7 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu → Hig
 
 - **Tap** it to turn Quick Answer on or off. The menu and your selection stay open, so the next action you tap already goes by it, and the marks beside the actions update.
 - **What it changes:** in the menu as shipped, Explain and Quick Explain; also ELI5, Elaborate, Explain in Context and your own actions that take the Quick preset, once they are in the menu. The other actions run as usual. New chats start with their ⚡ Quick chip on or off, as the button says.
-- **"(book)"** after the value means that this book has a value of its own, which is what counts here. A tap then changes your other books alone, and says so.
+- **"(book)"** after the value means that this book has a value of its own: a tap turns that one over, and your other books stay as they are. With **"(group)"** or **"(folder)"** the value is its group's or its folder's: a tap then opens the window of a long press, where you can give this book its own.
 - **Long-press** it to turn Quick Answer on or off for this book or for all books. **What It Turns Off…** there has what Quick changes; **Move** and **Remove from Menu** change the button's place.
 
 > **Prefer a cleaner menu?** Turn off **Settings → Menus & Buttons → Highlight Menu → Show quick actions**: of KOAssistant's buttons only **Chat/Action** is left (and **Add to Notebook**, if you added it). To take KOAssistant out of the highlight menu altogether, untick those two in Highlight Menu Actions as well.

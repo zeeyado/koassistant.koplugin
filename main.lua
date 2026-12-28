@@ -3536,6 +3536,15 @@ end
 local function showAddCustomLanguageDialog(self_ref, array_key, touchmenu_instance)
     local InputDialog = require("ui/widget/inputdialog")
     local input_dialog
+    -- (every way out leads back to the menu, or the window, it was opened from)
+    local function leave()
+        UIManager:close(input_dialog)
+        self_ref:refreshTouchMenu(touchmenu_instance, function()
+            return array_key == "interaction_languages"
+                and self_ref:buildInteractionLanguagesSubmenu()
+                or self_ref:buildAdditionalLanguagesSubmenu()
+        end)
+    end
     input_dialog = InputDialog:new{
         title = _("Add Custom Language"),
         input = "",
@@ -3546,9 +3555,7 @@ local function showAddCustomLanguageDialog(self_ref, array_key, touchmenu_instan
                 {
                     text = _("Cancel"),
                     id = "close",
-                    callback = function()
-                        UIManager:close(input_dialog)
-                    end,
+                    callback = leave,
                 },
                 {
                     text = _("Add"),
@@ -3582,11 +3589,6 @@ local function showAddCustomLanguageDialog(self_ref, array_key, touchmenu_instan
                                         text = T(_("Added: %1"), new_lang),
                                         timeout = 2,
                                     })
-                                    self_ref:refreshTouchMenu(touchmenu_instance, function()
-                                        return array_key == "interaction_languages"
-                                            and self_ref:buildInteractionLanguagesSubmenu()
-                                            or self_ref:buildAdditionalLanguagesSubmenu()
-                                    end)
                                 else
                                     UIManager:show(Notification:new{
                                         text = T(_("'%1' is already added"), new_lang),
@@ -3595,7 +3597,7 @@ local function showAddCustomLanguageDialog(self_ref, array_key, touchmenu_instan
                                 end
                             end
                         end
-                        UIManager:close(input_dialog)
+                        leave()
                     end,
                 },
             },
@@ -3620,6 +3622,7 @@ function AskGPT:buildInteractionLanguagesSubmenu()
     -- Add custom language option at top
     table.insert(menu_items, {
         text = _("Add Custom Language..."),
+        opens_dialog = true, -- quick settings: close the popup, don't reopen over the input dialog
         keep_menu_open = true,
         callback = function(touchmenu_instance)
             showAddCustomLanguageDialog(self_ref, "interaction_languages", touchmenu_instance)
@@ -3764,6 +3767,7 @@ function AskGPT:buildAdditionalLanguagesSubmenu()
     -- Add custom language option at top
     table.insert(menu_items, {
         text = _("Add Custom Language..."),
+        opens_dialog = true, -- quick settings: close the popup, don't reopen over the input dialog
         keep_menu_open = true,
         callback = function(touchmenu_instance)
             showAddCustomLanguageDialog(self_ref, "additional_languages", touchmenu_instance)
@@ -3961,26 +3965,6 @@ function AskGPT:buildPrimaryLanguageMenu()
   end
 
   return menu_items
-end
-
---- The list behind the panels' language of the answers: the primary language's
---- choices, led by the switch Answer in the Book's Language. With it on the
---- tile names the book's language while the list ticks the primary, so the
---- two are read together. Worded as a quick panel words a switch.
-function AskGPT:quickLanguageItems()
-  local self_ref = self
-  local items = self:buildPrimaryLanguageMenu()
-  local on = (self.settings:readSetting("features") or {}).answer_in_book_language == true
-  table.insert(items, 1, {
-    text = T(_("%1: %2"), _("Answer in the Book's Language"), on and _("On") or _("Off")),
-    callback = function()
-      local f = self_ref.settings:readSetting("features") or {}
-      f.answer_in_book_language = not on
-      self_ref.settings:saveSetting("features", f)
-      self_ref.settings:flush()
-    end,
-  })
-  return items
 end
 
 -- Build translation language picker menu
@@ -16934,7 +16918,8 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
   local buttons = {}
   local checked_row  -- row of the first checked item (the scroll target below)
   -- A long list of boxes to tick stands two to a row, each with its mark: one to
-  -- a row it would scroll (the actions that use the Minimal Popup)
+  -- a row it would scroll (the actions that use the Minimal Popup). A row that is no
+  -- box stands above them
   local boxes = not close_on_select and #menu_items > 12 and {} or nil
   for _idx, item in ipairs(menu_items) do
     -- TouchMenu semantics: separator = true on an ACTIONABLE item means "draw a
@@ -16953,8 +16938,9 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
       })
     elseif item.text then
       local is_checked = item.checked_func and item.checked_func()
+      local is_box = boxes and item.checked_func
       local text = item.text
-      if boxes then
+      if is_box then
         text = (is_checked and "● " or "○ ") .. text
       elseif is_checked then
         text = "✓ " .. text
@@ -16983,11 +16969,14 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
           if item.callback then
             item.callback()
           end
-          UIManager:close(self_ref._quick_settings_dialog)
+          local popup = self_ref._quick_settings_dialog
+          local at = popup and popup.getScrolledOffset and popup:getScrolledOffset()
+          UIManager:close(popup)
           if not close_on_select then
-            -- Reopen to show updated state
+            -- Reopen to show updated state, a list that scrolls where it was
             self_ref._quick_settings_dialog = nil
             self_ref:showQuickSettingsPopup(title, menu_items, close_on_select, on_close_callback, anchor)
+            if at then self_ref._quick_settings_dialog:setScrolledOffset(at) end
           else
             self_ref._quick_settings_dialog = nil
             -- Call the close callback if provided (e.g., to reopen parent dialog)
@@ -17007,7 +16996,7 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
           item.hold_callback()
         end
       end
-      if boxes then
+      if is_box then
         btn.font_bold = false
         boxes[#boxes + 1] = btn
       else
@@ -17078,13 +17067,15 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
   UIManager:show(self._quick_settings_dialog)
 end
 
---- Quick Settings reasoning popup, in the Web/Tools picker shape: the tabs
---- "For this model | Global", ALWAYS opening on Global.
+--- THE picker of the reasoning, in the shape of the settings a book can have its own
+--- value of: the tabs "For this model | Global". It opens on the one that holds what
+--- counts: the model's where it has a choice of its own, else Global (target_arg:
+--- "model" or "global" asks for one).
 --- Global tab = the stance dial; model tab = the per-model controls (shared
 --- _reasoningControlRows) plus the "Other models…" browser. Defaults to the active
 --- provider/model; the model browser passes provider_arg/model_arg to control
 --- another one (and target_arg="model" so the pick lands on that model's tab).
---- Rebuilds itself on each change so labels and marks stay fresh.
+--- Rebuilds itself on each change so labels and marks stay fresh, on the tab it is on.
 function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_arg, target_arg)
   local ButtonDialog = require("ui/widget/buttondialog")
   local ModelConstraints = require("koassistant.request.model_constraints")
@@ -17098,6 +17089,7 @@ function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_a
   local profile = ModelConstraints.getReasoningProfile(provider, model)
   local stance = ReasoningPrefs.getStance(features)
   local is_model_target = target_arg == "model"
+    or target_arg == nil and ReasoningPrefs.getModelPref(features, provider, model) ~= nil
 
   local function reopen(new_target)
     UIManager:close(self_ref._reasoning_qs_dialog)
@@ -17111,7 +17103,7 @@ function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_a
     self_ref.settings:saveSetting("features", f)
     self_ref.settings:flush()
     self_ref:updateConfigFromSettings()
-    reopen(target_arg)
+    reopen(is_model_target and "model" or "global")
   end
 
   local function dot(active) return active and "\u{25CF} " or "\u{25CB} " end
@@ -17652,7 +17644,8 @@ function AskGPT:onKOAssistantBookSettings()
   return true
 end
 
---- Show the Domain & Type picker from the Quick Settings domain chip.
+--- Show Domain & Type: the gesture Change Domain and the Settings' domain row. (A tap on
+--- the panels' tile opens the domain's picker alone: BookSettings.showDomainPicker.)
 --- Thin wrapper over the shared BookSettings.showDomainResearch entry point — this
 --- surface stays the domain's (it opens with no book too), NOT Book Settings.
 --- @param on_close_callback function|nil: Called after popup closes (e.g., reopen quick settings)
