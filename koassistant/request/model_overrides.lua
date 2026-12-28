@@ -9,7 +9,7 @@
 --           provider-reported metadata, per exact model id: `params` (the wire
 --           parameters Ollama reports, and those Test Model recorded before
 --           v0.27; consulted AFTER the curated lists), `max_output` (learned from
---           a refusal), `learned`
+--           a refusal, on the day `max_output_at`), `learned`
 --           (what a refusal of a setting taught: ModelOverrides.learned), `stated`
 --           (what the provider's own model list states, koassistant/request/
 --           model_facts.lua) and `tested` (what Test Model found out by trying,
@@ -263,6 +263,16 @@ function ModelOverrides.derivedMaxOutput(provider, model)
     return type(n) == "number" and n or nil
 end
 
+--- When the longest answer above was learned, and when an Ollama server was last asked
+--- what its model can do (nil: never, or before the day was kept).
+--- @return number|nil learned_at, number|nil fetched_at
+function ModelOverrides.derivedDays(provider, model)
+    local derived = ensureDerived()
+    local entry = derived and derived[provider] and derived[provider][model]
+    if type(entry) ~= "table" then return nil end
+    return entry.max_output_at, (entry.fetched or 0) > 0 and entry.fetched or nil
+end
+
 --- What the provider's own model list states for this exact id (B953), as
 --- ModelFacts read it, plus `at` (when it was read). Exact model id only.
 --- Whether it applies is ModelConstraints.statedFacts' question (a model the
@@ -286,16 +296,20 @@ local STATED_FIELDS = {
     { "retires", "string" }, { "pictures", "boolean" },
 }
 
--- The fields of a `tested` record: the same ones, found by trying, and four
+-- The fields of a `tested` record: the same ones, found by trying, and those
 -- that only a trial can tell.
 --   wire         how a request says to reason or not (api/openai_compatible.lua)
 --   token_field  the name the length of the answer has here, where it is not max_tokens
 --   tools_end_thinking  true: tools are taken only while it does not reason
 --   thinking_back  true: the turn that asked for a tool is refused without the
 --                thinking it came with
+--   tools_streamed  false: it asks for a tool in a whole answer alone; in a stream
+--                nothing that can be read says so
+--   days         when each field older than the newest finding (`at`) was found
+--                (ModelOverrides.dayOf reads both)
 local TESTED_FIELDS = {
-    { "wire", "string" }, { "token_field", "string" }, { "tools_end_thinking", "boolean" },
-    { "thinking_back", "boolean" },
+    { "days", "days" }, { "wire", "string" }, { "token_field", "string" },
+    { "tools_end_thinking", "boolean" }, { "thinking_back", "boolean" }, { "tools_streamed", "boolean" },
 }
 for _idx, field in ipairs(STATED_FIELDS) do TESTED_FIELDS[#TESTED_FIELDS + 1] = field end
 
@@ -332,13 +346,52 @@ end
 --   thinking_count = false   a running count of the thinking was refused (Anthropic's beta)
 --   thinking_back = true     the turn that asked for a lookup was refused without
 --                            the thinking it came with: it goes back with it
+--   context                  the window a refused length named: the text and the answer
+--                            together have to fit in it (tokens)
+--   context_now = true       ...at a server the reader runs, where the window is a
+--                            setting of theirs: it holds until KOReader closes, and
+--                            neither of the two is written
 --   at                       when the newest lesson was learned
+--   days                     when the older ones were (ModelOverrides.dayOf)
 local LEARNED_FIELDS = {
-    { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
+    { "at", "number" }, { "days", "days" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
     { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
     { "temperature", "boolean" }, { "pictures", "boolean" }, { "thinking_count", "boolean" },
-    { "tools", "boolean" }, { "thinking_back", "boolean" },
+    { "tools", "boolean" }, { "thinking_back", "boolean" }, { "context", "number" },
 }
+
+-- What of the lessons outlives this run of the app
+local function lasting(learned)
+    if type(learned) ~= "table" or not learned.context_now then return learned end
+    local out, any = {}, false
+    for name, value in pairs(learned) do
+        if name ~= "context" and name ~= "context_now" then
+            out[name] = value
+            any = any or (name ~= "at" and name ~= "days")
+        end
+    end
+    return any and out or nil
+end
+
+-- The days of what stays in a record from before while `found` is written into it:
+-- its `at` is then the day of the new findings alone
+local function olderDays(before, record, found)
+    local days
+    for name in pairs(before or {}) do
+        if name ~= "at" and name ~= "days" and record[name] ~= nil and found[name] == nil then
+            days = days or {}
+            days[name] = ModelOverrides.dayOf(before, name)
+        end
+    end
+    return days
+end
+
+--- When a field of a `tested` or `learned` record was found out.
+--- @return number|nil  os.time()
+function ModelOverrides.dayOf(record, name)
+    if type(record) ~= "table" or record[name] == nil then return nil end
+    return type(record.days) == "table" and record.days[name] or record.at
+end
 
 -- One record of an entry as text: ` <key> = { ... },`, or "" when it holds
 -- nothing its field list names.
@@ -356,6 +409,14 @@ local function serializeRecord(key, record, fields)
                 end
                 parts[#parts + 1] = string.format("%s = { %s }", name, table.concat(items, ", "))
             end
+        elseif kind == "days" then
+            local items = {}
+            for _i, other in ipairs(type(v) == "table" and fields or {}) do
+                if type(v[other[1]]) == "number" and record[other[1]] ~= nil then
+                    items[#items + 1] = string.format("%s = %d", other[1], math.floor(v[other[1]]))
+                end
+            end
+            if #items > 0 then parts[#parts + 1] = "days = { " .. table.concat(items, ", ") .. " }" end
         elseif type(v) == kind then
             if kind == "number" then
                 parts[#parts + 1] = string.format("%s = %d", name, math.floor(v))
@@ -389,12 +450,14 @@ local function serializeDerived(data)
                 end
                 table.sort(params)
                 local max_output = type(entry.max_output) == "number"
-                    and string.format(" max_output = %d,", entry.max_output) or ""
+                    and string.format(" max_output = %d,", entry.max_output)
+                        .. (type(entry.max_output_at) == "number"
+                            and string.format(" max_output_at = %d,", entry.max_output_at) or "") or ""
                 out[#out + 1] = string.format("        [%q] = { fetched = %d,%s%s%s%s params = { %s } },",
                     model, entry.fetched or 0, max_output,
                     serializeRecord("stated", entry.stated, STATED_FIELDS),
                     serializeRecord("tested", entry.tested, TESTED_FIELDS),
-                    serializeRecord("learned", entry.learned, LEARNED_FIELDS),
+                    serializeRecord("learned", lasting(entry.learned), LEARNED_FIELDS),
                     table.concat(params, ", "))
             end
             out[#out + 1] = "    },"
@@ -430,6 +493,7 @@ function ModelOverrides.recordDerived(provider, model, params)
         fetched = os.time(),
         params = params or {},
         max_output = prev and prev.max_output or nil,
+        max_output_at = prev and prev.max_output_at or nil,
         stated = prev and prev.stated or nil,
         tested = prev and prev.tested or nil,
         learned = prev and prev.learned or nil,
@@ -474,13 +538,26 @@ function ModelOverrides.tested(provider, model)
     return type(tested) == "table" and tested or nil
 end
 
+-- A record of lessons without some of them, or nil where none is left
+local function without(learned, names)
+    local kept, any = {}, false
+    for name, value in pairs(learned) do kept[name] = value end
+    for _idx, name in ipairs(names) do
+        kept[name] = nil
+        if name == "context" then kept.context_now = nil end
+    end
+    for name in pairs(kept) do any = any or (name ~= "at" and name ~= "days" and name ~= "context_now") end
+    return any and kept or nil
+end
+
 --- Keep what a test found out about a model, and persist. What this one could
 --- not tell (a busy server) stays as an earlier test found it. The lessons it
 --- tried again go: a refusal after the test teaches anew. The reader's own word
 --- that a model is to be sent pictures stays.
 --- @param provider string
 --- @param model string  exact model id
---- @param found table  fields of TESTED_FIELDS (never `at`)
+--- @param found table  fields of TESTED_FIELDS (never `at`), and `levels_untold` = true where
+---   its levels were asked for and the server did not answer
 --- @return boolean persisted
 function ModelOverrides.recordTested(provider, model, found)
     if type(provider) ~= "string" or type(model) ~= "string" or model == ""
@@ -490,26 +567,32 @@ function ModelOverrides.recordTested(provider, model, found)
     local derived = ensureDerived() or { version = 1 }
     derived[provider] = derived[provider] or {}
     local entry = derived[provider][model] or { fetched = 0, params = {} }
-    entry.tested = ModelOverrides.layOver(entry.tested, found)
-    entry.tested.at = os.time()
-    if found.max_output then entry.max_output = nil end
+    local before = entry.tested
+    -- Reasoning is one finding (layOver), but where this test saw the model reason as the one
+    -- before did, that one's levels and its way to stop it still hold if this one got no answer
+    local kept = {}
+    if before and before.reasoning and found.reasoning and before.default_on == found.default_on then
+        if found.levels_untold then kept.efforts = before.efforts end
+        if found.can_disable == nil then kept.can_disable, kept.wire = before.can_disable, before.wire end
+    end
+    local told = {}
+    for name, value in pairs(found) do
+        if name ~= "levels_untold" and kept[name] == nil then told[name] = value end
+    end
+    entry.tested = ModelOverrides.layOver(before, told)
+    for name, value in pairs(kept) do entry.tested[name] = value end
+    entry.tested.at, entry.tested.days = os.time(), olderDays(before, entry.tested, told)
+    if found.max_output then entry.max_output, entry.max_output_at = nil, nil end
     if type(entry.learned) == "table" then
-        local kept = {}
-        for name, value in pairs(entry.learned) do kept[name] = value end
+        local gone = {}
         if found.reasoning ~= nil then
-            kept.can_disable, kept.reasoning_param, kept.efforts, kept.no_efforts = nil, nil, nil, nil
+            gone = { "can_disable", "reasoning_param", "efforts", "no_efforts" }
         end
-        for _idx, name in ipairs({ "tools", "forced_tool", "temperature", "thinking_back" }) do
-            if found[name] ~= nil then kept[name] = nil end
+        for _idx, name in ipairs({ "tools", "forced_tool", "temperature", "thinking_back", "context" }) do
+            if found[name] ~= nil then gone[#gone + 1] = name end
         end
-        if found.pictures ~= nil and kept.pictures == false then kept.pictures = nil end
-        kept.at = nil
-        if next(kept) == nil then
-            entry.learned = nil
-        else
-            kept.at = entry.learned.at
-            entry.learned = kept
-        end
+        if found.pictures ~= nil and entry.learned.pictures == false then gone[#gone + 1] = "pictures" end
+        entry.learned = without(entry.learned, gone)
     end
     derived[provider][model] = entry
     return persistDerived(derived)
@@ -517,16 +600,29 @@ end
 
 --- Runs `fn` as if nothing had been found out about this model yet (its list, a
 --- test, a refusal); the reader's own custom_models.lua still counts. Test
---- provider builds its requests in here, so that it sends what it means to try.
+--- Model builds its requests in here, so that it sends what it means to try.
+--- @param layer string|nil  "user", "learned", "tested" or "stated": as if this one
+---   alone had nothing to say (what would count without it: model_about.lua)
 --- @return any what fn returns (its first value)
-function ModelOverrides.withoutFound(provider, model, fn)
-    local derived = ensureDerived()
+function ModelOverrides.withoutFound(provider, model, fn, layer)
+    local user, derived = ensureUser(), ensureDerived()
     local models = derived and derived[provider]
     local entry = type(models) == "table" and models[model] or nil
-    if not entry then return (fn()) end
-    models[model] = nil
+    if layer == "user" then
+        ModelOverrides._user = false
+    elseif entry then
+        local rest
+        if layer then
+            rest = {}
+            for name, value in pairs(entry) do rest[name] = value end
+            rest[layer] = nil
+            if layer == "learned" then rest.max_output = nil end
+        end
+        models[model] = rest
+    end
     local ok, result = pcall(fn)
-    models[model] = entry
+    ModelOverrides._user = user or false
+    if entry then models[model] = entry end
     if not ok then error(result, 0) end
     return result
 end
@@ -579,9 +675,25 @@ function ModelOverrides.recordLearned(provider, model, lesson)
             record[name] = value
         end
     end
-    record.at = os.time()
+    record.at, record.days = os.time(), olderDays(entry.learned, record, lesson)
     entry.learned = record
     derived[provider][model] = entry
+    persistDerived(derived)
+    return true
+end
+
+--- An answer came whose text and length together are longer than the window a refusal
+--- had named: the model has a larger one by now, and that lesson goes.
+--- @param tokens number|nil  what the provider counted for both
+--- @return boolean forgotten
+function ModelOverrides.outgrewWindow(provider, model, tokens)
+    local learned = ModelOverrides.learned(provider, model)
+    if not (learned and type(learned.context) == "number" and type(tokens) == "number"
+            and tokens > learned.context) then
+        return false
+    end
+    local derived = ensureDerived()
+    derived[provider][model].learned = without(learned, { "context" })
     persistDerived(derived)
     return true
 end
@@ -634,7 +746,7 @@ function ModelOverrides.recordDerivedMaxOutput(provider, model, max_output)
     local derived = ensureDerived() or { version = 1 }
     derived[provider] = derived[provider] or {}
     local entry = derived[provider][model] or { fetched = 0, params = {} }
-    entry.max_output = max_output
+    entry.max_output, entry.max_output_at = max_output, os.time()
     derived[provider][model] = entry
     return persistDerived(derived)
 end

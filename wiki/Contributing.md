@@ -42,7 +42,7 @@ To add a new language, open an issue or request it on Weblate. The plugin is und
 
 ## Helping a provider become tested
 
-Providers marked *Docs-based* in the provider table were implemented from their documentation; the maintainer holds no key for them, so regressions can go unnoticed. You can promote one: long-press one of its models (**Settings → Model & Keys → Model**, then the provider), run **Test Model** ([what it tries](Providers-and-Models#fetching-and-testing-models)) and open an issue with its report and what else you noticed, or donate a limited-spend, revocable API key to the contact email on the maintainer's GitHub profile. A few cents of quota is enough to join the automated probe battery, and the key can be revoked at any time. See [Providers and Models](Providers-and-Models).
+Providers marked *Docs-based* in the provider table were implemented from their documentation; the maintainer holds no key for them, so regressions can go unnoticed. You can promote one: long-press one of its models (**Settings → Model & Keys → Model**, then the provider), run **Test Model** ([what it tries](Providers-and-Models#fetching-and-testing-models)) and open an issue with a screenshot of the page it ends on and what else you noticed, or donate a limited-spend, revocable API key to the contact email on the maintainer's GitHub profile. A few cents of quota is enough to join the automated probe battery, and the key can be revoked at any time. See [Providers and Models](Providers-and-Models).
 
 ## Related
 

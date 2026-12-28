@@ -1619,10 +1619,10 @@ end
 BookToolRunner.wholeTextLimit = wholeTextLimit  -- exposed for unit tests
 
 -- What the model is known to take (B402), for the text plus the rest of the prompt: the
--- per-minute plan or context window this session has learned (the dispatch path's own
--- RateLimits condition), the curated context window, and the one a server of the reader's
--- own is known to give, less what the answer needs. A text that would not fit is searched
--- instead of sent to be refused.
+-- per-minute plan this session knows and the context window a refusal has named (the
+-- dispatch path's own RateLimits condition), its context window, and the one a server of
+-- the reader's own is known to give, less what the answer needs. A text that would not fit
+-- is searched instead of sent to be refused.
 local ANSWER_ROOM = 4096  -- tokens (what ollama.lua adds to a prompt when it asks for a window)
 local function wholeTextFitsModel(config, messages)
     local RateLimits = require("koassistant.request.rate_limits")
@@ -1632,7 +1632,9 @@ local function wholeTextFitsModel(config, messages)
     local _own, room = ModelConstraints.ownServerRoom(provider, model, config.features)
     return function(text_chars)
         local chars = base + text_chars
-        if RateLimits.promptExceedsPlan(provider, model, chars) then return false end
+        if RateLimits.promptExceedsPlan(provider, model, chars, ModelConstraints.learnedWindow(provider, model)) then
+            return false
+        end
         if ModelConstraints.checkContextWindow(provider, model, chars) then return false end
         return not room or chars / RateLimits.BYTES_PER_TOKEN + ANSWER_ROOM <= room
     end

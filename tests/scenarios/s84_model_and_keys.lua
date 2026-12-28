@@ -10,8 +10,8 @@ Settings → Model & Keys in its order (B291), drawn by KOReader's own menu:
 - a server of the reader's own: named, addressed, with and without a key, taken away;
 - Add Provider… lists what is not set up, in three groups; with its key saved a provider
   stands in the list of those that are, and the menu is on it; so does a server just added;
-- a held model has one window in every list of them: favorites, the default, the tiers, the
-  test, and Remove from List for one the reader added;
+- a held model has one window in every list of them: favorites, the default, the tiers, its
+  page, the test, and Remove from List for one the reader added;
 - the panels' lists of providers and of models are the same ones, and Settings opens on a
   provider's own page;
 - a reader with nothing set up finds the way to a first provider.
@@ -215,7 +215,7 @@ S.check(rows():find("★ qwen-of-tomorrow", 1, true) ~= nil, "and stands in the 
 
 -- held: the window every list of models has
 hold({ "qwen%-of%-tomorrow" })
-is(table.concat(S.texts(), " | "), "♥ Add to Favorites | Set as Default for Qwen | Tier: None ▾ | Test Model | Remove from List | Close",
+is(table.concat(S.texts(), " | "), "♥ Add to Favorites | Set as Default for Qwen | Tier: None ▾ | About This Model… | Test Model | Remove from List | Close",
     "a model held")
 S.shot("8_held")
 S.tap("♥ Add to Favorites")
@@ -235,6 +235,11 @@ S.check(test and test[1] == "qwen" and test[2] == "qwen-of-tomorrow" and type(te
 test[3].on_close()
 S.settle()
 S.check(S.find("Remove from Favorites") ~= nil, "the window comes back after the test")
+S.tap("About This Model…")
+S.check(S.top().title == "qwen-of-tomorrow" and S.find("Remove from Favorites") == nil, "its page (s91), in the window's place: " .. tostring(S.top().title))
+S.top():onCloseAllMenus()
+S.settle()
+S.check(S.find("Remove from Favorites") ~= nil, "and the window comes back after the page")
 S.tap("Close")
 S.settle()
 S.check(rows():find("♥ ★ qwen-of-tomorrow · fast (your default)", 1, true) ~= nil, "the list says it all: " .. rows())

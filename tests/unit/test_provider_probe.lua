@@ -34,6 +34,7 @@ local ConfigHelper = require("koassistant.core.config_helper")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelOverrides = require("koassistant.request.model_overrides")
 local ProviderProbe = require("koassistant.api.provider_probe")
+local ChatStream = require("chat_stream")
 local json = require("json")
 local TestRunner = require("test_runner"):new()
 
@@ -235,6 +236,8 @@ print("\n  [Whole runs]")
 --   uses_result, sees_pictures = false where the model does not
 --   slips = how often it gets the tool's word and the picture's wrong before it is right
 --   thinks_first = what it thinks before it asks for the tool
+--   shape = the pieces its stream comes in (ChatStream.SHAPES)
+--   streamed(message, body, n) = the message as its stream shows it, or a string: the whole body
 -- Returns the function that answers a request and the list of the bodies it got.
 local function serverOf(is)
     local bodies, words_told, pictures_seen = {}, 0, 0
@@ -244,9 +247,6 @@ local function serverOf(is)
         local sentence, status = nil, nil
         if is.refuses then sentence, status = is.refuses(body, #bodies) end
         if sentence then return status or 400, json.encode({ error = { message = sentence } }) end
-        if body.stream then
-            return 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'
-        end
         local last = body.messages[#body.messages]
         local words = "ok"
         if type(last.content) == "table" then
@@ -271,6 +271,11 @@ local function serverOf(is)
                 message.reasoning_content = "40 percent of 300 is 120, and 25 more."
             end
             usage.completion_tokens = 214
+        end
+        if body.stream then
+            local shown = is.streamed and is.streamed(message, body, #bodies) or message
+            if type(shown) == "string" then return 200, shown end
+            return 200, ChatStream.of(shown, shown.tool_calls and "tool_calls" or "stop", is.shape)
         end
         return 200, json.encode({ choices = { { message = message, finish_reason = "stop" } }, usage = usage })
     end, bodies
@@ -349,11 +354,14 @@ TestRunner:test("a server that checks reasoning_effort: its levels, and off by \
     TestRunner:assertEqual(r.found.forced_tool, true)
     TestRunner:assertEqual(r.found.pictures, true)
     TestRunner:assertEqual(r.found.temperature, true)
-    TestRunner:assertEqual(#r.results, 6, "six lines")
-    for _idx, line in ipairs(r.results) do
+    local ids = {}
+    for i, line in ipairs(r.results) do
+        ids[i] = line.id
         TestRunner:assertEqual(line.ok, true, line.label .. ": " .. tostring(line.detail))
     end
-    TestRunner:assertTrue(lineOf(r, "Longest answer").detail:find("65,536", 1, true) ~= nil, lineOf(r, "Longest answer").detail)
+    TestRunner:assertEqual(table.concat(ids, " "), "answers streaming reasoning search longest pictures",
+        "six lines, each with the name the model's page knows it by")
+    TestRunner:assertTrue(lineOf(r, "Longest Answer").detail:find("65,536", 1, true) ~= nil, lineOf(r, "Longest Answer").detail)
     TestRunner:assertTrue(lineOf(r, "Reasoning").detail:find("low, medium, high, xhigh", 1, true) ~= nil, lineOf(r, "Reasoning").detail)
     TestRunner:assertTrue(#requests <= 12, "a dozen requests at most: " .. #requests)
     -- the way back
@@ -470,7 +478,7 @@ TestRunner:test("Ollama names its levels for every model, then says that this on
     TestRunner:assertEqual(r.found.efforts, nil, "the levels named are the server's, not this model's")
     TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "it has none")
     TestRunner:assertEqual(r.found.pictures, false)
-    TestRunner:assertEqual(lineOf(r, "Longest answer").detail, "the server names no limit")
+    TestRunner:assertEqual(lineOf(r, "Longest Answer").detail, "the server names no limit")
     TestRunner:assertEqual(#bodies, 14, "requests")
     local body = nextRequest(r, { force = "on", effort = "high" })
     TestRunner:assertEqual(body.reasoning_effort, nil, "an action that wants reasoning is answered all the same")
@@ -558,6 +566,27 @@ TestRunner:test("a server that refuses a level and names none: each level is ask
     r, bodies = run(is)
     TestRunner:assertEqual(asked(bodies), "high,low,medium,xhigh,max")
     TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high,xhigh")
+    -- the two above high are claimed only where the server shows that it knows them: an answer
+    -- that tells nothing does not, a refusal of the length alone does
+    is.refuses = function(body)
+        local level = body.reasoning_effort
+        if level == "no-such-level" then return NO_LEVEL end
+        if level == "xhigh" then return "Internal server error", 500 end
+        if level == "max" then return "The model is overloaded", 503 end
+    end
+    r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high,low,medium,xhigh,max,max", "(a busy server is asked once more)")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high")
+    is.refuses = function(body)
+        local level = body.reasoning_effort
+        if level == "no-such-level" then return NO_LEVEL end
+        if level and level ~= "none" and level ~= "low" and body.max_tokens <= 6000 then
+            return "Could not finish the message because max_tokens or model output limit was reached"
+        end
+    end
+    r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high,low,medium,xhigh,max")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high,xhigh,max")
     -- high is refused too, and nothing is named: no level is found, and no other one asked for
     is.refuses = function(body)
         local level = body.reasoning_effort
@@ -598,6 +627,19 @@ TestRunner:test("the levels a provider's list states are the model's, whatever m
     ModelOverrides._setDerivedForTests(false)
 end)
 
+TestRunner:test("a longest answer that the provider's list states is not asked for, and the report says that nobody asked", function()
+    ModelOverrides._setDerivedForTests({ custom_lab = { ["m-listed"] = { fetched = 0, params = {}, stated = { max_output = 32000 } } } })
+    local r, bodies = run({}, { model = "m-listed" })
+    ModelOverrides._setDerivedForTests(false)
+    for _idx, body in ipairs(bodies) do TestRunner:assertTrue((body.max_tokens or 0) < 100000, "no request for a length") end
+    local line = lineOf(r, "Longest Answer")
+    TestRunner:assertEqual(line.detail .. " " .. tostring(line.listed), "32,000 tokens true")
+    TestRunner:assertEqual(r.found.max_output, nil, "nothing the test found")
+    TestRunner:assertEqual(lineOf(run({ refuses = function(body)
+        return (body.max_tokens or 0) > 4096 and "max_tokens: " .. body.max_tokens .. " > 4096, which is the maximum allowed number of output tokens" or nil
+    end }), "Longest Answer").listed, nil, "one it did ask for")
+end)
+
 TestRunner:test("tools taken only while it does not reason: found out, and the app's lookups then go out so", function()
     -- OpenAI's newer models at their chat address, in its own words
     local is = { thinks = function(body) return not off(body) end, shows = "count", refuses = function(body)
@@ -636,6 +678,22 @@ TestRunner:test("an answer in the report is whole words, with a mark where it go
     TestRunner:assertEqual(shown("40% of 300 pages is 300 * 0.4 = 120 pages, and 25 more is 145."),
         '"40% of 300 pages is 300 * 0.4 = 120…"')
     TestRunner:assertEqual(shown(string.rep("a", 60)), '"' .. string.rep("a", 40) .. '…"', "one long word is cut")
+end)
+
+TestRunner:test("an answer without words is one, and marked: the model's page says it on top", function()
+    local function first(message)
+        local r = ProviderProbe.start{ handler = handlerOf("custom_lab"), base = baseOf("custom_lab", "m-odd", LAB) }
+        r.next()
+        r.next({ code = 200, body = json.encode({ choices = { { message = message } } }) })
+        return r.results[1]
+    end
+    local line = first({ content = "" })
+    TestRunner:assertTrue(line.ok == true and line.odd == true, "ok, and odd")
+    TestRunner:assertEqual(line.detail, "answered without a word")
+    line = first({ content = "", reasoning_content = "40 percent of 300 is 120, and 25 more." })
+    TestRunner:assertTrue(line.ok == true and line.odd == true, "one that got no further than its thinking")
+    TestRunner:assertEqual(line.detail, "it reasons first, and this short test left no room for the answer")
+    TestRunner:assertEqual(first({ content = "145" }).odd, nil, "words are nothing odd")
 end)
 
 TestRunner:test("a temperature refused and a length by another name: both are found out, and the test goes on", function()
@@ -687,6 +745,152 @@ TestRunner:test("Text Search: by itself, when made to, and with what was found",
     TestRunner:assertEqual(tools, false, "it asks, and cannot be told what was found")
     tools = search({ uses_result = false })
     TestRunner:assertEqual(tools, false, "what was found never reaches it")
+end)
+
+-- The free questions with a tool in them ("stream" or "whole"), then the forced one, in their order
+local function askedHow(bodies)
+    local list = {}
+    for _idx, body in ipairs(bodies) do
+        if body.tools then
+            list[#list + 1] = (body.tool_choice == "required" and "forced " or "") .. (body.stream and "stream" or "whole")
+        end
+    end
+    return table.concat(list, ", ")
+end
+local function looksUpWhileAnswering(r)
+    ModelOverrides.recordTested(r.provider, r.model, r.found)
+    return ModelConstraints.canLookUpWhileAnswering(r.provider, r.model, false)
+end
+
+TestRunner:test("Text Search is asked as the app asks: in a stream, and whole where a lookup is forced", function()
+    for shape in pairs(ChatStream.SHAPES) do
+        local r, bodies = run({ shape = shape, thinks_first = "I need the tool." })
+        TestRunner:assertEqual(askedHow(bodies), "stream, forced whole, stream", shape)
+        TestRunner:assertEqual(lineOf(r, "Text Search").ok, true, shape .. ": " .. tostring(lineOf(r, "Text Search").detail))
+        TestRunner:assertEqual(lineOf(r, "Text Search").detail, nil, shape)
+        TestRunner:assertEqual(r.found.tools_streamed, true, shape .. ": read out of its pieces")
+        TestRunner:assertEqual(looksUpWhileAnswering(r), true, shape)
+    end
+    -- a server that sends everything in one piece is asked whole, as with Enable Streaming off
+    local r, bodies = run({ streamed = function(message) return json.encode({ choices = { { message = message } } }) end })
+    TestRunner:assertEqual(lineOf(r, "Streaming").ok, false)
+    TestRunner:assertEqual(askedHow(bodies), "whole, forced whole, whole")
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.tools_streamed, nil, "nothing is said of a stream there is not")
+end)
+
+TestRunner:test("a lookup that cannot be read in the stream: found out, and the app then asks for it whole", function()
+    local lost = {
+        ["left out of it"] = function(message) return message.tool_calls and { content = "I look it up." } or message end,
+        ["without what goes along with it"] = function(message)
+            return message.tool_calls and { tool_calls = { { id = "c1", type = "function",
+                ["function"] = { name = "ping", arguments = '{}{"ping":"page"}' } } } } or message
+        end,
+        ["in one piece after all"] = function(message, body)
+            return body.tools and json.encode({ choices = { { message = message } } }) .. "\n" or message
+        end,
+        ["an error in its place"] = function(message)
+            return message.tool_calls and 'data: {"error":{"message":"tools do not stream here"}}\n\n' or message
+        end,
+    }
+    for name, streamed in pairs(lost) do
+        local r, bodies = run({ streamed = streamed })
+        TestRunner:assertEqual(askedHow(bodies), "stream, whole, stream, forced whole, whole", name .. ": twice before it is blamed")
+        TestRunner:assertEqual(r.found.tools, true, name .. ": it can search")
+        TestRunner:assertEqual(r.found.tools_streamed, false, name)
+        TestRunner:assertEqual(lineOf(r, "Text Search").ok, true, name)
+        TestRunner:assertEqual(lineOf(r, "Text Search").detail, "it looks things up before the answer", name)
+        TestRunner:assertEqual(looksUpWhileAnswering(r), false, name)
+    end
+    -- refused outright: once is enough
+    local r, bodies = run({ refuses = function(body)
+        if body.stream and body.tools then return "Tools cannot be streamed" end
+    end })
+    TestRunner:assertEqual(askedHow(bodies), "stream, whole, forced whole, whole")
+    TestRunner:assertEqual(r.found.tools_streamed, false)
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(looksUpWhileAnswering(r), false)
+    -- a test asks afresh, whatever an earlier one found: its server may have learned it since
+    local again, second = run({}, { model = r.model })
+    TestRunner:assertEqual(askedHow(second), "stream, forced whole, stream")
+    TestRunner:assertEqual(again.found.tools_streamed, true)
+    TestRunner:assertEqual(looksUpWhileAnswering(again), true)
+end)
+
+TestRunner:test("a stream is blamed for nothing the model did, nor for a busy server", function()
+    -- it answers in words the first time, and looks it up the next
+    local streams = 0
+    local r, bodies = run({ streamed = function(message)
+        if message.tool_calls then
+            streams = streams + 1
+            if streams == 1 then return { content = "It would answer with a word." } end
+        end
+        return message
+    end })
+    TestRunner:assertEqual(askedHow(bodies), "stream, whole, stream, forced whole, stream")
+    TestRunner:assertEqual(r.found.tools_streamed, true)
+    -- it never does by itself, in one piece either
+    r, bodies = run({ calls = function(body) return body.tool_choice == "required" end })
+    TestRunner:assertEqual(askedHow(bodies), "stream, whole, forced whole, whole")
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.tools_streamed, nil)
+    -- it calls and gives nothing along, whichever way it is asked
+    local bare = { tool_calls = { { id = "c1", type = "function", ["function"] = { name = "ping", arguments = "{}" } } } }
+    r, bodies = run({ calls = function() return false end, streamed = function(message, body)
+        return body.tools and body.messages[#body.messages].role ~= "tool" and bare or message
+    end })
+    TestRunner:assertEqual(askedHow(bodies), "stream, whole, forced whole, stream")
+    TestRunner:assertEqual(r.found.tools_streamed, true, "what the one piece has not is not missed")
+    -- the server is busy when the stream is asked again
+    streams = 0
+    r = run({ streamed = function(message) return message.tool_calls and { content = "Words." } or message end,
+        refuses = function(body)
+            if not (body.stream and body.tools) then return nil end
+            streams = streams + 1
+            if streams > 1 then return "The server is overloaded", 503 end
+        end })
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.tools_streamed, nil, "nothing is known of it")
+    -- ...and at the first question: the rest of the step is not asked
+    r, bodies = run({ refuses = function(body)
+        if body.stream and body.tools then return "The server is overloaded", 503 end
+    end })
+    TestRunner:assertEqual(askedHow(bodies), "stream, stream", "once more after its pause")
+    TestRunner:assertEqual(r.found.tools, nil)
+    TestRunner:assertEqual(r.found.tools_streamed, nil)
+    TestRunner:assertEqual(lineOf(r, "Text Search").ok, nil)
+end)
+
+TestRunner:test("what a 200 says went wrong is no answer: it could not be tested", function()
+    local r = run({ streamed = function(_message, body)
+        if not body.tools then return 'data: {"error":{"message":"Provider returned error","code":502}}\n\n' end
+    end })
+    TestRunner:assertEqual(lineOf(r, "Streaming").ok, nil)
+    TestRunner:assertTrue(lineOf(r, "Streaming").detail:find("Provider returned error", 1, true) ~= nil, lineOf(r, "Streaming").detail)
+    -- what was found reaches the model through a gateway that fails just then
+    for _idx, body_of in ipairs({ 'data: {"error":{"message":"Provider returned error"}}\n\n',
+            '{"error":{"message":"Provider returned error"}}' }) do
+        r = run({ streamed = function(_message, body)
+            return body.messages[#body.messages].role == "tool" and body_of or nil
+        end })
+        TestRunner:assertEqual(r.found.tools, nil, "neither yes nor no")
+        TestRunner:assertEqual(lineOf(r, "Text Search").ok, nil)
+        TestRunner:assertTrue(lineOf(r, "Text Search").detail:find("Provider returned error", 1, true) ~= nil,
+            lineOf(r, "Text Search").detail)
+    end
+end)
+
+TestRunner:test("a model we have tried keeps its settings: a stream that loses its lookups is said, with a way out", function()
+    local r, bodies = run({ streamed = function(message) return message.tool_calls and { content = "Words." } or message end },
+        { provider = "deepseek", model = "deepseek-v4-pro", base = {} })
+    TestRunner:assertEqual(askedHow(bodies), "stream, whole, stream, forced whole, whole")
+    TestRunner:assertEqual(lineOf(r, "Text Search").ok, false)
+    TestRunner:assertTrue(lineOf(r, "Text Search").detail:find("turn off Enable Streaming", 1, true) ~= nil,
+        lineOf(r, "Text Search").detail)
+    -- Kimi's requests with tools think nothing: the app looks things up before the answer, whole
+    r, bodies = run({}, { provider = "kimi", model = "kimi-k2.6", base = {} })
+    TestRunner:assertEqual(askedHow(bodies), "whole, forced whole, whole")
+    TestRunner:assertEqual(lineOf(r, "Text Search").ok, true)
 end)
 
 TestRunner:test("the thinking a tool's turn came with: given back only where the server refuses the turn without it", function()
@@ -751,7 +955,7 @@ TestRunner:test("the longest answer: a range, a window, or no limit named", func
         local r = run({ refuses = function(body)
             if (body.max_tokens or 0) > 1000000 then return sentence end
         end })
-        return r.found.max_output, r.found.context, lineOf(r, "Longest answer")
+        return r.found.max_output, r.found.context, lineOf(r, "Longest Answer")
     end
     TestRunner:assertEqual(longest("Range of max_tokens should be [1, 8192]"), 8192)
     TestRunner:assertEqual(longest("Invalid max_tokens value, the valid range of max_tokens is [1, 393216]"), 393216)
@@ -799,6 +1003,39 @@ TestRunner:test("a busy server is asked once more after the pause it names, and 
     end
 end)
 
+TestRunner:test("levels that were asked for in vain are told from none, and a question without an answer says nothing", function()
+    local levels = { none = true, low = true, high = true }
+    local function busyFor(isBusy, thinks)
+        return run({ thinks = thinks or function(body) return not off(body) end, refuses = function(body)
+            if isBusy(body) then return "The server had an error while processing your request", 500 end
+            return checksLevels(body, levels, "'none', 'low', and 'high'")
+        end })
+    end
+    local r = busyFor(function(body) return body.reasoning_effort == "no-such-level" end)
+    TestRunner:assertEqual(r.found.can_disable, true, "off was found")
+    TestRunner:assertEqual(r.found.efforts, nil, "its levels were not")
+    TestRunner:assertEqual(r.found.levels_untold, true, "for want of an answer")
+    r = busyFor(function() return false end)
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,high", "asked again they are")
+    TestRunner:assertEqual(r.found.levels_untold, nil)
+    -- (the same where the refusal names none, and the level asked for next gets no answer)
+    r = run({ thinks = function(body) return not off(body) end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return "unrecognized reasoning effort 'no-such-level'" end
+        if body.reasoning_effort == "high" then return "The server had an error while processing your request", 500 end
+    end })
+    TestRunner:assertEqual(r.found.efforts, nil, "nothing is known of its levels")
+    TestRunner:assertEqual(r.found.levels_untold, true, "and that is said")
+    -- a server that takes any level names none, which is an answer
+    r = run({ thinks = function(body) return template(body, "enable_thinking") ~= false end })
+    TestRunner:assertEqual(r.found.levels_untold, nil, "none are named")
+    -- quiet at the first question, and no answer to the second: it may reason by itself
+    r = busyFor(function(body) return body.max_tokens ~= nil and not body.reasoning_effort
+        and tostring(body.messages[#body.messages].content):find("1/2026", 1, true) ~= nil end,
+        function(body) return body.reasoning_effort ~= nil and not off(body) end)
+    TestRunner:assertEqual(r.found.reasoning, nil, "nothing is said")
+    TestRunner:assertTrue(lineOf(r, "Reasoning").detail:find("could not be tested", 1, true) ~= nil, lineOf(r, "Reasoning").detail)
+end)
+
 TestRunner:test("off cannot be told while the server is busy: nothing is said about it", function()
     local r = run({ thinks = function() return true end, refuses = function(body)
         if body.reasoning_effort == "none" or body.chat_template_kwargs or body.enable_thinking ~= nil
@@ -818,9 +1055,11 @@ TestRunner:test("a test ends at the first step where nothing can come of it", fu
         TestRunner:assertFalse(r.answered == true, "it did not answer")
         TestRunner:assertEqual(#r.results, 1)
         TestRunner:assertEqual(r.results[1].ok, false)
+        TestRunner:assertEqual(r.results[1].key == true, code == 401 or code == 403, "whether its key is to blame: " .. tostring(code))
         return r.results[1].detail
     end
     TestRunner:assertTrue(first(401, '{"error":{"message":"bad key"}}'):find("auth failed (HTTP 401)", 1, true) ~= nil)
+    TestRunner:assertTrue(first(403, "{}"):find("auth failed (HTTP 403)", 1, true) ~= nil)
     TestRunner:assertTrue(first(404, ""):find("check base URL and model id", 1, true) ~= nil)
     TestRunner:assertTrue(first(410, '{"detail":"This model reached its end of life on 2026-09-01"}'):find("end of life", 1, true) ~= nil)
     TestRunner:assertTrue(first(nil, "connection refused"):find("connection refused", 1, true) ~= nil)
@@ -899,6 +1138,7 @@ TestRunner:test("a request that cannot be sent is a line of the report, never a 
     local third = r.next({ fault = "no socket" })
     TestRunner:assertEqual(third.stage, 3, "the test goes on")
     TestRunner:assertEqual(r.results[2].ok, false)
+    TestRunner:assertEqual(r.results[2].fault, true, "a fault of ours, not of the model")
     TestRunner:assertTrue(r.results[2].detail:find("no socket", 1, true) ~= nil, r.results[2].detail)
 end)
 

@@ -1524,7 +1524,7 @@ do
         and not printed:find("PARTS WITH THIS BATTERY", 1, true) and not printed:find("READS NO LIMIT", 1, true),
         table.concat(facts.app_differs, "; "))
     TestRunner:check("(the app's test was run: its report stands there)",
-        printed:find("Reasoning: can be turned off (low, high)", 1, true) and printed:find("Longest answer: 16,384 tokens", 1, true)
+        printed:find("Reasoning: can be turned off (low, high)", 1, true) and printed:find("Longest Answer: 16,384 tokens", 1, true)
         and printed:find("the battery +the app's test") and asked > 30, asked)
 
     facts, printed = battery({ limit = READ, off_is_not_off = true })

@@ -4184,7 +4184,7 @@ local SettingsSchema = {
                     text = _("Test Model"),
                     callback = "testModelInUse",
                     keep_menu_open = true,
-                    help_text = _("Sends the model in use a few small requests and says whether it works with your key: whether it answers, and whether it can look things up in the text. A model that KOAssistant has not tried itself gets more of them (how it reasons, how long its answers can be, whether it reads images), and what they show is kept and used from then on.\n\nIt takes a few seconds, up to a minute for such a model, and costs a cent or less with most models. Long-press a model in any list to test that one."),
+                    help_text = _("Sends the model in use a few small requests and says whether it works with your key: whether it answers, and whether it can look things up in the text. A model that KOAssistant has not tried itself gets more of them (how it reasons, how long its answers can be, whether it reads images), and what they show is kept and used from then on. The model's page shows all of it.\n\nIt takes a few seconds, up to a minute for such a model, and costs a cent or less with most models. Long-press a model in any list to test that one."),
                 },
                 {
                     -- The wizard's dev tools (2026-08-11; live since

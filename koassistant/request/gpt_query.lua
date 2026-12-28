@@ -914,13 +914,13 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         max_tokens_retry_done = parsed.kind
         if parsed.kind == "output_cap" and dispatch_model then
             ModelConstraints.learnMaxOutput(provider, dispatch_model, parsed.cap)
-        elseif parsed.limit then
+        elseif parsed.limit and dispatch_model then
             -- The model's context window binds prompt + budget exactly like a
-            -- per-minute allowance does; remember it for the session so the
-            -- next request on this model is sized up front instead of failing
-            -- first (OpenRouter free models, #106 follow-up). Never persisted:
-            -- the derived-caps cache is for output ceilings only.
-            RateLimits.record(provider, dispatch_model, { limit_tokens = parsed.limit }, "context")
+            -- per-minute allowance does; it is kept, so the next request on this
+            -- model is sized up front instead of failing first (OpenRouter free
+            -- models, #106 follow-up).
+            ModelConstraints.learnWindow(provider, dispatch_model, parsed.limit,
+                { custom_providers = custom_provider_config and { custom_provider_config } or nil })
         end
         local retry_at = parsed.cap or parsed.retry_at
         if parsed.kind == "window" then
@@ -1050,7 +1050,14 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- A whole answer came. Where it came only once the guessed reasoning setting
     -- was left out, the model takes none; and what its provider's list states
     -- about a model nobody has tried is read now, if that was never done (B892).
-    local function answered()
+    -- (With a web search a provider may count the text once per search: no proof
+    -- that more of it fits at once.)
+    local function answered(usage, web_search_used)
+        if type(usage) == "table" and not web_search_used
+                and require("koassistant.request.model_overrides").outgrewWindow(
+                    provider, dispatch_model, usage.total_tokens) then
+            logger.dbg("KOAssistant: the window a refusal had named is outgrown for", provider, dispatch_model)
+        end
         if heal.unguided then
             heal.unguided = false
             if ModelConstraints.learnFromRefusal(provider, dispatch_model,
@@ -1120,7 +1127,8 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         -- be a lie on a resend, and the pin they would name is the retry
         -- budget, a number the reader never chose.
         local first_pass = not max_tokens_retry_done and next(heal.done) == nil and not heal.answering_now
-        local cap = RateLimits.budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens)
+        local window = ModelConstraints.learnedWindow(provider, dispatch_model)
+        local cap = RateLimits.budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens, window)
         local current = ModelConstraints.effectiveMaxTokens(provider, dispatch_model, config)
         local capped, changed = RateLimits.applyCap(current, cap)
         if changed then
@@ -1131,8 +1139,9 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             capped_config.api_params.max_tokens = capped
             config = capped_config
             sent_budget = capped
-            logger.dbg("KOAssistant: answer budget capped to", capped, "by the plan's per-minute allowance",
-                RateLimits.known(provider, dispatch_model).limit_tokens, "for", provider, dispatch_model or "?")
+            local limit, source = RateLimits.tightest(provider, dispatch_model, window)
+            logger.dbg("KOAssistant: answer budget capped to", capped, "by the", source,
+                "limit", limit, "for", provider, dispatch_model or "?")
             -- A deliberate pin that the plan cut is worth one visible line
             -- (audit F9 — X-Ray's 65536 pin went out at 1,077 tokens with a
             -- logger.dbg line as the only report). An unpinned default being
@@ -1142,7 +1151,9 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
                 local ok_note, Notification = pcall(require, "ui/widget/notification")
                 if ok_ui and ok_note then
                     local T = require("ffi/util").template
-                    local text = T(_("Answer budget reduced from %1 to %2 tokens to fit your plan's per-minute limit."),
+                    local text = T(source == "context"
+                            and _("Answer budget reduced from %1 to %2 tokens to fit this model's context window.")
+                            or _("Answer budget reduced from %1 to %2 tokens to fit your plan's per-minute limit."),
                         tostring(pinned_budget), tostring(capped))
                     UIManager:scheduleIn(0.8, function()
                         UIManager:show(Notification:new{ text = text })
@@ -1163,7 +1174,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         -- warn-before-send precedent) so it lands on top of the loading or
         -- streaming window, with no timeout: tap to dismiss.
         local over_limit, over_est, over_source =
-            RateLimits.promptExceedsPlan(provider, dispatch_model, prompt_chars)
+            RateLimits.promptExceedsPlan(provider, dispatch_model, prompt_chars, window)
         if over_limit and attended and first_pass then
             logger.dbg("KOAssistant: prompt ~", over_est, "tokens does not fit the known", over_source,
                 "limit", over_limit, "for", provider, dispatch_model or "?", "- sending anyway")
@@ -1250,7 +1261,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             provider,
             function(bg_success, content, err, reasoning, web_search_used, usage)
                 if not bg_success and (tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err)) then return end
-                if bg_success then answered() else err = pictureRefusal(err) end
+                if bg_success then answered(usage, web_search_used) else err = pictureRefusal(err) end
                 if on_complete then
                     on_complete(bg_success, content, err, reasoning, web_search_used, usage)
                 end
@@ -1368,7 +1379,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                 -- 3. Otherwise → nil
                 local reasoning_info = reasoning_content or stream_reasoning_requested
 
-                answered()
+                answered(usage, stream_web_search_used)
                 if on_complete then on_complete(true, content, nil, reasoning_info, stream_web_search_used, usage) end
             end
         )

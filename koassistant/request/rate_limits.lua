@@ -191,7 +191,7 @@ end
 --- @param provider string
 --- @param model string|nil
 --- @param fields table|nil (fromHeaders/decodeMarker shape)
---- @param source string|nil "header" | "refusal" | "probe" | "context"
+--- @param source string|nil "header" | "refusal" | "probe"
 --- @return boolean recorded
 function RateLimits.record(provider, model, fields, source)
     if type(fields) ~= "table" then return false end
@@ -209,12 +209,6 @@ function RateLimits.record(provider, model, fields, source)
     if old and stated(old.source) and not stated(source) then
         return false
     end
-    -- A "context" record (a model's context window, written by the self-heal)
-    -- shares this slot with the allowance: one slot holding two quantities is
-    -- open question Q3 of the request-sizing audit. Until it is answered, a
-    -- window may replace a refusal-learned allowance (later writer wins, as
-    -- before) but never a header- or probe-stated one, because a larger window
-    -- overwriting a smaller allowance would re-open #106 for the session.
     local remaining = tonumber(fields.remaining_tokens)
     if remaining and (remaining < 0 or remaining >= 10000000) then remaining = nil end
     memo[k] = {
@@ -261,18 +255,30 @@ function RateLimits.roomBeside(limit, used)
     return math.floor(room)
 end
 
---- The largest answer budget the plan admits for a prompt of this size, or nil when the
---- plan is unknown OR the prompt itself leaves no usable room (then the request goes out
---- unchanged and the provider's refusal explains it honestly).
+--- What a text and its answer together have to fit in: the plan's allowance a minute,
+--- where this session knows it, or the model's window, where a refusal has named it
+--- (ModelConstraints.learnedWindow). Two quantities with a store each; the smaller decides.
+--- @param window number|nil  the model's window
+--- @return number|nil limit, string|nil source  the memo's, or "context" for the window
+function RateLimits.tightest(provider, model, window)
+    local k = memo[key(provider, model)]
+    if window and not (k and k.limit_tokens <= window) then return window, "context" end
+    if k then return k.limit_tokens, k.source end
+end
+
+--- The largest answer budget the plan and the window admit for a prompt of this size, or
+--- nil when neither is known OR the prompt itself leaves no usable room (then the request
+--- goes out unchanged and the provider's refusal explains it honestly).
 --- @param provider string
 --- @param model string|nil
 --- @param prompt_chars number byte length of everything we send as text
 --- @param prompt_tokens number|nil exact prompt tokens when a refusal told us
+--- @param window number|nil  as tightest takes it
 --- @return number|nil cap
-function RateLimits.budgetCap(provider, model, prompt_chars, prompt_tokens)
-    local k = memo[key(provider, model)]
-    if not k then return nil end
-    return RateLimits.roomBeside(k.limit_tokens, prompt_tokens or RateLimits.estimateTokens(prompt_chars))
+function RateLimits.budgetCap(provider, model, prompt_chars, prompt_tokens, window)
+    local limit = RateLimits.tightest(provider, model, window)
+    if not limit then return nil end
+    return RateLimits.roomBeside(limit, prompt_tokens or RateLimits.estimateTokens(prompt_chars))
 end
 
 --- Byte size of everything we send as text: the system prompt plus every message
@@ -303,20 +309,20 @@ function RateLimits.promptChars(system_text, messages)
     return n + pictures, n
 end
 
---- Does the plan this session knows about leave no room for an answer? Exactly
---- budgetCap's own condition (allowance minus the prompt estimate minus MARGIN
---- below FLOOR), asked ahead of time: no new threshold, and it can never
+--- Do the plan this session knows about and the model's window leave no room for an
+--- answer? Exactly budgetCap's own condition (the limit minus the prompt estimate minus
+--- MARGIN below FLOOR), asked ahead of time: no new threshold, and it can never
 --- disagree with the cap because it asks the cap.
 --- @param provider string
 --- @param model string|nil
 --- @param prompt_chars number byte length of everything we send as text
+--- @param window number|nil  as tightest takes it
 --- @return number|nil limit, number estimate, string|nil source
----         (nil = the plan is unknown, or it leaves usable room)
-function RateLimits.promptExceedsPlan(provider, model, prompt_chars)
-    local k = memo[key(provider, model)]
-    if not k then return nil end
-    if RateLimits.budgetCap(provider, model, prompt_chars) then return nil end
-    return k.limit_tokens, RateLimits.estimateTokens(prompt_chars), k.source
+---         (nil = neither is known, or they leave usable room)
+function RateLimits.promptExceedsPlan(provider, model, prompt_chars, window)
+    local limit, source = RateLimits.tightest(provider, model, window)
+    if not limit or RateLimits.budgetCap(provider, model, prompt_chars, nil, window) then return nil end
+    return limit, RateLimits.estimateTokens(prompt_chars), source
 end
 
 --- Apply the cap to a resolved/pinned budget: only ever shrinks.

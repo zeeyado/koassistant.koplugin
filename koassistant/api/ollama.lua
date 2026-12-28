@@ -58,11 +58,12 @@ OllamaHandler.probed = {}   -- models the server has already been asked about
 --- The window a model's requests get, where that is known without asking the server: the
 --- most the reader's Context window lets a request ask for, else what the server was seen
 --- to give this session.
---- @return number|nil tokens
+--- @return number|nil tokens, string|nil which of the two: "setting" or "seen"
 function OllamaHandler.knownWindow(model, features)
     local ceiling = (features or {}).ollama_num_ctx
-    if type(ceiling) == "number" and ceiling >= NUM_CTX_FLOOR then return ceiling end
-    return model and OllamaHandler.observed_context[model] or nil
+    if type(ceiling) == "number" and ceiling >= NUM_CTX_FLOOR then return ceiling, "setting" end
+    local seen = model and OllamaHandler.observed_context[model] or nil
+    return seen, seen and "seen" or nil
 end
 
 function OllamaHandler.recordObservedContext(model, tokens)

@@ -416,7 +416,7 @@ TestRunner:test("what a test found comes back from its file, every field, beside
             reasoning = true, can_disable = true, default_on = false, wire = "chat_template",
             efforts = { "low", "high" }, open_efforts = true, tools = true, forced_tool = false,
             temperature = false, token_field = "max_completion_tokens", max_output = 8192, context = 32768,
-            pictures = false, tools_end_thinking = true,
+            pictures = false, tools_end_thinking = true, tools_streamed = false, thinking_back = true,
         }
         ModelOverrides.recordStated("custom_lab", { m1 = { tools = false, context = 4096 } })
         TestRunner:assertTrue(ModelOverrides.recordTested("custom_lab", "m1", found), "kept and written")
@@ -482,6 +482,60 @@ TestRunner:test("a test lies over the list, an earlier test and the lessons it t
         TestRunner:assertEqual(later.wire, "chat_template")
         TestRunner:assertEqual(later.tools, true)
         TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1").can_disable, false, "a lesson it did not try stays")
+        -- so does what it asked about reasoning and got no answer to, where both saw it reason alike
+        local EARLIER = { reasoning = true, default_on = true, can_disable = true, wire = "chat_template", efforts = { "low", "high" } }
+        local function twice(found)
+            ModelOverrides.recordTested("custom_lab", "m3", EARLIER)
+            ModelOverrides.tested("custom_lab", "m3").at = 1000
+            ModelOverrides.recordTested("custom_lab", "m3", found)
+            return ModelOverrides.tested("custom_lab", "m3")
+        end
+        local both = twice({ reasoning = true, default_on = true, wire = "effort", efforts = { "max" }, levels_untold = true })
+        TestRunner:assertEqual(table.concat(both.efforts, ","), "low,high", "its levels, before the ones a list named meanwhile")
+        TestRunner:assertEqual(both.can_disable, true, "that it can be stopped")
+        TestRunner:assertEqual(both.wire, "chat_template", "and the way that stopped it")
+        TestRunner:assertEqual(both.levels_untold, nil, "the mark itself is not kept")
+        TestRunner:assertEqual(ModelOverrides.dayOf(both, "efforts"), 1000, "with the day it was found")
+        TestRunner:assertEqual(ModelOverrides.dayOf(both, "can_disable"), 1000, "the stop too")
+        TestRunner:assertTrue(ModelOverrides.dayOf(both, "reasoning") > 1000, "that it reasons is today's")
+        both = twice({ reasoning = true, default_on = true, can_disable = false, wire = "effort", levels_untold = true })
+        TestRunner:assertEqual(both.can_disable, false, "what the later one found counts")
+        TestRunner:assertEqual(both.wire, "effort", "its way with it")
+        TestRunner:assertEqual(table.concat(both.efforts, ","), "low,high", "beside the levels it could not ask for")
+        both = twice({ reasoning = true, default_on = true, can_disable = true, wire = "effort" })
+        TestRunner:assertEqual(both.efforts, nil, "a server that names no levels any more")
+        both = twice({ reasoning = true, default_on = false, wire = "effort", levels_untold = true })
+        TestRunner:assertEqual(both.efforts, nil, "a model that reasons otherwise now")
+        TestRunner:assertEqual(both.can_disable, nil, "nothing of the earlier one")
+        both = twice({ reasoning = false, levels_untold = true })
+        TestRunner:assertEqual(both.can_disable, nil, "nor of one that has none now")
+        -- each layer can be taken away for a look at what is under it, and is back afterwards
+        local function under(layer, ask)
+            return ModelOverrides.withoutFound("custom_lab", "m1", ask, layer)
+        end
+        local function window() return ModelConstraints.contextWindow("custom_lab", "m1") end
+        local function canStop() return ModelConstraints.getReasoningProfile("custom_lab", "m1").can_disable end
+        local function longest() return ModelConstraints.clampMaxTokens("custom_lab", "m1", 99999) end
+        ModelOverrides.recordLearned("custom_lab", "m1", { context = 2048 })
+        ModelOverrides.recordDerivedMaxOutput("custom_lab", "m1", 700)
+        ModelOverrides._setUserForTests({ max_output_tokens = { custom_lab = { m1 = 99 } } })
+        TestRunner:assertEqual(window(), 2048, "a refusal's window")
+        TestRunner:assertEqual(under("learned", window), 4096, "under it the list's")
+        TestRunner:assertEqual(under("stated", window), 2048, "without the list's: the refusal's still")
+        TestRunner:assertEqual(under(nil, window), nil, "without all that was found out")
+        TestRunner:assertEqual(canStop(), false, "a refusal's word on reasoning")
+        TestRunner:assertEqual(under("learned", canStop), true, "under it the test's")
+        TestRunner:assertEqual(longest(), 99, "the reader's own file")
+        TestRunner:assertEqual(under("user", longest), 700, "under it the refusal's")
+        TestRunner:assertEqual(under("learned", longest), 99, "without the refusal's: the file's still")
+        ModelOverrides._setUserForTests(false)
+        TestRunner:assertEqual(under("learned", longest), 8192, "without the file and the refusal the test's")
+        TestRunner:assertEqual(under("tested", function() return ModelConstraints.supportsCapability("custom_lab", "m1", "tools") end),
+            false, "without the test the list's")
+        local ran = pcall(under, "learned", function() error("a fault") end)
+        TestRunner:assertFalse(ran, "a fault is passed on")
+        TestRunner:assertEqual(window(), 2048, "and everything is back")
+        TestRunner:assertEqual(longest(), 700, "the learned length too")
         -- the reader's own word that a model is sent pictures is no lesson
         ModelOverrides.recordLearned("custom_lab", "m2", { pictures = true })
         ModelOverrides.recordTested("custom_lab", "m2", { pictures = false })

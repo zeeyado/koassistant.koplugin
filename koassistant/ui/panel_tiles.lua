@@ -378,6 +378,14 @@ local function reasoningNow(ctx)
 end
 local function pickReasoning(ctx, done) ctx.plugin:showReasoningQuickPopup(done) end
 
+-- The page of the model in use (there is none while its provider has no model yet)
+local function aboutModelRow(ctx, win)
+    local provider, model = target(ctx)
+    return model ~= "default" and visit(_("About This Model…"), function(_ctx, done)
+        require("koassistant.ui.model_page").show(ctx.plugin, provider, model, { on_close = done })
+    end)(ctx, win) or nil
+end
+
 local function behaviorName(ctx)
     local id = ctx.features.selected_behavior or "standard"
     local info = require("koassistant.prompts.system_prompts").getBehaviorById(id, ctx.features.custom_behaviors or {})
@@ -481,6 +489,7 @@ local SETTINGS = {
             dial(_("Model"), modelName, showModels),
             dial(_("Provider"), providerName, showProviders),
             dial(_("Reasoning"), reasoningNow, pickReasoning),
+            aboutModelRow,
             setting("test_connection"),
             keysRow,
         },

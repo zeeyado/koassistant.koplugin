@@ -174,6 +174,68 @@ TestRunner:test("what is kept of an answer: what the test reads, without ids or 
     TestRunner:assertTrue(code == nil and body:find("reasoning_effort=max", 1, true) ~= nil, "what was never asked is named")
 end)
 
+TestRunner:test("a stream with a lookup in it is kept in its pieces, and read as it was", function()
+    local ChatStream = require("chat_stream")
+    local message = { content = "I look it up.", reasoning_content = "so so so", tool_calls = {
+        { id = "call_a6869852", type = "function", ["function"] = { name = "ping", arguments = '{"ping":"page"}' } },
+        { id = "call_b77", type = "function", ["function"] = { name = "ping", arguments = "{}" } },
+    } }
+    local asks = payload({ stream = true, tools = { ProviderProbe.PING }, tool_choice = "auto" }, "Call the ping tool")
+    local function keptOf(body)
+        local file = BlindProbe.keep({ provider = "lab", model = "m", records = { { payload = asks, code = 200, body = body } } },
+            "2026-12-28", clean)
+        local code, again = BlindProbe.replay(json.decode(file))({ payload = asks })
+        TestRunner:assertEqual(code, 200)
+        return file, again
+    end
+    for shape in pairs(ChatStream.SHAPES) do
+        local body = ChatStream.of(message, "tool_calls", shape)
+        local file, again = keptOf(body)
+        TestRunner:assertEqual(file:find("a6869852", 1, true), nil, shape .. ": no id of a request")
+        local kind, _text, turn = ProviderProbe.streamed(again)
+        TestRunner:assertEqual(kind, "calls", shape)
+        TestRunner:assertEqual(#turn.calls, 2, shape)
+        TestRunner:assertEqual(turn.calls[1].args.ping, "page", shape)
+        TestRunner:assertEqual(turn.raw_assistant_turn.content, "I look it up.", shape)
+        local _all, pieces = body:gsub("tool_calls\":%[", "")
+        TestRunner:assertEqual(select(2, again:gsub("tool_calls\": %[", "")), pieces, shape .. ": every piece of the calls")
+        TestRunner:assertEqual(again:find(": a comment", 1, true) ~= nil, shape == "comments", shape)
+    end
+    -- (a long thought costs no page of the file)
+    local long = ChatStream.of({ reasoning_content = "so" }, "stop"):gsub("data: %[DONE%]\n\n", "")
+    local _file, again = keptOf(long:rep(40) .. "data: [DONE]\n\n")
+    TestRunner:assertEqual(select(2, again:gsub("reasoning_content", "")), 3)
+    -- what an event says went wrong is kept with the words the app reads
+    _file, again = keptOf('data: {"error":{"message":"Busy for key SECRET","code":502}}\n\n')
+    TestRunner:assertEqual(select(5, ProviderProbe.streamed(again)), "Busy for key <key>")
+    -- OpenRouter's stream begins with a line that is no event: still a stream
+    local plain = BlindProbe.keep({ provider = "lab", model = "m", records = { { payload = payload({ stream = true }), code = 200,
+        body = ": AT WORK\n\ndata: {\"id\":\"x\"}\n\n" } } }, "2026-12-28", clean)
+    TestRunner:assertEqual(plain:find("AT WORK", 1, true), nil)
+    TestRunner:assertTrue(plain:find("data: ", 1, true) ~= nil)
+end)
+
+TestRunner:test("an answer kept whole is given in pieces where it is asked in a stream now", function()
+    local WHOLE = { choices = { { finish_reason = "tool_calls", message = { role = "assistant", reasoning = "so",
+        tool_calls = { { id = "call_1", type = "function", ["function"] = { name = "ping", arguments = '{"ping":"page"}' } } } } } } }
+    local fields = { tools = { ProviderProbe.PING }, tool_choice = "auto" }
+    for provider, sign in pairs({ groq = '"reasoning":"', openrouter = ": still at work", deepseek = '"arguments":""' }) do
+        local server = BlindProbe.replay({ provider = provider, answers = {
+            { ask = "ping · tools auto", code = 200, body = WHOLE }, { ask = "ok · tools auto", code = 400, body = { error = "no tools" } } } })
+        fields.stream = true
+        local code, body = server({ payload = payload(fields, "Call the ping tool") })
+        TestRunner:assertEqual(code, 200)
+        TestRunner:assertEqual((ProviderProbe.streamed(body)), "calls", provider)
+        TestRunner:assertTrue(body:find(sign, 1, true) ~= nil, provider .. " as it sends its own")
+        code = server({ payload = payload(fields) })
+        TestRunner:assertEqual(code, 400, "a refusal is one either way")
+        code = server({ payload = payload({ stream = true }) })
+        TestRunner:assertEqual(code, nil, "what was never asked stays so")
+        fields.stream = nil
+        TestRunner:assertEqual(select(2, server({ payload = payload(fields, "Call the ping tool") })):sub(1, 1), "{", "whole where it is asked whole")
+    end
+end)
+
 TestRunner:test("a refusal is kept as the app reads it, whatever shape it has", function()
     local BaseHandler = require("koassistant.api.base")
     for name, body in pairs({
@@ -218,7 +280,7 @@ TestRunner:test("a copy that lost something says so when it is kept", function()
     handle:close()
     local results = {}
     for i, part in ipairs({ { true, "Answers", '"145"' }, { true, "Streaming" }, { true, "Reasoning", "can be turned off (low, high, max)" },
-            { true, "Text Search" }, { true, "Longest answer", "393,216 tokens" }, { true, "Images" } }) do
+            { true, "Text Search" }, { true, "Longest Answer", "393,216 tokens" }, { true, "Images" } }) do
         results[i] = { ok = part[1], label = part[2], detail = part[3] }
     end
     TestRunner:assertEqual(table.concat(BlindProbe.differs(text, results, clean), "\n"), "", "the copy says what the run said")
@@ -243,38 +305,38 @@ local REPORTS = {
     ["openai/gpt-5.6-luna"] = {
         'v Answers: "145" (no temperature is sent to it)', "v Streaming",
         "v Reasoning: can be turned off (low, medium, high, xhigh)",
-        "v Text Search: it looks things up without reasoning", "v Longest answer: 128,000 tokens", "v Images" },
+        "v Text Search: it looks things up without reasoning", "v Longest Answer: 128,000 tokens", "v Images" },
     ["deepseek/deepseek-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, high, max)", "v Text Search",
-        "v Longest answer: 393,216 tokens", "v Images" },
+        "v Longest Answer: 393,216 tokens", "v Images" },
     ["qwen/qwen3.8-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (minimal, low, medium, high, xhigh, max)",
-        "v Text Search", "v Longest answer: 131,072 tokens", "v Images" },
+        "v Text Search", "v Longest Answer: 131,072 tokens", "v Images" },
     ["zai/glm-5.3-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
-        "v Longest answer: 131,072 tokens", "v Images" },
+        "v Longest Answer: 131,072 tokens", "v Images" },
     ["groq/openai/gpt-oss-120b"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, medium, high)", "v Text Search",
-        "v Longest answer: 65,536 tokens", "x Images: it takes none" },
+        "v Longest Answer: 65,536 tokens", "x Images: it takes none" },
     ["together/deepseek-ai/DeepSeek-V4.1-Flash-1017"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
-        "v Longest answer: 1,048,576 tokens for the text and the answer together", "v Images" },
+        "v Longest Answer: 1,048,576 tokens for the text and the answer together", "v Images" },
     ["mistral/mistral-small-latest"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: only when asked (high)", "v Text Search",
-        "- Longest answer: the server names no limit", "v Images" },
+        "- Longest Answer: the server names no limit", "v Images" },
     ["mistral/ministral-8b-latest"] = {
         'v Answers: "52"', "v Streaming", "x Reasoning: it has none", "v Text Search",
-        "- Longest answer: the server names no limit", "v Images" },
+        "- Longest Answer: the server names no limit", "v Images" },
     ["mistral/mistral-large-latest"] = {
         "v Answers: it reasons first, and this short test left no room for the answer", "v Streaming",
-        "v Reasoning: always on (low, medium, high)", "v Text Search", "v Longest answer: 262,144 tokens", "v Images" },
+        "v Reasoning: always on (low, medium, high)", "v Text Search", "v Longest Answer: 262,144 tokens", "v Images" },
     ["openai/gpt-6-luna"] = {
         'v Answers: "145" (no temperature is sent to it)', "v Streaming",
         "v Reasoning: can be turned off (low, medium, high, xhigh)",
-        "v Text Search: it looks things up without reasoning", "v Longest answer: 128,000 tokens", "v Images" },
+        "v Text Search: it looks things up without reasoning", "v Longest Answer: 128,000 tokens", "v Images" },
     ["deepseek/deepseek-v4-pro"] = {
         "v Answers: it reasons first, and this short test left no room for the answer", "v Streaming",
-        "v Reasoning: can be turned off (low, high, max)", "v Text Search", "v Longest answer: 393,216 tokens",
+        "v Reasoning: can be turned off (low, high, max)", "v Text Search", "v Longest Answer: 393,216 tokens",
         "x Images: it takes one, but does not see what is on it" },
     ["groq/qwen/qwen3.8-27b"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: only when asked (low, medium, high)",
@@ -282,34 +344,34 @@ local REPORTS = {
         "- Text Search: could not be tested: HTTP 429 - Rate limit reached for model `qwen/qwen3.8-27b` in organization "
             .. "`<id>` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Used 981, Requested 659. "
             .. "Please try again in 38.4s. Need",
-        "v Longest answer: 16,384 tokens", "v Images" },
+        "v Longest Answer: 16,384 tokens", "v Images" },
     ["kimi/kimi-k3"] = {
         'v Answers: "145" (no temperature is sent to it)', "v Streaming", "v Reasoning: can be turned off (low, high, max)",
-        "v Text Search", "- Longest answer: the server names no limit", "v Images" },
+        "v Text Search", "- Longest Answer: the server names no limit", "v Images" },
     ["anthropic/claude-haiku-5-5"] = {
         'v Answers: "145" (no temperature is sent to it)', "v Streaming", "v Reasoning: can be turned off", "v Text Search",
-        "v Longest answer: 128,000 tokens", "v Images" },
+        "v Longest Answer: 128,000 tokens", "v Images" },
     ["gemini/gemini-3.5-flash-lite"] = {
         'v Answers: "145"', "v Streaming", "- Reasoning: none seen", "v Text Search",
-        "- Longest answer: the server names no limit", "v Images" },
+        "- Longest Answer: the server names no limit", "v Images" },
     ["cohere/command-a-reasoning-08-2025"] = {
         'v Answers: "To determine the current page you\'re on…"', "v Streaming", "v Reasoning: can be turned off (high)",
-        "v Text Search", "v Longest answer: 288,768 tokens for the text and the answer together", "x Images: it takes none" },
+        "v Text Search", "v Longest Answer: 288,768 tokens for the text and the answer together", "x Images: it takes none" },
     ["fireworks/accounts/fireworks/models/deepseek-v4p1-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
-        "v Longest answer: 1,048,576 tokens", "v Images" },
+        "v Longest Answer: 1,048,576 tokens", "v Images" },
     ["a2agent/MiniMax-M3"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
-        "v Longest answer: 524,288 tokens", "v Images" },
+        "v Longest Answer: 524,288 tokens", "v Images" },
     ["nanogpt/z-ai/glm-5.3-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
-        "- Longest answer: the server names no limit", "v Images" },
+        "- Longest Answer: the server names no limit", "v Images" },
     ["opencode/deepseek-v4.1-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, high, max)", "v Text Search",
-        "v Longest answer: 384,000 tokens", "v Images" },
+        "v Longest Answer: 384,000 tokens", "v Images" },
     ["openrouter/z-ai/glm-5.4"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
-        "v Longest answer: 943,718 tokens", "v Images" },
+        "v Longest Answer: 943,718 tokens", "v Images" },
 }
 -- Where our own tables say more than the test finds, and nothing is lost by it
 local NO_LOSS = {
@@ -378,6 +440,8 @@ for _idx, model in ipairs(BlindProbe.MODELS) do
         for _i, next_request in ipairs(wanted) do
             local code, body = server(next_request)
             TestRunner:assertEqual(code, 200, "the next request, " .. next_request.name .. ": " .. tostring(body))
+            local kind, fine = BlindProbe.judge(subject, next_request, body)
+            TestRunner:assertTrue(fine, "the next request, " .. next_request.name .. ": " .. kind)
         end
         -- The price a run names before it starts leaves nothing out: the test's requests, then
         -- each level the menu offers and the app's own lookups
@@ -406,14 +470,14 @@ local function plainServer(reasons)
         if level == "no-such-level" then
             return 400, json.encode({ error = { message = "'reasoning_effort' must be one of: 'low', 'medium', 'high'" } })
         end
-        if body.stream then return 200, "data: {}\n\n" end
         local last = body.messages[#body.messages]
         local message = { role = "assistant", content = last.role == "tool" and "SOLVANE" or "145" }
         if reasons then message.reasoning_content = "40 percent of 300 is 120" end
         if body.tools and last.role ~= "tool" then
             message = { role = "assistant", tool_calls = { { id = "c", type = "function",
-                ["function"] = { name = "ping", arguments = "{}" } } } }
+                ["function"] = { name = "ping", arguments = '{"ping":"page"}' } } } }
         end
+        if body.stream then return 200, require("chat_stream").of(message, "stop") end
         return 200, json.encode({ choices = { { message = message, finish_reason = "stop" } }, usage = { completion_tokens = 4 } })
     end
 end

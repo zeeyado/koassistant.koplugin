@@ -182,6 +182,16 @@ function ConfigHelper:mergeWithDefaults(config, provider)
     return merged
 end
 
+--- How long an answer a request to a model asks for where neither the action nor the
+--- reader names a length, from the settings alone (configuration.lua's among them).
+--- @return number|nil tokens
+function ConfigHelper.answerBudget(provider, model, features)
+    local merged = ConfigHelper:mergeWithDefaults({ provider = provider, model = model,
+        provider_settings = file_provider_settings })
+    return ModelConstraints.effectiveMaxTokens(provider, model,
+        { features = features, provider_settings = merged.provider_settings })
+end
+
 --- The model id a request is recorded under (chat history, artifact metadata):
 --- the one the wire carries, through the same resolver every size guard uses
 --- (audit B3). The old read consulted provider_settings[provider].model first,

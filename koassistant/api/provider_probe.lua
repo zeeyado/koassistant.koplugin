@@ -133,6 +133,20 @@ function ProviderProbe.reasoningEvidence(decoded)
     return nil
 end
 
+-- What the parser makes of a whole answer (ProviderProbe.answer's four values)
+local function kindOf(parsed, parser)
+    local ResponseParser = require("koassistant.api.response_parser")
+    local called, success, content = pcall(ResponseParser.parseResponse, ResponseParser, parsed, parser)
+    if not called or not success then return "unreadable" end
+    if type(content) == "table" and content._tool_calls and type(content.calls) == "table" and #content.calls > 0 then
+        return "calls", nil, content, parsed
+    end
+    if type(content) == "string" and content:match("%S") then
+        return "text", (content:gsub("%s+", " ")), nil, parsed
+    end
+    return "empty", nil, nil, parsed
+end
+
 --- What the plugin's own parser makes of a 200 (B484): a host that answers in a
 --- shape the parser cannot read is reachable and fails the first real request.
 --- @param handler table  the provider's handler
@@ -153,16 +167,19 @@ function ProviderProbe.answer(handler, body, responses, provider_id)
         or (handler.getResponseParserKey and handler:getResponseParserKey())
         or handler.provider_name
         or provider_id
-    local ResponseParser = require("koassistant.api.response_parser")
-    local called, success, content = pcall(ResponseParser.parseResponse, ResponseParser, parsed, key)
-    if not called or not success then return "unreadable" end
-    if type(content) == "table" and content._tool_calls and type(content.calls) == "table" and #content.calls > 0 then
-        return "calls", nil, content, parsed
-    end
-    if type(content) == "string" and content:match("%S") then
-        return "text", (content:gsub("%s+", " ")), nil, parsed
-    end
-    return "empty", nil, nil, parsed
+    return kindOf(parsed, key)
+end
+
+--- The same of an answer that came in pieces: put together as the app does it, where the
+--- window that reads them hands a lookup on (StreamTurn).
+--- @param body string
+--- @return string kind, string|nil text, table|nil turn, table|nil decoded  as answer()'s
+--- @return string|nil err  what an event in it says went wrong
+function ProviderProbe.streamed(body)
+    local pieces, err = require("koassistant.api.stream_turn").read(body)
+    local whole, parser = pieces:whole()
+    if err or not whole then return "unreadable", nil, nil, nil, err end
+    return kindOf(whole, parser)
 end
 
 -- The statuses by which a server refuses what a request says. Any other one is
@@ -274,6 +291,10 @@ local function silent(answer)
 end
 
 local function failure(answer)
+    if answer.ok then  -- (a gateway may say in a 200 what went wrong)
+        return answer.err and require("koassistant.request.scope_resolver").utf8Head(answer.err, 200)
+            or serverSays(answer.body) or _("the answer is in a shape KOAssistant cannot read")
+    end
     if silent(answer) then
         return T(_("no answer within %1 seconds; it is busy, or cannot be reached"), answer.sent.timeout)
     end
@@ -296,10 +317,14 @@ local function grouped(n)
     return (text:sub(1, head) .. text:sub(head + 1):gsub("(%d%d%d)", ",%1")):gsub("^,", "")
 end
 
--- One line of the report: ok = true (✓), false (✗) or nil (-: it could not be
--- told). The line of a stage is its label and what was found.
-local function say(run, ok, detail)
-    run.results[#run.results + 1] = { label = run.stage.label, ok = ok, detail = detail }
+-- One line of the report: ok = true, false or nil (it could not be told), the part's label and
+-- what was found. `mark` = "odd" (it answers, but not as asked), "key" (the key was refused),
+-- "listed" (the provider's list says it, so nothing was asked) or "fault" (a fault of our own):
+-- what a page of the results needs to know
+local function say(run, ok, detail, mark)
+    local line = { id = run.stage.id, label = run.stage.label, ok = ok, detail = detail }
+    if mark then line[mark] = true end
+    run.results[#run.results + 1] = line
 end
 
 -- A question whose answer says nothing of the model: the server was busy, the
@@ -310,8 +335,8 @@ end
 
 -- Sends one question (main.lua does, while this waits) and reads the reply. A
 -- server that is busy is asked once more after the pause it names.
--- @return table  { code, body, ok (a 200), refused, err ("HTTP 400: ..."), sent (the request),
---   kind, text, turn (ProviderProbe.answer), decoded }
+-- @return table  { code, body, ok (a 200), refused, err ("HTTP 400: ...", or what a stream says
+--   went wrong), sent (the request), kind, text, turn (ProviderProbe.answer), decoded }
 local function put(run, ask)
     ask.no_temperature, ask.token_field, ask.fresh = run.no_temperature, run.token_field, not run.tried
     local answer, pause
@@ -325,7 +350,9 @@ local function put(run, ask)
         answer = { code = tonumber(reply.code), body = reply.body or "", sent = request }
         if answer.code == 200 then
             answer.ok = true
-            if not ask.stream then
+            if ask.stream then
+                answer.kind, answer.text, answer.turn, answer.decoded, answer.err = ProviderProbe.streamed(answer.body)
+            else
                 answer.kind, answer.text, answer.turn, answer.decoded =
                     ProviderProbe.answer(run.handler, answer.body, request.responses, run.provider)
             end
@@ -385,16 +412,16 @@ STAGES.answers = { label = _("Answers"), run = function(run)
         -- (a model that is sent none says nothing about it: Claude's newer ones)
         if run.no_temperature or answer.sent.temperature then run.found.temperature = not run.no_temperature end
         run.found.token_field = run.token_field
-        local detail
+        local detail, mark
         if answer.kind == "text" then
             detail = "\"" .. startOf(answer.text) .. "\""
         elseif ProviderProbe.reasoningEvidence(answer.decoded) then
-            detail = _("it reasons first, and this short test left no room for the answer")
+            detail, mark = _("it reasons first, and this short test left no room for the answer"), "odd"
         else
-            detail = _("answered without a word")
+            detail, mark = _("answered without a word"), "odd"
         end
         if run.no_temperature then detail = T(_("%1 (no temperature is sent to it)"), detail) end
-        return say(run, true, detail)
+        return say(run, true, detail, mark)
     end
     if answer.ok then
         return say(run, false,
@@ -403,7 +430,7 @@ STAGES.answers = { label = _("Answers"), run = function(run)
     if answer.code == 401 or answer.code == 403 then
         local region = ModelConstraints.regionTip(run.provider, run.base)
         return say(run, false, T(_("auth failed (HTTP %1) - check the API key"), answer.code)
-            .. (region and "\n" .. region or ""))
+            .. (region and "\n" .. region or ""), "key")
     end
     -- The server's own explanation where it gives one: NVIDIA retires models with
     -- a 410 whose body names the end-of-life date, which "check base URL" would hide
@@ -416,23 +443,64 @@ end }
 STAGES.streaming = { label = _("Streaming"), run = function(run)
     local answer = put(run, { stream = true })
     if answer.ok then
-        if ProviderProbe.looksLikeSSE(answer.body) then return say(run, true) end
+        if answer.err then return sayUntold(run, answer) end
+        run.streams = ProviderProbe.looksLikeSSE(answer.body)
+        if run.streams then return say(run, true) end
         return say(run, false, _("the answer came in one piece; if answers fail, turn off Enable Streaming"))
     end
     if answer.refused then return say(run, false, failure(answer)) end
     sayUntold(run, answer)
 end }
 
+-- What can be read of a lookup in an answer: 0 = none, 1 = that there is one, 2 = with what goes
+-- along with it (in a stream that comes in pieces of its own, and may be lost by itself)
+local function lookupIn(answer)
+    local call = answer.turn and answer.turn.calls[1]
+    return call and (next(call.args) and 2 or 1) or 0
+end
+
 -- Text Search: the model asks for a tool by itself, asks for it when it has to,
 -- and uses what the tool found
 STAGES.search = { label = _("Text Search"), run = function(run)
     local messages = { { role = "user", content = USE_PING } }
     local reasoning  -- what these requests say about it: not a word, or off
+    -- Where the search is a part of the answer the app asks in a stream and reads the lookup
+    -- out of its pieces; a lookup the model has to make it asks for whole
+    local in_stream = run.streams and ModelOverrides.withoutFound(run.provider, run.model, function()
+        return ModelConstraints.canLookUpWhileAnswering(run.provider, run.model, false)
+    end)
     local function offer(mode, thinking_back)
         return put(run, { messages = messages, max_tokens = run.room, tools = mode, reasoning = reasoning,
-            thinking_back = thinking_back })
+            thinking_back = thinking_back, stream = in_stream and mode == "AUTO" or nil })
     end
-    local free = offer("AUTO")
+    -- The first question, asked as the app asks it. A stream with no lookup in it is held against
+    -- the same question in one piece (did the model make none?), and is asked once more before
+    -- it is blamed
+    local function first()
+        local free = offer("AUTO")
+        if not in_stream or not (free.ok or free.refused) then return free end
+        local seen = lookupIn(free)
+        if seen < 2 then
+            in_stream = false
+            local whole = offer("AUTO")
+            if lookupIn(whole) > seen then
+                in_stream = not free.refused
+                local again = in_stream and offer("AUTO") or free
+                in_stream = lookupIn(again) >= lookupIn(whole)
+                if not in_stream then
+                    if again.ok or again.refused then run.found.tools_streamed = false end
+                    return whole
+                end
+                free = again
+            elseif seen == 0 then
+                return whole
+            end
+            in_stream = true
+        end
+        run.found.tools_streamed = true
+        return free
+    end
+    local free = first()
     if free.refused and run.reasoning_off then
         -- OpenAI's newer models take tools at their chat address only while they
         -- do not reason; the app then looks things up before the answer
@@ -468,11 +536,11 @@ STAGES.search = { label = _("Text Search"), run = function(run)
             if again.ok then answer, run.found.thinking_back = again, true end
         end
     end
-    if not answer.ok then
-        if not answer.refused then return sayUntold(run, answer) end
+    if answer.refused then
         run.found.tools = false
         return say(run, false, failure(answer))
     end
+    if not answer.ok or answer.kind == "unreadable" then return sayUntold(run, answer) end
     local function usesIt(said) return said.kind == "text" and said.text:upper():find(FOUND, 1, true) ~= nil end
     if answer.kind == "text" and not usesIt(answer) and not usesIt(offer("AUTO", run.found.thinking_back)) then
         run.found.tools = false
@@ -480,7 +548,12 @@ STAGES.search = { label = _("Text Search"), run = function(run)
     end
     run.found.tools = true
     run.found.tools_end_thinking = reasoning ~= nil
-    say(run, true, reasoning and _("it looks things up without reasoning") or nil)
+    if run.tried and run.found.tools_streamed == false then
+        -- (its settings stay, so the app goes on asking in a stream)
+        return say(run, false, _("KOAssistant cannot read its lookups in a stream; if answers fail, turn off Enable Streaming"))
+    end
+    say(run, true, reasoning and _("it looks things up without reasoning")
+        or run.found.tools_streamed == false and _("it looks things up before the answer") or nil)
 end }
 
 local function isOneOf(list, wanted)
@@ -509,14 +582,15 @@ end
 -- then each one is asked for.
 -- @param stated table|nil  the levels the provider's list states for the model
 -- @return table|nil levels  (nil: not told, or `stated` has them)
--- @return string|nil how  "none": it takes no such setting
+-- @return string|nil how  "none": it takes no such setting; "untold": no answer came to tell
 local function levelsOf(run, way, stated)
     -- "taken", "none" (no such setting), "refused" and the levels it names
     -- instead, or nil where the answer does not tell
     local function try(level, room)
         local answer = put(run, { max_tokens = room, reasoning = told(true, way, level, true) })
         if answer.ok then return "taken" end
-        if not refusesSetting(answer) then return nil end
+        -- (one that is refused for the length alone is known: its thinking wants more room)
+        if not refusesSetting(answer) then return answer.refused and "taken" or nil end
         local refusal = ModelConstraints.parseSettingRefusal(answer.err,
             { provider = run.provider, model = run.model, reasoning = "on", effort = level })
         if refusal and refusal.setting == "reasoning_param" then return "none" end
@@ -524,19 +598,20 @@ local function levelsOf(run, way, stated)
         return "refused", named and not isOneOf(named, level) and thisModels(named, stated) or nil
     end
     local said, levels = try(NO_SUCH_LEVEL)
-    if said ~= "refused" then return nil, said == "none" and "none" or nil end
+    if said ~= "refused" then return nil, said == "none" and "none" or not said and "untold" or nil end
     if not levels then
         said, levels = try("high", TOLD_TOKENS)
-        if said ~= "taken" then return levels, not levels and said and "none" or nil end
+        if said ~= "taken" then return levels, not levels and (said and "none" or "untold") or nil end
         if stated then return nil end
-        -- (one that takes high alone reasons at one level: nothing above it is asked for. What
-        -- could not be told is kept, as every level was before each was asked for)
+        -- (one that takes high alone reasons at one level: nothing above it is asked for. Low
+        -- and medium stay where that could not be told; the two above high count when taken)
         local taken = { "high" }
         for _idx, level in ipairs({ "low", "medium", "xhigh", "max" }) do
-            if level == "xhigh" and #taken == 1 then break end
+            local above = level == "xhigh" or level == "max"
+            if above and #taken == 1 then break end
             said, levels = try(level, TOLD_TOKENS)
             if levels then return levels end
-            if said == "taken" or not said then taken[#taken + 1] = level end
+            if said == "taken" or not said and not above then taken[#taken + 1] = level end
         end
         return (require("koassistant.request.model_facts").sortEfforts(taken))
     end
@@ -564,6 +639,8 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     local by_itself = ProviderProbe.reasoningEvidence(run.first.decoded) ~= nil
     if not by_itself then
         local hard = put(run, { prompt = ProviderProbe.HARD, max_tokens = REASONING_TOKENS })
+        -- (without an answer to it nobody knows whether it reasons by itself)
+        if not hard.ok and not hard.refused then return sayUntold(run, hard) end
         if hard.ok and ProviderProbe.reasoningEvidence(hard.decoded) then
             by_itself, question = true, ProviderProbe.HARD
         end
@@ -616,7 +693,7 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
         found.can_disable = false
     end
     found.wire = works and works.way or ways[1] and how ~= "none" and "effort" or nil
-    found.efforts = levels
+    found.efforts, found.levels_untold = levels, how == "untold" or nil
 
     local detail = not by_itself and _("only when asked")
         or works and _("can be turned off")
@@ -627,10 +704,10 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     say(run, true, detail)
 end }
 
-STAGES.longest = { label = _("Longest answer"), run = function(run)
+STAGES.longest = { label = _("Longest Answer"), run = function(run)
     local stated = ModelOverrides.stated(run.provider, run.model)
     if stated and type(stated.max_output) == "number" then
-        return say(run, true, T(_("%1 tokens"), grouped(stated.max_output)))
+        return say(run, true, T(_("%1 tokens"), grouped(stated.max_output)), "listed")
     end
     local answer = put(run, { too_long = true })
     if not answer.ok and not answer.refused then return sayUntold(run, answer) end
@@ -664,6 +741,8 @@ STAGES.pictures = { label = _("Images"), run = function(run)
     say(run, false, _("it takes one, but does not see what is on it"))
 end }
 
+for id, stage in pairs(STAGES) do stage.id = id end
+
 -- Whether a model can be asked all of it, which is asked in OpenAI's chat format: at every
 -- server a person adds and every docs-based provider but Bedrock, and of the providers we
 -- have tried at those whose chat goes to OpenAI's addresses. Anthropic, Gemini, Perplexity,
@@ -685,7 +764,7 @@ end
 --- A reply: { code, body } as the fetch hands them, or { fault = words } where
 --- the request could not be sent.
 --- @param opts table  { handler, base } as ProviderProbe.request takes them
---- @return table run  { next, results = { { label, ok = true|false|nil, detail } },
+--- @return table run  { next, results = { { id = the part, label, ok = true|false|nil, detail } },
 ---   found = what was found out (ModelOverrides.recordTested's fields),
 ---   kept = the same as the last whole part left it: what a test stopped halfway has,
 ---   tried = whether the plugin has settings of its own for this model, which
@@ -712,10 +791,10 @@ function ProviderProbe.start(opts)
     end
     local thread = coroutine.create(function()
         for index, stage in ipairs(run.stages) do
-            run.stage = { index = index, label = stage.label }
+            run.stage = { index = index, id = stage.id, label = stage.label }
             -- A fault of our own is a line of the report, never a silent end
             local ok, err = pcall(stage.run, run)
-            if not ok then say(run, false, T(_("test error: %1"), tostring(err))) end
+            if not ok then say(run, false, T(_("test error: %1"), tostring(err)), "fault") end
             if not run.answered then return end
             -- (within a part `found` also holds what is only being tried)
             run.kept = {}

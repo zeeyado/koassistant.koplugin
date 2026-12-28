@@ -385,6 +385,13 @@ function ProviderPages.holdModel(self, provider, model, back)
         end,
       } },
       { {
+        text = _("About This Model…"),
+        callback = function()
+          win.close()
+          require("koassistant.ui.model_page").show(self, provider, model, { on_close = win.redraw })
+        end,
+      } },
+      { {
         text = nameOfRow("test_connection"),
         callback = function()
           win.close()
@@ -1158,6 +1165,10 @@ function ProviderPages.showRefusedSettings(self, provider, on_change)
     end
     if learned.thinking_count == false then
       lines[#lines + 1] = "• " .. _("Sends no running count of its thinking")
+    end
+    if learned.context then
+      lines[#lines + 1] = "• " .. T(_("Takes %1 tokens, the text and the answer together"),
+        require("koassistant.request.model_about").exactTokens(learned.context))
     end
   end
   if #models > SHOWN then

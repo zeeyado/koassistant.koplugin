@@ -141,7 +141,8 @@ The credits arrive each billing month, are spent before any credits you bought, 
   - **♥ Add to Favorites** or **Remove from Favorites** ([Favorite models](#favorite-models)).
   - **Set as Default for** its provider, or **Remove as Default for** it ([Default models](#default-models)).
   - **Tier**: the [speed tiers](#model-speed-tiers) that use this model. Tap it to tick others.
-  - **Test Model**: what it can do and how to ask it ([Fetching and testing models](#fetching-and-testing-models)).
+  - **About This Model…**: what KOAssistant knows about it, and who says so ([About This Model](#about-this-model)).
+  - **Test Model**: finds out what it can do and how to ask it ([Fetching and testing models](#fetching-and-testing-models)).
   - **Remove from List**, on a model you added.
 - The last row, **All Models at Anthropic…** (or whichever provider it is), reads the list the provider has today ([Fetching and testing models](#fetching-and-testing-models)).
 
@@ -275,20 +276,54 @@ Some providers can't ship as presets because signup or auth is restricted. **Sil
 Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway, TrustedRouter and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two things fill the gap once the provider has its key ([Adding a provider](#adding-a-provider)):
 
 - **All Models at Groq…** (or whichever provider it is), under the provider's models, reads its live model list into a picker. Tap a model to add it to your list (✓ marks the ones you already have). Many lists also say what each model takes (whether its reasoning can be turned off, its effort levels, tools, the longest answer). KOAssistant keeps that for the models you add, and for the ones you already have there that it has not tested itself ([Custom models](#custom-models)). **Filter models...** narrows a long list (the picker shows the first 30), and **Add all (N)** appears when 20 or fewer are listed. Every provider has it except the OpenAI Subscription, which has no model list, and Ollama, whose list is what is installed (**Refresh Installed Models**). Gemini needs a key to list its models. While the list is fetched a waiting message shows the seconds; tap it to stop.
-- **Test Model** tries a model and finds out how to ask it. **Settings → Model & Keys → Test Model** tests the model in use; a long press on any other model, in any list of models, has the same row. It sends a few small requests (about a dozen for a model KOAssistant does not know) one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; as soon as the model has answered once, it says so. Tap it to stop: what was found until then is shown, and what its finished parts found is kept. The report has a line for each:
-  - **Answers:** whether an answer comes, and in a form KOAssistant can read. If not, the test ends here, with the provider's own explanation where it gives one.
-  - **Streaming:** whether an answer can arrive piece by piece.
+- **Test Model** tries a model and finds out how to ask it. **Settings → Model & Keys → Test Model** tests the model in use; a long press on any other model, in any list of models, has the same row. It sends a few small requests (up to twenty for a model KOAssistant does not know) one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; as soon as the model has answered once, it says so. Tap it to stop: what was found until then is shown, and what its finished parts found is kept. The test ends on the [model's page](#about-this-model), which says how it went above its rows. It tries:
+  - **Answers:** whether an answer comes, and in a form KOAssistant can read. If not, the test ends here: a message says why, in the provider's own words where it gives any, with **Change Key…** (or **Add Key…**) and **Try Again**. A key you change there is tested at once.
+  - **Streaming:** whether an answer can arrive piece by piece. The page names it only when it cannot.
   - **Reasoning:** whether the model reasons by itself or only when it is asked to, whether that can be turned off, and its levels. It tries the different ways servers are told, one after the other. Left out for a model you added on a provider without the `*`, whose way is known, and for one your `custom_models.lua` already describes.
-  - **Text Search:** whether the model asks for a tool and then uses what the tool found, which is what [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) does. Some models take tools only while they do not reason (OpenAI's newer ones, added as a server of your own). The line then says "it looks things up without reasoning", and KOAssistant searches the text [before the answer](Reasoning-Web-Search-and-Text-Search#the-search-in-detail), which reasons as usual. Left out for the providers that cannot have it.
-  - **Longest answer:** the most the model writes in one answer, or how much the text and the answer may take together (its context window), where the server names one of them.
+  - **Text Search:** whether the model asks for a tool and then uses what the tool found, which is what [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) does. Some models take tools only while they do not reason (OpenAI's newer ones, added as a server of your own), and some servers lose a lookup that arrives piece by piece. The model's page then says "looks things up before the answer": KOAssistant searches the text [first](Reasoning-Web-Search-and-Text-Search#the-search-in-detail), and the answer reasons as usual. Left out for the providers that cannot have it.
+  - **Longest Answer:** the most the model writes in one answer, or how much the text and the answer may take together (its **Context Window**), where the server names one of them.
   - **Images:** whether the model can read a word in a small image.
 
-  What it found is kept for that model by itself, and every later request to it goes by it: Off turns its reasoning off in the way that server understands, the reasoning rows show its levels, Text Search is offered or not, no answer is asked to be longer than it can be. Test it again after the provider changed something: the new findings take the place of the old ones. For a model on KOAssistant's own list that we tested ourselves, only the first three are tried and its settings stay as they are.
+  What it found is kept for that model by itself, and every later request to it goes by it: Off turns its reasoning off in the way that server understands, the reasoning rows show its levels, Text Search is offered or not, no answer is asked to be longer than it can be. Test it again after the provider changed something: the new findings take the place of the old ones. For a model on KOAssistant's own list that we tested ourselves, only **Answers**, **Streaming** and **Text Search** are tried, and its settings stay as they are.
 
-  The test costs what a dozen short questions cost: a cent or less with most models, a few cents with the most expensive ones. A line with a - could not be told, for example because the server was busy; a busy server is waited for once, up to a minute.
-- **Every provider can be tested.** The [Setup Wizard](Setup-Gestures-and-Panels) offers it too once a provider is connected. On Anthropic, Gemini, Ollama and Amazon Bedrock, whose formats are their own, only **Answers** and **Text Search** are tried, and on Cohere and Perplexity only **Answers**. The OpenAI Subscription is asked one short question. The test goes where your requests go (a custom endpoint from `configuration.lua`, the Ollama server in use, your Z.AI, Qwen or Kimi region, your Bedrock region), and its report stays on screen until you tap it.
+  The test costs what as many short questions cost: a cent or less with most models, a few cents with the most expensive ones. The page also names what the test could not tell, for example because the server was busy (it is waited for once, up to a minute); a tap on that row says why.
+- **Every provider can be tested.** The [Setup Wizard](Setup-Gestures-and-Panels) offers it too once a provider is connected. On Anthropic, Gemini, Ollama and Amazon Bedrock, whose formats are their own, only **Answers** and **Text Search** are tried, and on Cohere and Perplexity only **Answers**. The OpenAI Subscription is asked one short question. The test goes where your requests go (a custom endpoint from `configuration.lua`, the Ollama server in use, your Z.AI, Qwen or Kimi region, your Bedrock region).
 
 Two catalogs list more than they serve: prefer NVIDIA's listed models over ids fetched from it, and on OpenCode the GPT, Claude and Gemini ids fail (they use other endpoints).
+
+## About This Model
+
+Every model has a page: what KOAssistant knows about it and goes by when it sends it something, and who says so. **Long-press the model in any list of models and tap About This Model…** For the model in use, a long press on the Model tile of the Quick Settings panel has the same row. A [test](#fetching-and-testing-models) ends on this page.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-page.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-page.png" width="360" alt="The page of a model on a server at home: seven rows, each with a value and, under it, who says so"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+A tap on a row explains it.
+
+| Row | What it says |
+|-----|--------------|
+| **Context Window** | How much the model takes in at once: the text it is sent, the chat so far and its answer. Where the size is known, KOAssistant warns before it sends a longer text. On [Ollama](#ollama) it is the size you set, or the one your server gave the model last. |
+| **Longest Answer** | The longest answer the model can write at once, with what it thinks before it. |
+| **Reasoning** | Its levels, and whether it "can be turned off", is "always on" or comes "only when asked" ([Reasoning](Reasoning-Web-Search-and-Text-Search#reasoning)). |
+| **Text Search** | Whether the model can look things up in the open book ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)). |
+| **Images** | Whether it reads images, which [Select from Page Image](Select-from-Page-Image) needs. |
+| **Temperature** | "accepted", "accepted, up to 1.0", "fixed at 1.0" or "not accepted". |
+| **Web Search** | Whether it can search the web ([Web search](Reasoning-Web-Search-and-Text-Search#web-search)). |
+
+The line under a value names who says so, and the day where it is known. What stands first here counts first:
+
+- **set in custom_models.lua**: your own file ([Custom models](#custom-models)).
+- **learned from a refused request**: the provider refused something KOAssistant had sent ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
+- **your test**: [Test Model](#fetching-and-testing-models) found it out.
+- **OpenRouter's model list** (or whichever provider it is): what the provider itself says about the model.
+- **tested by KOAssistant** or **KOAssistant's own list** for a model KOAssistant lists and has tried, **Vercel AI Gateway's documentation** for one of a provider marked `*`.
+- **assumed from similar models**: nobody has tried it.
+
+"partly assumed" after a name means that something is left open there and KOAssistant fills it in, for example where a list says that a model has levels of reasoning and not which ones. A tap on the row says what.
+
+Where one of the first three says something else than what comes after it, the line names both ("your test, 2026-12-28; OpenRouter's model list: does not read them"). A value that nobody names reads "not known", and the line says what KOAssistant does then.
+
+The page changes no setting. Its menu (☰) has **Test Model** and, for a model KOAssistant has not tested, **Update from OpenRouter's Model List** (or whichever provider it is), which reads again what the provider says about it: for example after you gave the model a larger context window on a server of your own.
 
 ## Custom models
 
@@ -336,7 +371,7 @@ A message that could search the text gets one more chance: when the provider ref
 
 An image is not sent again: a model that refuses one is remembered as reading none, and KOAssistant asks before the next ([Models that read images](Select-from-Page-Image#models-that-read-images)).
 
-What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider): **Forget Refused Settings (N)…** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again.
+What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider): **Forget Refused Settings (N)…** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again. The [page of a model](#about-this-model) names what was learned too.
 
 ## Favorite models
 

@@ -505,7 +505,8 @@ end
 function ListRows.page(o)
     local menu
     menu = require("ui/widget/menu"):new{
-        title = o.title, subtitle = o.subtitle, item_table = o.items,
+        -- (a title too long for its line is set smaller, not cut: two models' names differ at their end)
+        title = o.title, title_shrink_font_to_fit = true, subtitle = o.subtitle, item_table = o.items,
         covers_fullscreen = true, is_borderless = true, is_popout = false,
         single_line = true, items_font_size = TEXT_SIZE, items_mandatory_font_size = RIGHT_SIZE,
         onScreenResize = require("koassistant.ui.full_page").onScreenResize,

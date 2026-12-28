@@ -103,12 +103,11 @@ function FullPage.onScreenResize(menu)
     if menu.described then menu.items_per_page = nil end
     menu:init()
     menu.paths = paths
-    if menu.described then
-        layDescription(menu)
-    elseif menu.rows_for_height then
+    if menu.rows_for_height then
         menu.items_per_page = menu:rows_for_height() or menu.items_per_page
         menu:_recalculateDimen()
     end
+    if menu.described then layDescription(menu) end
     menu.page = menu:getPageNumber(first)
     menu:updateItems(1, true)
 end

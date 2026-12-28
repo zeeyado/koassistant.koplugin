@@ -538,6 +538,100 @@ TestRunner:test("lessons add up, and the store's other writers keep them", funct
     end)
 end)
 
+-- Runs fn(set) with a clock of its own: set(day) turns it
+local function withClock(fn)
+    local real = os.time
+    local now = 1000
+    os.time = function(t) if t then return real(t) end return now end  --luacheck: ignore 122
+    local ok, err = pcall(fn, function(day) now = day end)
+    os.time = real  --luacheck: ignore 122
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("each lesson keeps its own day, from the file too", function()
+    withStore(function()
+        withClock(function(day)
+            ModelOverrides.recordLearned("groq", "newlab-x", { temperature = false, no_efforts = { "max" } })
+            day(2000)
+            ModelOverrides.recordLearned("groq", "newlab-x", { context = 8192 })
+            day(3000)
+            ModelOverrides.recordLearned("groq", "newlab-x", { no_efforts = { "xhigh" } })
+            ModelOverrides.recordDerivedMaxOutput("groq", "newlab-x", 4096)
+            for _idx, from in ipairs({ "as it was learned", "from the file" }) do
+                local learned = ModelOverrides.learned("groq", "newlab-x")
+                TestRunner:assertEqual(ModelOverrides.dayOf(learned, "temperature"), 1000, "the first " .. from)
+                TestRunner:assertEqual(ModelOverrides.dayOf(learned, "context"), 2000, "the second " .. from)
+                TestRunner:assertEqual(ModelOverrides.dayOf(learned, "no_efforts"), 3000, "one that was added to " .. from)
+                TestRunner:assertEqual(ModelOverrides.dayOf(learned, "tools"), nil, "none for what was not learned")
+                TestRunner:assertEqual(ModelOverrides.derivedDays("groq", "newlab-x"), 3000, "the longest answer's " .. from)
+                ModelOverrides._setDerivedForTests(nil)
+            end
+            TestRunner:assertEqual(ModelOverrides.dayOf({ at = 5, tools = false }, "tools"), 5,
+                "a record from before the days were kept has one for all")
+            -- the lessons a test tries again go, and the others keep their days
+            day(4000)
+            ModelOverrides.recordTested("groq", "newlab-x", { context = 32768, reasoning = false })
+            local learned = ModelOverrides.learned("groq", "newlab-x")
+            TestRunner:assertEqual(learned.context, nil, "the window was found anew")
+            TestRunner:assertEqual(learned.no_efforts, nil, "so was the reasoning")
+            TestRunner:assertEqual(ModelOverrides.dayOf(learned, "temperature"), 1000, "what it did not try stays, and its day")
+            ModelOverrides.recordTested("groq", "newlab-x", { max_output = 9000 })
+            TestRunner:assertEqual(ModelOverrides.derivedDays("groq", "newlab-x"), nil, "the learned length went, with its day")
+        end)
+    end)
+end)
+
+TestRunner:test("what a later test could not tell keeps the day it was found on", function()
+    withStore(function()
+        withClock(function(day)
+            ModelOverrides.recordTested("groq", "newlab-x", { tools = true, pictures = true, max_output = 4096 })
+            day(2000)
+            ModelOverrides.recordTested("groq", "newlab-x", { tools = false })
+            for _idx, from in ipairs({ "as it was found", "from the file" }) do
+                local tested = ModelOverrides.tested("groq", "newlab-x")
+                TestRunner:assertEqual(ModelOverrides.dayOf(tested, "tools"), 2000, "the later finding " .. from)
+                TestRunner:assertEqual(ModelOverrides.dayOf(tested, "pictures"), 1000, "the earlier one " .. from)
+                TestRunner:assertEqual(ModelOverrides.dayOf(tested, "max_output"), 1000, "and its other one " .. from)
+                ModelOverrides._setDerivedForTests(nil)
+            end
+        end)
+    end)
+end)
+
+TestRunner:test("a window a refusal named is kept; at a server the reader runs until KOReader closes", function()
+    withStore(function()
+        local home = { custom_providers = { { id = "custom_home", api_key_required = false }, { id = "custom_paid" } } }
+        TestRunner:assertTrue(ModelConstraints.learnWindow("groq", "newlab-x", 32768, home), "a provider")
+        TestRunner:assertTrue(ModelConstraints.learnWindow("custom_paid", "m", 32768, home), "a server with a key")
+        TestRunner:assertTrue(ModelConstraints.learnWindow("custom_home", "m", 8192, home), "one without")
+        TestRunner:assertTrue(ModelConstraints.learnWindow("ollama", "m", 8192, home), "Ollama")
+        TestRunner:assertTrue(ModelConstraints.learnWindow("ollama", "m:cloud", 262144, home), "its cloud")
+        ModelOverrides.recordLearned("custom_home", "m", { temperature = false })
+        TestRunner:assertFalse(ModelConstraints.learnWindow("groq", "newlab-x", 12, home), "no real window")
+        TestRunner:assertFalse(ModelConstraints.learnWindow("groq", "newlab-x", nil, home), "none named")
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("custom_home", "m"), 8192, "it counts for now")
+        TestRunner:assertEqual(ModelConstraints.contextWindow("custom_home", "m"), 8192, "for whoever asks")
+        ModelOverrides._setDerivedForTests(nil)  -- KOReader is opened again
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("groq", "newlab-x"), 32768, "kept")
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("custom_paid", "m"), 32768, "kept")
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("ollama", "m:cloud"), 262144, "kept")
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("custom_home", "m"), nil, "it may be set to more by now")
+        TestRunner:assertEqual(ModelOverrides.learned("custom_home", "m").temperature, false, "the lesson beside it is kept")
+        TestRunner:assertEqual(ModelOverrides.learned("ollama", "m"), nil, "nothing else was learned there")
+        TestRunner:assertEqual(#ModelOverrides.learnedModels("ollama"), 1, "so it is no model with a lesson")
+        -- a provider's list does not undo it, an answer that is longer does
+        ModelOverrides.recordStated("groq", { ["newlab-x"] = { context = 131072 } })
+        TestRunner:assertEqual(ModelConstraints.contextWindow("groq", "newlab-x"), 32768, "the refusal over the list")
+        TestRunner:assertFalse(ModelOverrides.outgrewWindow("groq", "newlab-x", 32768), "as long as the window")
+        TestRunner:assertFalse(ModelOverrides.outgrewWindow("groq", "newlab-x", nil), "nothing was counted")
+        TestRunner:assertTrue(ModelOverrides.outgrewWindow("groq", "newlab-x", 32769), "one token more")
+        TestRunner:assertFalse(ModelOverrides.outgrewWindow("groq", "newlab-x", 32769), "once")
+        TestRunner:assertEqual(ModelConstraints.contextWindow("groq", "newlab-x"), 131072, "the list's again")
+        ModelOverrides._setDerivedForTests(nil)
+        TestRunner:assertEqual(ModelOverrides.learned("groq", "newlab-x"), nil, "in the file too")
+    end)
+end)
+
 TestRunner:test("a lesson is forgotten per model or for the whole provider, in the file too", function()
     withStore(function()
         ModelOverrides.recordLearned("groq", "a", { temperature = false })
@@ -1559,7 +1653,8 @@ TestRunner:test("a first good answer asks for what the list says of its model, o
     if not ok then error(err, 0) end
     ModelOverrides.factsWanted("custom_lab", "m9")  -- nobody to ask: nothing happens
     -- both ways an answer can arrive say so (and the function's own first line)
-    TestRunner:assertEqual(select(2, router_src:gsub("answered%(%)", "")), 3, "the two good ends of a request")
+    TestRunner:assertEqual(select(2, router_src:gsub("answered%(usage, [%w_]*web_search_used%)", "")), 3,
+        "the two good ends of a request")
 end)
 
 TestRunner:test("each notice is one short line in plain words", function()

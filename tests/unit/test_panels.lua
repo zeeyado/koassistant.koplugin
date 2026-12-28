@@ -54,6 +54,9 @@ standIn("docsettings", {
     isHashLocationEnabled = function() return false end,
 })
 standIn("koassistant.ui.prompts_manager", { new = function(cls) return cls end })
+-- (a model's own page: test_model_page.lua)
+local ModelPage = { show = function(...) return ... end }
+standIn("koassistant.ui.model_page", ModelPage)
 standIn("mime", { b64 = function(text) return text end, unb64 = function(text) return text end })
 -- KOReader's own functions, for the tiles that are one of them
 local List = require("koreader_list")
@@ -587,7 +590,8 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     local p = plugin()
     Panels.show(p, QS)
     hold("^Model: ")
-    TestRunner:assertEqual(rowsOf(), "Model: claude-sonnet-5-6 ▾ / Provider: Anthropic ▾ / Reasoning: Default ▾ / Test Model / Providers & Keys…" .. FOOT)
+    TestRunner:assertEqual(rowsOf(), "Model: claude-sonnet-5-6 ▾ / Provider: Anthropic ▾ / Reasoning: Default ▾ / About This Model… / Test Model"
+        .. " / Providers & Keys…" .. FOOT)
     button("^Provider: ").callback()
     TestRunner:assertEqual(#shown, 1, "the panel alone under the list")
     TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Provider")
@@ -595,6 +599,13 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     TestRunner:assertEqual(#shown, 2, "the window is back")
     button("^Reasoning: ").callback()
     p.args.showReasoningQuickPopup[1]()
+    local opened
+    ModelPage.show = function(...) opened = { ... } end
+    button("^About This Model…$").callback()
+    TestRunner:assertEqual(#shown, 1, "its page takes the window's place")
+    TestRunner:assertTrue(opened[1] == p and opened[2] == "anthropic" and opened[3] == "claude-sonnet-5-6", "the model in use")
+    opened[4].on_close()
+    TestRunner:assertEqual(#shown, 2, "and the window is back after it")
     -- its keys and its page open in the place of both, and closing them brings the panel back
     button("^Providers & Keys…$").callback()
     TestRunner:assertEqual(#shown, 0)
@@ -605,6 +616,11 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     button("^All Settings…$").callback()
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "model_and_keys")
     TestRunner:assertEqual(#shown, 0)
+    -- a server of the reader's own that has no model yet has none to tell of
+    p = plugin{ answers = { getCurrentProvider = "custom_home", getCurrentModel = "default", getProviderDisplayName = "Home" } }
+    Panels.show(p, QS)
+    hold("^Model: ")
+    TestRunner:assertTrue(rowsOf():find("About This Model", 1, true) == nil and rowsOf():find("/ Test Model /", 1, true) ~= nil, rowsOf())
 end)
 
 TestRunner:test("a long press on Provider: the page of the one in use, and the page with them all", function()

@@ -2,7 +2,8 @@
 -- Staged with fake keys only: Anthropic (one entered here, one in
 -- apikeys.lua), Gemini (a named one entered here, one in apikeys.lua), one
 -- community provider; a custom provider that needs no key; DeepSeek selected
--- without a key; a favorite, a custom tier, a saved Ollama server.
+-- without a key; a favorite, a custom tier, a saved Ollama server; what the
+-- custom provider's list and a test say of its model.
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 S.features({
@@ -36,6 +37,22 @@ S.wiki("provider-model-hub.png")
 S.menuTap("Anthropic")
 S.note("anthropic:", table.concat(S.menuRows(), " | "))
 S.wiki("model-menu.png")
+S.closeAll()
+
+-- The page of the model at home, tested: from its row, held
+local DAY = os.time{ year = 2026, month = 12, day = 12, hour = 12 }
+require("koassistant.request.model_overrides")._setDerivedForTests({ custom_home_server = { ["local-model"] = { fetched = 0, params = {},
+    stated = { at = DAY, context = 131072, pictures = false },
+    tested = { at = DAY, reasoning = true, can_disable = true, efforts = { "low", "high" }, tools = true, tools_streamed = true,
+        pictures = true, temperature = true, max_output = 8192 } } } })
+S.menuPath({ "KOAssistant", "Model & Keys" })
+S.menuTap({ "^Model: " })
+S.menuTap({ "Home Server" })
+require("koassistant.ui.provider_pages").holdModel(S.plugin, "custom_home_server", "local-model")
+S.settle()
+S.tap("About This Model…")
+S.note("a model's page:", table.concat(S.texts(), " | "))
+S.wiki("model-page.png")
 S.closeAll()
 
 -- A provider's own page, and a row of it

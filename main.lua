@@ -2814,16 +2814,18 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change,
   UIManager:show(self._fetched_models_dialog)
 end
 
---- Test Model: one model, a few to about a dozen small requests, one after the other.
+--- Test Model: one model, a few to some twenty small requests, one after the other.
 --- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
 --- this sends them, shows what is being tried, keeps what was found for a model
 --- the plugin has not tried (ModelOverrides.recordTested: requests to it are set
---- up accordingly) and shows the report. A tap on the message stops it: once the
---- model has answered, what was found until then is kept and shown.
+--- up accordingly) and hands the rest to the model's page (ModelPage.tested). A tap
+--- on the message stops it: once the model has answered, what was found until then
+--- is kept and shown.
 --- @param provider_id string
 --- @param model string|nil  nil or "": there is none yet, and the reader is told where to pick one
 --- @param opts table|nil { on_close = function: run when all of it is off the screen again
----   (the report, what was said in place of a test, the message of a stopped one) }
+---   (the page, what was said in place of a test, the message of a stopped one),
+---   page = the model's page where that is open already: it shows what was found }
 function AskGPT:testModel(provider_id, model, opts)
   local self_ref = self
   local on_close = opts and opts.on_close
@@ -2847,7 +2849,7 @@ function AskGPT:testModel(provider_id, model, opts)
     end
     return tell(T(_("No API key configured for %1.\n\nAdd one in %2, then test again."), provider.name, its_page))
   end
-  if provider_id == "openai_codex" then return self:testSubscription(provider, model, on_close) end
+  if provider_id == "openai_codex" then return self:testSubscription(provider_id, model, opts) end
 
   local BaseHandler = require("koassistant.api.base")
   local key = BaseHandler.getApiKey(provider_id, self.settings)
@@ -2879,16 +2881,11 @@ function AskGPT:testModel(provider_id, model, opts)
   local function finish(stopped)
     closeNote()
     local found = stopped and run.kept or run.found
-    local closing = {}
-    if stopped then closing[1] = _("You stopped the test here: the rest was not tried.") end
-    if run.answered and run.tried then
-      closing[#closing + 1] = _("KOAssistant knows this model: its settings for it stay as they are.")
-    elseif run.answered and next(found) then
-      closing[#closing + 1] = ModelOverrides.recordTested(provider_id, model, found)
-        and _("KOAssistant keeps this for this model and asks it accordingly from now on.")
-        or _("KOAssistant asks this model accordingly until you close KOReader: it could not be saved.")
+    local report = { results = run.results, answered = run.answered, stopped = stopped, key = key ~= nil }
+    if run.answered and not run.tried and next(found) then
+      report.unsaved = not ModelOverrides.recordTested(provider_id, model, found)
     end
-    self_ref:showProviderTestReport(provider, model, run.results, table.concat(closing, "\n"), on_close)
+    require("koassistant.ui.model_page").tested(self_ref, provider_id, model, report, opts)
   end
   -- What is being tried; above it, once the first part is through, what most
   -- tests are for, so nobody has to wait for the rest to know it
@@ -2966,7 +2963,7 @@ end
 --- The test of the OpenAI Subscription: one question, asked as a chat asks it, through
 --- the router and behind its waiting box. Its sign-in is renewed on the way to a request,
 --- which the test's own requests know nothing of.
-function AskGPT:testSubscription(provider, model, on_close)
+function AskGPT:testSubscription(provider_id, model, opts)
   local config = {}
   for k, v in pairs(configuration) do config[k] = v end
   config.features = {}
@@ -2974,51 +2971,23 @@ function AskGPT:testSubscription(provider, model, on_close)
     -- (what a run left on the shared table is none of the test's)
     if tostring(k):sub(1, 1) ~= "_" then config.features[k] = v end
   end
-  config.provider, config.model, config.api_params = provider.id, model, {}
+  config.provider, config.model, config.api_params = provider_id, model, {}
   config.system = { text = "You are a helpful assistant." }  -- (a chat always sends some)
   config.enable_web_search, config.features.enable_web_search = false, false
   config.features.enable_streaming = false
   local question = { { role = "user", content = require("koassistant.api.provider_probe").SHORT } }
   require("koassistant.request.gpt_query").query(question, config, function(success, answer, err)
     if not success and Constants.isUserCancel(err) then
-      if on_close then on_close() end
+      if opts and opts.on_close then opts.on_close() end
       return
     end
     local answers = success and type(answer) == "string" and not answer:match("^Error:")
-    self:showProviderTestReport(provider, model, { {
-      label = _("Answers"), ok = answers,
+    require("koassistant.ui.model_page").tested(self, provider_id, model, { answered = answers, results = { {
+      id = "answers", label = _("Answers"), ok = answers,
       detail = answers and "\"" .. require("koassistant.request.scope_resolver").utf8Head(answer, 60) .. "\""
         or err or type(answer) == "string" and answer or _("Unexpected response format"),
-    } }, nil, on_close)
+    } } }, opts)
   end, self.settings)
-end
-
---- The report of a test.
---- @param closing string|nil  what follows from it, under the lines
---- @param on_close function|nil  run when it is closed
-function AskGPT:showProviderTestReport(provider, model, results, closing, on_close)
-  local lines = {
-    T(_("Test results: %1"), provider.name or provider.id),
-    T(_("Model tested: %1"), model),
-    "",
-  }
-  for _idx, r in ipairs(results) do
-    local mark = (r.ok == true and "✓") or (r.ok == nil and "-") or "✗"
-    table.insert(lines, mark .. " " .. (r.detail and T(_("%1: %2"), r.label, r.detail) or r.label))
-  end
-  if closing and closing ~= "" then
-    table.insert(lines, "")
-    table.insert(lines, closing)
-  end
-  -- KOReader's message window makes its text smaller where it would be taller
-  -- than the screen (refusals in the provider's own words, a turned screen)
-  self._provider_test_dialog = InfoMessage:new{
-    text = table.concat(lines, "\n"),
-    show_icon = false,
-    width = math.floor(math.min(Screen:getWidth(), Screen:getHeight()) * 0.9),
-    dismiss_callback = on_close,
-  }
-  UIManager:show(self._provider_test_dialog)
 end
 
 -- Helper: Check if a model is a custom model for the current provider

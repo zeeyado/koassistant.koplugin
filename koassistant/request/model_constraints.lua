@@ -1139,22 +1139,10 @@ ModelConstraints._context_windows = {
 --- error. The 0.9 factor leaves headroom for prompt scaffolding + output.
 function ModelConstraints.checkContextWindow(provider, model, chars)
     if not model or not chars or chars <= 0 then return nil end
-    local best, best_len
-    for win_model, win_val in pairs(ModelConstraints._context_windows[provider] or {}) do
-        if model == win_model
-                or model:match("^" .. win_model:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")) then
-            if not best_len or #win_model > best_len then
-                best, best_len = win_val, #win_model
-            end
-        end
-    end
-    -- A model the plugin does not list: the window its provider's own list
-    -- states, before a window matched by the name's start
-    local stated = ModelConstraints.statedFacts(provider, model)
-    if stated and type(stated.context) == "number" then best = stated.context end
-    if not best then return nil end
+    local window = ModelConstraints.contextWindow(provider, model)
+    if not window then return nil end
     local est_tokens = math.floor(chars / 4)
-    return est_tokens >= math.floor(best * 0.9), best, est_tokens
+    return est_tokens >= math.floor(window * 0.9), window, est_tokens
 end
 
 -- Default values for reasoning/thinking settings
@@ -2466,13 +2454,19 @@ ModelConstraints._web_search_providers = {
 --- @param model string: Model name (only relevant for capability-gated providers, e.g. Gemini)
 --- @return boolean: true if web search requests are honored
 function ModelConstraints.supportsWebSearch(provider, model)
+    return (ModelConstraints.webSearchFrom(provider, model))
+end
+
+--- The same, and who says so (the layers: capabilityFrom).
+--- @return boolean, string|nil layer  (nil: a provider with no way of ours to search)
+function ModelConstraints.webSearchFrom(provider, model)
     if not provider then return false end
     for _, p in ipairs(ModelConstraints._web_search_providers) do
         if p.id == provider then
-            if p.mode == "all" then return true end
+            if p.mode == "all" then return true, "row" end
             local cap = p.mode:match("^capability:(.+)$")
             if cap then
-                return ModelConstraints.supportsCapability(provider, model, cap)
+                return ModelConstraints.capabilityFrom(provider, model, cap)
             end
             return false
         end
@@ -2504,7 +2498,8 @@ local TOOLS_END_THINKING = { kimi = true, qwen = true }
 
 --- Whether a model can look things up in the open text while it works on its answer, as
 --- its request is built (B1073). Not where declaring our tools would cost the answer its
---- thinking (so Test Model may have found it too: tools_end_thinking), nor, with the
+--- thinking (so Test Model may have found it too: tools_end_thinking), nor where it found
+--- that a lookup cannot be read in the server's stream (tools_streamed), nor, with the
 --- web search on, where a request cannot hold the provider's own search beside them:
 --- Claude's can, and OpenAI's and xAI's through their Responses address.
 --- @param provider string|nil
@@ -2514,7 +2509,7 @@ local TOOLS_END_THINKING = { kimi = true, qwen = true }
 function ModelConstraints.canLookUpWhileAnswering(provider, model, web)
     if TOOLS_END_THINKING[provider] then return false end
     local known = ModelConstraints.statedFacts(provider, model)
-    if known and known.tools_end_thinking then return false end
+    if known and (known.tools_end_thinking or known.tools_streamed == false) then return false end
     return not web or provider == "anthropic"
         or ModelConstraints.supportsCapability(provider, model, "responses_web_search")
 end
@@ -2524,28 +2519,37 @@ end
 --- the answer.
 ModelConstraints.LOOKUP_ROOM = 16384
 
---- The room a model has on a server the reader runs: Ollama, or one of theirs that takes no
---- key (LM Studio, llama.cpp). Such a server gives a model the window it is set to, left
---- alone often 4,096 tokens, and cuts or refuses what is longer. A hosted model's window is
---- its provider's, and large (_context_windows); so is that of Ollama's cloud models.
+--- Whether a model runs on a server the reader runs: Ollama (its cloud models do not), or
+--- one of theirs that takes no key (LM Studio, llama.cpp).
+--- @param provider string|nil
+--- @param model string|nil the id the request is sent with (dispatchModel)
+--- @param features table|nil
+--- @return boolean
+function ModelConstraints.isOwnServer(provider, model, features)
+    if provider == "ollama" then
+        return not (type(model) == "string" and model:find("[:%-]cloud$"))
+    end
+    for _idx, server in ipairs(features and features.custom_providers or {}) do
+        if server.id == provider then return server.api_key_required == false end
+    end
+    return false
+end
+
+--- The room a model has on a server the reader runs (isOwnServer). Such a server gives a
+--- model the window it is set to, left alone often 4,096 tokens, and cuts or refuses what
+--- is longer. A hosted model's window is its provider's, and large (_context_windows).
 --- @param provider string|nil
 --- @param model string|nil the id the request is sent with (dispatchModel)
 --- @param features table|nil
 --- @return boolean own  whether the model runs on such a server
 --- @return number|nil tokens  its window, where that is known
+--- @return string|nil layer  who says so (contextWindowFrom's, or OllamaHandler.knownWindow's)
 function ModelConstraints.ownServerRoom(provider, model, features)
+    if not ModelConstraints.isOwnServer(provider, model, features) then return false end
     if provider == "ollama" then
-        if type(model) == "string" and model:find("[:%-]cloud$") then return false end
         return true, require("koassistant.api.ollama").knownWindow(model, features)
     end
-    for _idx, server in ipairs(features and features.custom_providers or {}) do
-        if server.id == provider then
-            if server.api_key_required ~= false then return false end
-            local stated = ModelConstraints.statedFacts(provider, model)
-            return true, stated and tonumber(stated.context) or nil
-        end
-    end
-    return false
+    return true, ModelConstraints.contextWindowFrom(provider, model)
 end
 
 --- Web search effort dial (report 3(a), 2026-07-12): one 3-level setting mapped to
@@ -2657,6 +2661,12 @@ function ModelConstraints.statedFacts(provider, model)
     return known
 end
 
+-- Which of its two sources a fact of statedFacts' is from
+local function saidBy(provider, model, name)
+    local tested = ModelOverrides.tested(provider, model)
+    return tested and tested[name] ~= nil and "tested" or "stated"
+end
+
 -- The provider's entry of ModelConstraints.unlisted when it stands for this
 -- model: an id of the provider's family that the plugin does not list. nil for
 -- a listed model, for another family's id, for an id the entry names as older
@@ -2688,18 +2698,19 @@ local DERIVED_PARAM_FOR_CAP = {
 
 -- What a provider's statement answers about a capability: true, false, or nil
 -- where it says nothing of it. "takes tools" grants Text Search (the callers
--- still ask ToolWire.hasAdapter), and a stated "no" counts as well.
+-- still ask ToolWire.hasAdapter), and a stated "no" counts as well. The second
+-- value is the name of the fact it goes by.
 local function statedCapability(stated, capability)
     if capability == "tools" then
-        if stated.tools ~= nil then return stated.tools == true end
+        if stated.tools ~= nil then return stated.tools == true, "tools" end
     elseif capability == "reasoning" then
-        if stated.reasoning ~= nil then return stated.reasoning == true end
+        if stated.reasoning ~= nil then return stated.reasoning == true, "reasoning" end
     elseif capability == "no_forced_tool_choice" then
-        if stated.forced_tool ~= nil then return stated.forced_tool == false end
+        if stated.forced_tool ~= nil then return stated.forced_tool == false, "forced_tool" end
     elseif capability == "no_sampling_params" then
-        if stated.temperature ~= nil then return stated.temperature == false end
+        if stated.temperature ~= nil then return stated.temperature == false, "temperature" end
     elseif capability == "thinking_back" then
-        return stated.thinking_back
+        return stated.thinking_back, "thinking_back"
     end
     return nil
 end
@@ -2738,37 +2749,54 @@ end
 --- @param capability string: Capability name (e.g., "extended_thinking", "reasoning")
 --- @return boolean: true if model supports the capability
 function ModelConstraints.supportsCapability(provider, model, capability)
+    return (ModelConstraints.capabilityFrom(provider, model, capability))
+end
+
+--- The same, and who says so. Every resolver a request asks has such a twin
+--- (picturesFrom, temperatureFrom, maxOutputFrom, contextWindowFrom, reasoningFrom,
+--- webSearchFrom), and the resolver hands on its first value alone: what a model's page
+--- shows (model_about.lua) is by that what a request goes by. The layers:
+---   "user"     the reader's custom_models.lua
+---   "learned"  what a refusal taught about this exact id (ModelOverrides.learned)
+---   "tested"   what Test Model found out, for a model the plugin has not tried
+---   "stated"   what its provider's own list states, for such a model
+---   "family"   what every new model of its family is taken for (ModelConstraints.unlisted)
+---   "row"      a row of ours, for the model itself or for a name it begins with
+---   "server"   what an Ollama server says of its model
+---   nil        nobody says anything about it
+--- @return boolean, string|nil layer
+function ModelConstraints.capabilityFrom(provider, model, capability)
     local override = ModelOverrides.capabilityOverride(provider, model, capability)
     if override ~= nil then
-        return override
+        return override, "user"
     end
 
     -- What the provider's own refusal taught about this exact id (B953): it
     -- counts for a listed model too, above its row
     local learned = type(model) == "string" and ModelOverrides.learned(provider, model) or nil
     if learned then
-        if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true end
-        if capability == "no_sampling_params" and learned.temperature == false then return true end
-        if capability == "tools" and learned.tools == false then return false end
-        if capability == "thinking_back" and learned.thinking_back then return true end
+        if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true, "learned" end
+        if capability == "no_sampling_params" and learned.temperature == false then return true, "learned" end
+        if capability == "tools" and learned.tools == false then return false, "learned" end
+        if capability == "thinking_back" and learned.thinking_back then return true, "learned" end
     end
 
     local stated = ModelConstraints.statedFacts(provider, model)
     if stated then
-        local answer = statedCapability(stated, capability)
-        if answer ~= nil then return answer end
+        local answer, name = statedCapability(stated, capability)
+        if answer ~= nil then return answer, saidBy(provider, model, name) end
     end
 
     local unlisted = unlistedDefault(provider, model)
     if unlisted and unlisted.capabilities[capability] ~= nil then
-        return unlisted.capabilities[capability]
+        return unlisted.capabilities[capability], "family"
     end
 
     local caps = ModelConstraints.capabilities[provider]
     if caps and caps[capability] then
         for _, supported in ipairs(caps[capability]) do
             if prefixMatch(model, supported) then
-                return true
+                return true, "row"
             end
         end
     end
@@ -2777,7 +2805,7 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     if wire_param then
         local derived = ModelOverrides.derivedParam(provider, model, wire_param)
         if derived ~= nil then
-            return derived
+            return derived, "server"
         end
     end
 
@@ -2834,25 +2862,34 @@ end
 --- @param model string|nil
 --- @return boolean|nil
 function ModelConstraints.readsPictures(provider, model)
+    return (ModelConstraints.picturesFrom(provider, model))
+end
+
+--- The same, and who says so (the layers: capabilityFrom; "row" is the table of names).
+--- @return boolean|nil, string|nil layer
+function ModelConstraints.picturesFrom(provider, model)
     if type(model) ~= "string" or model == "" then return nil end
     if type(provider) == "string" then
         local override = ModelOverrides.capabilityOverride(provider, model, "pictures")
-        if override ~= nil then return override end
+        if override ~= nil then return override, "user" end
         local learned = ModelOverrides.learned(provider, model)
-        if learned and type(learned.pictures) == "boolean" then return learned.pictures end
+        if learned and type(learned.pictures) == "boolean" then return learned.pictures, "learned" end
         local stated = ModelConstraints.statedFacts(provider, model)
-        if stated and type(stated.pictures) == "boolean" then return stated.pictures end
+        if stated and type(stated.pictures) == "boolean" then
+            return stated.pictures, saidBy(provider, model, "pictures")
+        end
     end
     local name = barePictureName(provider, model)
     local there = ModelConstraints.picture_models.at[provider]
-    if there and there[name] ~= nil then return there[name] end
+    if there and there[name] ~= nil then return there[name], "row" end
     -- Ollama's /api/show names every capability of the model it was asked about,
     -- "completion" among them for a chat model: a record with that one is whole,
     -- and no "vision" in it is a no
     if provider == "ollama" and ModelOverrides.derivedParam(provider, model, "completion") then
-        return ModelOverrides.derivedParam(provider, model, "vision") == true
+        return ModelOverrides.derivedParam(provider, model, "vision") == true, "server"
     end
-    return tablePictures(name)
+    local reads = tablePictures(name)
+    return reads, reads ~= nil and "row" or nil
 end
 
 -- The name Anthropic gave the beta that counts a model's thinking on the stream
@@ -2918,11 +2955,19 @@ end
 --- @return string mode  "rejected" (stripped) | "forced" (pinned) | "free"
 --- @return table info   { value = number|nil, max = number|nil, temp_1_when_reasoning = boolean }
 function ModelConstraints.temperatureSupport(provider, model)
+    local mode, info = ModelConstraints.temperatureFrom(provider, model)
+    return mode, info
+end
+
+--- The same, and who says so (the layers: capabilityFrom).
+--- @return string mode, table info, string|nil layer
+function ModelConstraints.temperatureFrom(provider, model)
     local info = { temp_1_when_reasoning = false }
     if not provider or not model then return "free", info end
 
-    if ModelConstraints.supportsCapability(provider, model, "no_sampling_params") then
-        return "rejected", info
+    local rejected, layer = ModelConstraints.capabilityFrom(provider, model, "no_sampling_params")
+    if rejected then
+        return "rejected", info, layer
     end
 
     -- User constraints win over curated ones (apply() writes them last)
@@ -2931,13 +2976,13 @@ function ModelConstraints.temperatureSupport(provider, model)
     local pinned = (user and user.temperature) or (curated and curated.temperature)
     if pinned ~= nil then
         info.value = pinned
-        return "forced", info
+        return "forced", info, user and user.temperature and "user" or "row"
     end
 
     info.max = maxTemperature(provider, curated)
     local profile = ModelConstraints.getReasoningProfile(provider, model)
     info.temp_1_when_reasoning = (profile and profile.needs_temp_1) == true
-    return "free", info
+    return "free", info, layer
 end
 
 --- Apply model constraints to request parameters
@@ -3031,6 +3076,27 @@ function ModelConstraints.logAdjustments(provider, adjustments)
     end
 end
 
+-- The value of the row whose name a model's id is or begins with, or nil.
+-- LONGEST prefix wins. pairs() order is undefined, so a first-match return
+-- would pick nondeterministically whenever two keys both match one id
+-- (e.g. "gpt-5" and a future "gpt-5.4-mini" row) — and these tables set
+-- DEFAULTS as well as clamps, so a wrong pick is a wrong request, not a
+-- harmless no-op. Mirrors the user-override layer's own tie-break.
+local function longestMatch(rows, model)
+    if not rows or not model then return nil end
+    local best, best_len
+    for name, value in pairs(rows) do
+        -- Escape every Lua pattern magic char, not just "-": an unescaped "."
+        -- in a key like "gpt-4.1" or "gemini-2.5" matches ANY character there.
+        if model == name or model:match("^" .. name:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")) then
+            if not best_len or #name > best_len then
+                best, best_len = value, #name
+            end
+        end
+    end
+    return best
+end
+
 --- Known max-output ceiling for a model, or nil. Four layers:
 ---   user (custom_models.lua)  — explicit intent, corrects staleness either way
 ---   learned (derived cache)   — parsed from the provider's OWN max_tokens 400
@@ -3040,39 +3106,68 @@ end
 ---   stated (derived cache)    — the provider's own model list, for a model the
 ---                               plugin does not list (ModelConstraints.statedFacts)
 ---   curated (_max_output_tokens below)
-local function lookupMaxOutput(provider, model)
+--- @return number|nil, string|nil layer  (the layers: capabilityFrom)
+function ModelConstraints.maxOutputFrom(provider, model)
     local user_cap = ModelOverrides.maxOutputTokens(provider, model)
-    if user_cap then return user_cap end
+    if user_cap then return user_cap, "user" end
 
     local learned = ModelOverrides.derivedMaxOutput(provider, model)
-    if learned then return learned end
+    if learned then return learned, "learned" end
 
     -- a model the plugin does not list: what its provider's own list states,
     -- before a ceiling matched by the name's start
     local stated = ModelConstraints.statedFacts(provider, model)
-    if stated and type(stated.max_output) == "number" then return stated.max_output end
-
-    local provider_caps = ModelConstraints._max_output_tokens[provider]
-    if not provider_caps or not model then return nil end
-
-    -- LONGEST prefix wins. pairs() order is undefined, so a first-match return
-    -- would pick nondeterministically whenever two keys both match one id
-    -- (e.g. "gpt-5" and a future "gpt-5.4-mini" row) — and this table now sets
-    -- DEFAULTS as well as clamps, so a wrong pick is a wrong request, not a
-    -- harmless no-op. Mirrors the user-override layer's own tie-break.
-    local best, best_len
-    for cap_model, max_val in pairs(provider_caps) do
-        -- Prefix match (e.g., "deepseek-chat" matches "deepseek-chat-v2").
-        -- Escape every Lua pattern magic char, not just "-": an unescaped "."
-        -- in a key like "gpt-4.1" or "gemini-2.5" matches ANY character there.
-        if model == cap_model
-                or model:match("^" .. cap_model:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")) then
-            if not best_len or #cap_model > best_len then
-                best, best_len = max_val, #cap_model
-            end
-        end
+    if stated and type(stated.max_output) == "number" then
+        return stated.max_output, saidBy(provider, model, "max_output")
     end
-    return best
+
+    local best = longestMatch(ModelConstraints._max_output_tokens[provider], model)
+    return best, best and "row" or nil
+end
+
+local function lookupMaxOutput(provider, model)
+    return (ModelConstraints.maxOutputFrom(provider, model))
+end
+
+--- How much a model takes in at once, in tokens, and who says so (the layers:
+--- capabilityFrom). First answer wins: the window a refusal named, what a test or the
+--- provider's own list says of a model the plugin has not tried, _context_windows.
+--- What a server of Ollama's gives a model is ownServerRoom's to say.
+--- @return number|nil, string|nil layer
+function ModelConstraints.contextWindowFrom(provider, model)
+    if type(model) ~= "string" then return nil end
+    local learned = ModelOverrides.learned(provider, model)
+    if learned and type(learned.context) == "number" then return learned.context, "learned" end
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if stated and type(stated.context) == "number" then
+        return stated.context, saidBy(provider, model, "context")
+    end
+    local best = longestMatch(ModelConstraints._context_windows[provider], model)
+    return best, best and "row" or nil
+end
+
+function ModelConstraints.contextWindow(provider, model)
+    return (ModelConstraints.contextWindowFrom(provider, model))
+end
+
+--- The window a refusal named: its text and its answer together have to fit in it, so
+--- each later request is sized by it (RateLimits.budgetCap).
+--- @return number|nil
+function ModelConstraints.learnedWindow(provider, model)
+    local learned = type(model) == "string" and ModelOverrides.learned(provider, model) or nil
+    return learned and type(learned.context) == "number" and learned.context or nil
+end
+
+--- Keep the window a refusal named as this exact model's. At a server the reader runs it
+--- is a setting of theirs and may be another one tomorrow: there it holds until KOReader
+--- closes. Everywhere it goes when an answer proves it too small
+--- (ModelOverrides.outgrewWindow) or a test finds another.
+--- @param features table|nil  { custom_providers } as isOwnServer reads them
+--- @return boolean recorded
+function ModelConstraints.learnWindow(provider, model, tokens, features)
+    if not require("koassistant.request.rate_limits").saneTokenCount(tokens) then return false end
+    return ModelOverrides.recordLearned(provider, model, { context = tokens,
+        context_now = ModelConstraints.isOwnServer(provider, model, features) })
 end
 
 --- Clamp max_tokens to model-specific ceiling (if any)
@@ -3735,9 +3830,10 @@ end
 --- fallback. One that takes less than that refuses the first request, which
 --- goes out again at the length the refusal states, and is known from then on
 --- (parseMaxTokensError, learnMaxOutput).
---- Where the provider's own list states the model's window (statedFacts), the
+--- Where the provider's own list or a test names the model's window, the
 --- answer gets half of it at most: a server refuses a request whose text and
 --- answer together are longer than the window, and small ones have 8,192 tokens.
+--- (Beside a window a refusal named, the text is counted: RateLimits.budgetCap.)
 --- @param provider string
 --- @param model string|nil
 --- @param fallback number: provider default (defaults.lua) for unknown models
@@ -3745,9 +3841,9 @@ end
 function ModelConstraints.resolveMaxTokens(provider, model, fallback)
     local ceiling = lookupMaxOutput(provider, model)
     local value = ceiling and math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling) or fallback
-    local stated = ModelConstraints.statedFacts(provider, model)
-    if value and stated and type(stated.context) == "number" then
-        value = math.min(value, math.max(math.floor(stated.context / 2), 1))
+    local window, layer = ModelConstraints.contextWindowFrom(provider, model)
+    if value and (layer == "stated" or layer == "tested") then
+        value = math.min(value, math.max(math.floor(window / 2), 1))
     end
     return value
 end
@@ -4598,14 +4694,16 @@ local function statedProfile(provider, model, stated)
         return { match = model, stated = true, axis = "none", default_state = "off",
             can_disable = false, can_enable = false }
     end
-    local can_disable = stated.can_disable
-    if can_disable == nil then can_disable = base and base.can_disable end
-    if can_disable == nil and shape.try_off then can_disable = true end
+    local can_disable, assumed_off = stated.can_disable, nil
+    if can_disable == nil then
+        can_disable, assumed_off = base and base.can_disable, true
+        if can_disable == nil and shape.try_off then can_disable = true end
+    end
     if can_disable == nil then return nil end
     local default_state = base and base.default_state or "on"
     if stated.default_on == false and can_disable then default_state = "off" end
-    local options = (type(stated.efforts) == "table" and #stated.efforts > 0) and stated.efforts
-        or (base and base.options) or shape.open_ladder
+    local named = type(stated.efforts) == "table" and #stated.efforts > 0
+    local options = named and stated.efforts or (base and base.options) or shape.open_ladder
         -- (a model that is quiet unless asked needs a level to be asked with,
         -- where a level is the only way to ask)
         or (stated.open_efforts or (wire == "effort" and default_state == "off")) and OPEN_LEVELS or nil
@@ -4619,7 +4717,7 @@ local function statedProfile(provider, model, stated)
                 can_disable = false, can_enable = false }
         end
         return { match = model, stated = true, axis = "binary", default_state = default_state,
-            can_disable = true, can_enable = true, off_option = off_option, wire = wire,
+            can_disable = true, can_enable = true, assumed_off = assumed_off, off_option = off_option, wire = wire,
             stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
     end
     -- The level when reasoning is asked for with none named: the one the list
@@ -4633,8 +4731,8 @@ local function statedProfile(provider, model, stated)
         default_option = listedIn(options, "high") and "high" or nearestLevel({ options = options }, "high")
     end
     return { match = model, stated = true, axis = axis, default_state = default_state,
-        can_disable = can_disable, can_enable = true,
-        options = options, default_option = default_option, wire = wire,
+        can_disable = can_disable, can_enable = true, assumed_off = assumed_off,
+        options = options, assumed_options = not named or nil, default_option = default_option, wire = wire,
         off_option = can_disable and (stated.off or off_option) or nil,
         stance_map = {
             minimal = can_disable and { state = "off" } or { state = "on", option = options[1] },
@@ -4663,6 +4761,8 @@ local function learnedProfile(profile, learned)
         if type(learned.efforts) == "table" and #learned.efforts > 0 then
             options = {}
             for _idx, level in ipairs(learned.efforts) do options[#options + 1] = level end
+            -- (named now, be they the very ones that were assumed)
+            changed, out.assumed_options = profile.assumed_options ~= nil, nil
         elseif type(learned.no_efforts) == "table" and #learned.no_efforts > 0 then
             options = {}
             for _idx, level in ipairs(profile.options) do
@@ -4676,7 +4776,7 @@ local function learnedProfile(profile, learned)
     end
     if learned.can_disable == false and profile.can_disable ~= false then
         out.can_disable = false
-        out.off_option = nil
+        out.assumed_off, out.off_option = nil, nil
         out.default_state = "on"
         changed = true
     end
@@ -4714,8 +4814,8 @@ local function learnedProfile(profile, learned)
     return out
 end
 
--- The profile before any lesson: the second value says it is the reader's own
--- (custom_models.lua), which nothing corrects.
+-- The profile before any lesson, and who says so: the reader's own ("user") is
+-- corrected by nothing.
 local baseReasoningProfile
 
 --- Look up the reasoning profile for a provider/model.
@@ -4735,17 +4835,28 @@ local baseReasoningProfile
 --- @param model string|nil
 --- @return table profile
 function ModelConstraints.getReasoningProfile(provider, model)
-    local profile, readers_own = baseReasoningProfile(provider, model)
-    if readers_own or type(model) ~= "string" then return profile end
+    return (ModelConstraints.reasoningFrom(provider, model))
+end
+
+--- The same, and who says so (the layers: capabilityFrom; nil with `unknown = true`:
+--- nobody). Levels nobody named, only the usual ones, carry `assumed_options`; whether it
+--- can be turned off, where nobody says it, `assumed_off`.
+--- @return table profile, string|nil layer
+function ModelConstraints.reasoningFrom(provider, model)
+    local profile, layer = baseReasoningProfile(provider, model)
+    if layer == "user" or type(model) ~= "string" then return profile, layer end
     local learned = ModelOverrides.learned(provider, model)
-    if learned then return learnedProfile(profile, learned) end
-    return profile
+    if learned then
+        local corrected = learnedProfile(profile, learned)
+        if corrected ~= profile then return corrected, "learned" end
+    end
+    return profile, layer
 end
 
 baseReasoningProfile = function(provider, model)
     local user_profile = ModelOverrides.findProfile(provider, model)
     if user_profile then
-        return user_profile, true
+        return user_profile, "user"
     end
     local list = provider and ModelConstraints.reasoning_profiles[provider]
     local stated = ModelConstraints.statedFacts(provider, model)
@@ -4755,23 +4866,25 @@ baseReasoningProfile = function(provider, model)
         -- it copies what the same model did where it was tried, or a page that
         -- says more than the list does
         for _idx, row in ipairs(not stated.tried and list or {}) do
-            if row.match ~= "" and isSnapshotOf(model, row.match) then return row end
+            if row.match ~= "" and isSnapshotOf(model, row.match) then return row, "row" end
         end
         local profile = statedProfile(provider, model, stated)
-        if profile then return profile end
+        if profile then return profile, saidBy(provider, model, "reasoning") end
     end
     local unlisted = unlistedDefault(provider, model)
     if unlisted then
-        return unlisted.profile
+        return unlisted.profile, "family"
     end
+    local layer
     if list then
         for _, p in ipairs(list) do
             if prefixMatch(model, p.match) then
                 if p.generic
                         and ModelOverrides.derivedParam(provider, model, "reasoning") == false then
-                    break  -- meta-provider catch-all, but the backend model can't reason
+                    layer = "server"  -- meta-provider catch-all, but the backend model can't reason
+                    break
                 end
-                return p
+                return p, "row"
             end
         end
     end
@@ -4785,7 +4898,7 @@ baseReasoningProfile = function(provider, model)
         can_disable = false,
         can_enable = false,
         unknown = true,
-    }
+    }, layer
 end
 
 -- Extract a {state, option} intent from a stored preference table, or nil if the

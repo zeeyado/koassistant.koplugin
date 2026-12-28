@@ -1363,6 +1363,18 @@ twoSteps("a text the model's known limits cannot take is searched instead (B402)
         "a text that fits the plan still goes whole")
     RateLimits.forget("gemini", model)
 
+    -- A window that a refusal named, counted as a request is (three bytes a token): the
+    -- text alone would pass for less than nine tenths of it, but leaves no room for an answer.
+    local Overrides, saved_storage = require("koassistant.request.model_overrides"), package.loaded["datastorage"]
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent/koa_runner_window" end }
+    Overrides._setDerivedForTests({ version = 1 })
+    ModelConstraints.learnWindow("gemini", model, 4500)
+    TestRunner:assertTrue(not ModelConstraints.checkContextWindow("gemini", model, 12000), "the premise: no warning")
+    sent = wholeTextSent(gatherConfig({ tool_whole_text = true, spoiler_free_chat = false }), bigUi())
+    Overrides._setDerivedForTests(false)
+    package.loaded["datastorage"] = saved_storage
+    TestRunner:assertEqual(sent, false, "past the window a refusal named: not sent")
+
     -- The model's context window.
     local windows = ModelConstraints._context_windows.gemini
     local saved = windows[model]

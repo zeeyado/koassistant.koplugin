@@ -691,14 +691,14 @@ TestRunner:test("a model's window is the same from every list, with one row more
     local ours = ModelLists.qwen[2]
     ProviderPages.holdModel(plugin, "qwen", ours)
     local rows = table.concat(ui:texts(), " | ")
-    ok(rows:find("^♥ Add to Favorites | Set as Default for Qwen | Tier: [%a, ]+ ▾ | Test Model | Close$"), rows)
+    ok(rows:find("^♥ Add to Favorites | Set as Default for Qwen | Tier: [%a, ]+ ▾ | About This Model… | Test Model | Close$"), rows)
     ui:tap("Close")
     ProviderPages.holdModel(plugin, "qwen", "qwen-of-tomorrow")
-    eq(held(), "qwen-of-tomorrow: ♥ Add to Favorites | Set as Default for Qwen | Tier: None ▾ | Test Model | Remove from List | Close")
+    eq(held(), "qwen-of-tomorrow: ♥ Add to Favorites | Set as Default for Qwen | Tier: None ▾ | About This Model… | Test Model | Remove from List | Close")
     ui:tap("♥ Add to Favorites")
     ui:tap("Set as Default for Qwen")
     said()
-    eq(held(), "qwen-of-tomorrow: Remove from Favorites | Remove as Default for Qwen | Tier: None ▾ | Test Model | Remove from List | Close",
+    eq(held(), "qwen-of-tomorrow: Remove from Favorites | Remove as Default for Qwen | Tier: None ▾ | About This Model… | Test Model | Remove from List | Close",
         "each says what a tap does now")
     eq(plugin:getEffectiveDefaultModel("qwen"), "qwen-of-tomorrow")
     ui:tap("Remove as Default for Qwen")
@@ -711,6 +711,16 @@ TestRunner:test("a model's window is the same from every list, with one row more
     eq(asked[1] .. " " .. asked[2] .. " " .. asked[3], "testModel qwen qwen-of-tomorrow")
     asked[4].on_close()
     ok(ui:has("Test Model"), "and is back after it")
+    -- its page (test_model_page.lua) opens in the window's place in the same way
+    local opened
+    package.loaded["koassistant.ui.model_page"] = { show = function(...) opened = { ... } end }
+    ui:tap("About This Model…")
+    package.loaded["koassistant.ui.model_page"] = nil
+    eq(#ui.stack, 0)
+    ok(opened[1] == plugin, "the plugin")
+    eq(opened[2] .. " " .. opened[3], "qwen qwen-of-tomorrow")
+    opened[4].on_close()
+    ok(ui:has("About This Model…"), "closed, it brings the window back")
     ui:tapOutside()
     eq(#ui.stack, 0)
 end)

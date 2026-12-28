@@ -12,6 +12,9 @@ and are sent back the same way (tool_wire.lua). Which wire it is is told from th
 events, never from the provider's name: one handler may speak two, and a gateway
 hands on what it got.
 
+How a stream's lines are read stands here too (dataOf, eventOf, errorOf), for the
+window that reads them as they come and for Test Model, which has them all at once.
+
 Pure: no request, no screen.
 ]]
 
@@ -345,14 +348,74 @@ function StreamTurn:take(event)
     end
 end
 
+--- The answer as its provider would have sent it whole, and the name of the parser
+--- that reads it (ResponseParser:parseResponse). nil where no event had a shape we know.
+--- @return table|nil whole, string|nil wire
+function StreamTurn:whole()
+    if not self.wire then return nil end
+    return WHOLE[self.wire](self), self.wire
+end
+
 --- What the model asks to look up, in the shape a whole answer gives it:
 --- { _tool_calls = true, calls = {{ id, name, args }}, raw_assistant_turn }.
 --- nil when it asks for nothing: its words are the answer then.
 function StreamTurn:asks()
     if not self.called then return nil end
-    local ok, turn = require("koassistant.api.response_parser"):parseResponse(WHOLE[self.wire](self), self.wire)
+    local ok, turn = require("koassistant.api.response_parser"):parseResponse(self:whole())
     if ok and type(turn) == "table" and turn._tool_calls == true then return turn end
     return nil
+end
+
+-- == A stream's lines ==
+
+--- What a line carries behind its "data:", or nil for any other line.
+function StreamTurn.dataOf(line)
+    if line:sub(1, 5) ~= "data:" then return nil end
+    return line:sub(6):match("^%s*(.-)%s*$")
+end
+
+--- An event, decoded and without its nulls, or nil where it cannot be read.
+function StreamTurn.eventOf(written)
+    local ok, event = pcall(json.decode, written)
+    if not ok or type(event) ~= "table" then return nil end
+    return require("koassistant.api.response_parser").withoutNulls(event)
+end
+
+--- What an event says went wrong, or nil: an "error" of its own (most providers), the
+--- flat event of OpenAI's Responses ({ type = "error", code, message }), or a request that
+--- failed there with its answer half made.
+function StreamTurn.errorOf(event)
+    local err = event.error
+    if err then
+        if type(err) ~= "table" then return tostring(err) end
+        return text(err.message) or text(err.type) or json.encode(err)
+    end
+    if event.type == "error" then return text(event.message) or text(event.code) end
+    if event.type == "response.failed" and type(event.response) == "table"
+            and type(event.response.error) == "table" then
+        return text(event.response.error.message) or text(event.response.error.code) or "Request failed"
+    end
+    return nil
+end
+
+--- A stream that is there whole, read as its window reads it line by line
+--- (StreamHandler: tests/unit/test_stream_rounds.lua gives both the same streams).
+--- @param body string
+--- @return table turn
+--- @return string|nil err  what an event says went wrong; nothing behind it counts
+function StreamTurn.read(body)
+    local turn = StreamTurn.new()
+    for line in body:gmatch("([^\r\n]*)[\r\n]") do
+        local data = StreamTurn.dataOf(line)
+        if data == "[DONE]" then break end
+        local event = (data or line:sub(1, 1) == "{") and StreamTurn.eventOf(data or line)
+        if event then
+            local err = StreamTurn.errorOf(event)
+            if err then return turn, err end
+            turn:take(event)
+        end
+    end
+    return turn
 end
 
 return StreamTurn

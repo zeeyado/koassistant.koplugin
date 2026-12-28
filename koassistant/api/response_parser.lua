@@ -1665,6 +1665,19 @@ local RESPONSE_TRANSFORMERS = {
     end
 }
 
+--- What a provider sent, decoded, without the nulls among its own fields: KOReader's JSON
+--- decoder hands a null over as a function, which every check takes for a value ("error": null
+--- was read as an error, and asking for its message ended the app). What lies deeper is
+--- looked at by its type, where it is read.
+--- @param decoded table  changed in place
+--- @return table decoded
+function ResponseParser.withoutNulls(decoded)
+    for field, value in pairs(decoded) do
+        if type(value) == "function" then decoded[field] = nil end
+    end
+    return decoded
+end
+
 --- Parse a response from an AI provider
 --- @param response table: The raw response from the provider
 --- @param provider string: The provider name (e.g., "anthropic", "openai")
@@ -1679,6 +1692,7 @@ function ResponseParser:parseResponse(response, provider)
     if not transform then
         return false, "No response transformer found for provider: " .. tostring(provider)
     end
+    if type(response) == "table" then ResponseParser.withoutNulls(response) end
 
     -- Transform returns: success, content, reasoning, web_search_used (reasoning and web_search are optional)
     local success, result, reasoning, web_search_used = transform(response)

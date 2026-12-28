@@ -73,10 +73,10 @@ end
 local function askedBy(req)
     local body = json.decode(req.opts.body)
     local last = body.messages[#body.messages]
-    if body.stream then return "stream" end
     if last.role == "tool" then return "found" end
     if body.tool_choice == "required" then return "made" end
     if body.tools then return "free" end
+    if body.stream then return "stream" end
     if body.max_tokens > 1000000 then return "long" end
     if type(last.content) == "table" then return "picture" end
     if body.reasoning_effort == "no-such-level" then return "levels" end
@@ -114,7 +114,7 @@ local chunk = table.concat({
     cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
     cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testModel"),
     cut("testModelInUse"), cut("testSubscription"), cut("keepStatedFacts"), cut("readStatedFacts"),
-    cut("showFetchedModelsPicker"), cut("showProviderTestReport"),
+    cut("showFetchedModelsPicker"),
     cut("reasoningModels"), cut("reasoningCapableProviders"),
     "return AskGPT",
 }, "\n")
@@ -129,9 +129,35 @@ AskGPT.showRefusedSettings = require("koassistant.ui.provider_pages").showRefuse
 local saved_next_tick = UIManager.nextTick
 UIManager.nextTick = function(_um, fn) fn() end
 
+-- The model's page a test ends on (what it says: test_model_page.lua): kept as it was handed
+-- over. withPage(fn) = the page itself, on a stand-in for KOReader's list
+local reports, pickers
+local kept_modules = {}
+for _idx, name in ipairs({ "koassistant.ui.model_page", "koassistant.ui.list_rows", "koassistant.ui.full_page" }) do
+    kept_modules[name] = package.loaded[name] or false
+end
+local HANDED = { tested = function(_plugin, provider, model, report, opts)
+    reports[#reports + 1] = { provider = provider, model = model, results = report.results, answered = report.answered,
+        stopped = report.stopped, key = report.key, unsaved = report.unsaved, opts = opts }
+end }
+package.loaded["koassistant.ui.model_page"] = HANDED
+local function withPage(fn)
+    package.loaded["koassistant.ui.model_page"] = nil
+    package.loaded["koassistant.ui.list_rows"] = { page = function(o)
+        local menu = { title = o.title, subtitle = o.subtitle, item_table = o.items, spec = o }
+        function menu:switchItemTable(_title, items) self.item_table = items end
+        UIManager:show(menu)
+        return menu
+    end }
+    package.loaded["koassistant.ui.full_page"] = { describe = function(menu, text) menu.described = text end }
+    local ok, err = pcall(fn)
+    for name, module in pairs(kept_modules) do package.loaded[name] = module or nil end
+    package.loaded["koassistant.ui.model_page"] = HANDED
+    if not ok then error(err, 0) end
+end
+
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
-local reports, pickers
 -- `at` = { id, base_url, model, custom_models }: the plugin as a built-in provider at
 -- that address (the stub server of the reader's own by default)
 local function plugin(at)
@@ -150,9 +176,6 @@ local function plugin(at)
         getCustomProviders = function() return { STUB } end,
         getCustomProvider = function() return not at and STUB or nil end,
         getCustomModels = function() return at and at.custom_models or {} end,
-        showProviderTestReport = function(_self, provider, model, results, closing, on_close)
-            reports[#reports + 1] = { provider = provider, model = model, results = results, closing = closing, on_close = on_close }
-        end,
         showFetchedModelsPicker = function(_self, provider_id, ids, _filter, _on_change, facts)
             pickers[#pickers + 1] = { provider = provider_id, ids = ids, facts = facts }
         end,
@@ -307,26 +330,32 @@ end
 -- requests go out one at a time behind one message for each thing that is tried, and
 -- what becomes of what was found.
 local function said(words, usage)
-    return json.encode({ choices = { { message = { role = "assistant", content = words }, finish_reason = "stop" } }, usage = usage })
+    return { choices = { { message = { role = "assistant", content = words }, finish_reason = "stop" } }, usage = usage }
 end
-local CALL = '{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function",'
-    .. '"function":{"name":"ping","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}'
+local CALL = { choices = { { message = { role = "assistant", tool_calls = { { id = "c1", type = "function",
+    ["function"] = { name = "ping", arguments = '{"ping":"page"}' } } } }, finish_reason = "tool_calls" } } }
 -- A model that reasons unless it is told "none", with two levels, reads pictures,
 -- calls tools and writes 4,096 tokens at most
 local MODEL = {
     easy = { 200, said("145", { completion_tokens = 150, completion_tokens_details = { reasoning_tokens = 140 } }) },
     hard = { 200, said("5", { completion_tokens = 300, completion_tokens_details = { reasoning_tokens = 290 } }) },
-    stream = { 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' },
+    stream = { 200, said("ok") },
     free = { 200, CALL }, made = { 200, CALL }, found = { 200, said("It answered with Solvane.") },
     levels = { 400, '{"error":{"message":"Invalid value: \'no-such-level\'. Supported values are: \'none\', \'low\', and \'high\'."}}' },
     level = { 200, said("ok") }, off = { 200, said("145", { completion_tokens = 3 }) },
     long = { 400, '{"error":{"message":"max_tokens: 10000000 > 4096, which is the maximum allowed number of output tokens"}}' },
     picture = { 200, said("MARET 4739") },
 }
--- Answers request i as that model would; returns what it asked
+-- Answers request i as that model would, in a stream where that is asked for; returns what it asked
 local function serve(i, kept)
     local what = askedBy(assert(sent[i], "no request " .. i))
-    answer(i, MODEL[what][1], MODEL[what][2], kept)
+    local code, body = MODEL[what][1], MODEL[what][2]
+    if type(body) == "table" then
+        local whole = body.choices[1]
+        body = json.decode(sent[i].opts.body).stream and require("chat_stream").of(whole.message, whole.finish_reason)
+            or json.encode(body)
+    end
+    answer(i, code, body, kept)
     return what
 end
 local function lineOf(report, label)
@@ -383,33 +412,64 @@ TestRunner:test("Test Model: one request at a time, one message for each thing t
         TestRunner:assertEqual(tested.max_output, 4096)
         TestRunner:assertEqual(tested.wire, "effort")
         TestRunner:assertEqual(table.concat(tested.efforts, ","), "low,high")
-        TestRunner:assertTrue(r.closing:find("keeps this", 1, true) ~= nil, tostring(r.closing))
+        TestRunner:assertTrue(r.answered == true and r.unsaved == false and not r.stopped and r.key == true, "it answered, all of it kept")
     end)
 end)
 
-TestRunner:test("Test Model: the report in the reader's words", function()
+TestRunner:test("Test Model: what it found stands on the model's page, which it opens; tested from there, the page shows it", function()
+    reset()
+    withStore(function() withPage(function()
+        local p, back = plugin(), 0
+        p:testModel("custom_stub", "stub-model", { on_close = function() back = back + 1 end })
+        for i = 1, 12 do serve(i) end
+        TestRunner:assertEqual(#ui.stack, 1, "the page alone")
+        local page, today = ui:top(), os.date("%Y-%m-%d")
+        TestRunner:assertEqual(page.title .. " / " .. page.subtitle, "stub-model / at Stub")
+        TestRunner:assertEqual(page.described, "Tested just now: it answers, and Text Search works.")
+        local function rows()
+            local out = {}
+            for i, row in ipairs(page.item_table) do
+                out[i] = row.text .. " · " .. row.list_row.beside .. " | " .. row.list_row.detail
+            end
+            return table.concat(out, "\n")
+        end
+        TestRunner:assertEqual(rows(), table.concat({
+            "Context Window · not known | KOAssistant cannot warn before a text that is too long",
+            "Longest Answer · 4K tokens | your test, " .. today,
+            "Reasoning · Low, High; can be turned off | your test, " .. today,
+            "Text Search · works | your test, " .. today,
+            "Images · reads them | your test, " .. today,
+            "Temperature · accepted | your test, " .. today,
+            "Web Search · not available | KOAssistant has no web search at Stub",
+        }, "\n"))
+        -- from its ☰, of a server that has another opinion by now
+        local test_row = page.spec.rows()[1]
+        TestRunner:assertEqual(test_row.text, "Test Model")
+        for i = #sent, 1, -1 do sent[i] = nil end
+        test_row.callback()
+        TestRunner:assertEqual(#ui.stack, 2, "its message, over the page")
+        local long = MODEL.long
+        MODEL.long = { 400, (long[2]:gsub("4096", "9000")) }
+        local ok, err = pcall(function() for i = 1, 12 do serve(i) end end)
+        MODEL.long = long
+        if not ok then error(err, 0) end
+        TestRunner:assertTrue(#ui.stack == 1 and ui:top() == page, "the same page")
+        TestRunner:assertEqual(page.item_table[2].list_row.beside, "9K tokens", "what the test just found")
+        TestRunner:assertEqual(back, 0, "the window the first one was started from waits")
+        page.spec.on_close()
+        TestRunner:assertEqual(back, 1, "until the page is closed")
+    end) end)
+end)
+
+TestRunner:test("Test Model: what could not be written to the file holds until KOReader is closed, and the page is told", function()
     reset()
     withStore(function()
+        package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent/koa" end }
         local p = plugin()
-        p.showProviderTestReport = AskGPT.showProviderTestReport
         p:testModel("custom_stub", "stub-model")
-        for i = 1, 12 do serve(i) end
-        TestRunner:assertEqual(topText(), table.concat({
-            "Test results: Stub",
-            "Model tested: stub-model",
-            "",
-            '✓ Answers: "145"',
-            "✓ Streaming",
-            "✓ Reasoning: can be turned off (low, high)",
-            "✓ Text Search",
-            "✓ Longest answer: 4,096 tokens",
-            "✓ Images",
-            "",
-            "KOAssistant keeps this for this model and asks it accordingly from now on.",
-        }, "\n"))
-        TestRunner:assertEqual(ui:top().timeout, nil, "it stays until it is tapped")
-        tapMessage(ui:top())
-        TestRunner:assertEqual(#ui.stack, 0, "and there is nothing to decide")
+        while #reports == 0 do serve(#sent) end
+        TestRunner:assertEqual(reports[1].unsaved, true)
+        TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model").max_output, 4096, "requests go by it all the same")
     end)
 end)
 
@@ -423,7 +483,7 @@ TestRunner:test("Test Model: a refused key ends it at the first step, and nothin
         TestRunner:assertEqual(#reports, 1)
         TestRunner:assertEqual(reports[1].results[1].ok, false)
         TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
-        TestRunner:assertEqual(reports[1].closing, "", "nothing follows from it")
+        TestRunner:assertTrue(not reports[1].answered and reports[1].key == true, "the page is told of the key that was sent")
         TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
         TestRunner:assertEqual(#ui.stack, 0)
     end)
@@ -446,8 +506,7 @@ TestRunner:test("Test Model: a tap on the message stops the test; what its whole
         local lines = {}
         for i, line in ipairs(reports[1].results) do lines[i] = line.label .. ": " .. tostring(line.ok) end
         TestRunner:assertEqual(table.concat(lines, ", "), "Answers: true, Streaming: true")
-        TestRunner:assertEqual(reports[1].closing, "You stopped the test here: the rest was not tried.\n"
-            .. "KOAssistant keeps this for this model and asks it accordingly from now on.")
+        TestRunner:assertTrue(reports[1].stopped == true and reports[1].unsaved == false, "the page is told that it was stopped")
         local tested = ModelOverrides.tested("custom_stub", "stub-model")
         TestRunner:assertTrue(tested ~= nil and tested.temperature == true, "kept")
         TestRunner:assertEqual(tested.reasoning, nil, "nothing of the part it was in the middle of")
@@ -498,19 +557,6 @@ TestRunner:test("Test Model: stopped before the first answer it ends without a w
         TestRunner:assertEqual(#ui.stack, 0)
         TestRunner:assertEqual(back, 1, "the window it was started from is back")
         TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
-    end)
-end)
-
-TestRunner:test("Test Model: the window it was started from comes back once the report is closed, and never before", function()
-    reset()
-    withStore(function()
-        local p, back = plugin(), 0
-        p.showProviderTestReport = AskGPT.showProviderTestReport
-        p:testModel("custom_stub", "stub-model", { on_close = function() back = back + 1 end })
-        for i = 1, 12 do serve(i) end
-        TestRunner:assertEqual(back, 0, "the report is up")
-        tapMessage(ui:top())
-        TestRunner:assertEqual(back, 1)
     end)
 end)
 
@@ -576,7 +622,7 @@ TestRunner:test("Test Model: every provider has it, and the first request is abo
             reset()
             local model = ModelLists[id][#ModelLists[id]]
             local p, subscription = plugin({ id = id, base_url = ConfigHelper.chatUrl(id, {}), model = model }), nil
-            p.testSubscription = function(_self, provider, name) subscription = provider.id .. " " .. name end
+            p.testSubscription = function(_self, provider, name) subscription = provider .. " " .. name end
             p:testModel(id, model)
             if id == "openai_codex" then
                 TestRunner:assertEqual(subscription .. " / " .. #sent, "openai_codex " .. model .. " / 0", "signed in, not by a key")
@@ -646,9 +692,10 @@ TestRunner:test("Test Model at the OpenAI Subscription: one request, as a chat s
             "the shared configuration is as it was")
         asked[3](true, "ok")
         TestRunner:assertEqual(#reports, 1)
-        TestRunner:assertTrue(reports[1].results[1].ok and reports[1].results[1].detail == '"ok"')
+        TestRunner:assertTrue(reports[1].answered and reports[1].results[1].ok and reports[1].results[1].detail == '"ok"')
         asked[3](false, nil, "HTTP 401: signed out")
-        TestRunner:assertTrue(not reports[2].results[1].ok and reports[2].results[1].detail == "HTTP 401: signed out")
+        TestRunner:assertTrue(not reports[2].answered and reports[2].results[1].ok == false
+            and reports[2].results[1].detail == "HTTP 401: signed out")
         asked[3](false, nil, "Request cancelled by user.")
         TestRunner:assertEqual(#reports, 2, "a tap on its message is no result")
         TestRunner:assertEqual(back, 1)
@@ -716,6 +763,10 @@ TestRunner:test("Test Model: a server that needs no key is asked without one, an
             TestRunner:assertEqual(sent[1].opts.headers["Authorization"], nil)
             serve(1)
             TestRunner:assertTrue(topText():find("It answers: the address works.\n", 1, true) == 1, topText())
+            reset()
+            plugin():testModel("custom_stub", "stub-model")
+            answer(1, 401, '{"error":{"message":"No key was sent."}}')
+            TestRunner:assertEqual(reports[1].key, false, "the page is told that none was sent")
         end)
         BaseHandler.getApiKey = real_key
         if not ok then error(err, 0) end
@@ -729,8 +780,8 @@ TestRunner:test("Test Model: a model the plugin has tried keeps the plugin's set
         p:testModel("qwen", QWEN.model)
         while #reports == 0 do serve(#sent) end
         TestRunner:assertEqual(#reports[1].results, 3, "answers, streaming, Text Search")
-        TestRunner:assertTrue(reports[1].closing:find("stay as they are", 1, true) ~= nil, tostring(reports[1].closing))
         TestRunner:assertEqual(ModelOverrides.tested("qwen", "qwen4-max"), nil, "nothing is kept")
+        TestRunner:assertEqual(reports[1].unsaved, nil, "and nothing is said of a file")
     end)
 end)
 
@@ -1190,7 +1241,7 @@ TestRunner:test("Forget Refused Settings: what was learned, in words, and a ques
         ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { forced_tool = false })
         ModelOverrides.recordLearned("openrouter", "another/model", { temperature = false })
         ModelOverrides.recordLearned("openrouter", "third/model", { reasoning_param = false, can_disable = false })
-        ModelOverrides.recordLearned("openrouter", "fourth/model", { no_efforts = { "xhigh", "max" } })
+        ModelOverrides.recordLearned("openrouter", "fourth/model", { no_efforts = { "xhigh", "max" }, context = 131072 })
         ModelOverrides.recordLearned("openrouter", "fifth/model", { pictures = false })
         ModelOverrides.recordLearned("openrouter", "sixth/model", { pictures = true })
         ModelOverrides.recordLearned("anthropic", "claude-haiku-5-5", { can_disable = false })
@@ -1208,6 +1259,7 @@ TestRunner:test("Forget Refused Settings: what was learned, in words, and a ques
             "• Does not read images",
             "fourth/model",
             "• Lacks the reasoning level: xhigh, max",
+            "• Takes 131,072 tokens, the text and the answer together",
             "newlab/reasoner-1",
             "• Always reasons: Off sends its lowest level",
             "• Reasoning levels: low, high",
@@ -1283,6 +1335,7 @@ BaseHandler.fetchAsync, BaseHandler.fetchInSubprocess, BaseHandler.getApiKey = s
 UIManager.nextTick = saved_next_tick
 ModelOverrides._user, ModelOverrides._derived = saved_user, saved_derived
 ui:restore()
+for name, module in pairs(kept_modules) do package.loaded[name] = module or nil end
 package.loaded["koassistant.ui.provider_pages"] = nil  -- (it holds the windows this file had)
 
 return TestRunner:summary()

@@ -175,7 +175,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | Tile | What its window has |
 |---|---|
 | **Provider** | The provider, the page of the one you use (its key, its models), and **Providers & Keys**, the page with all of them |
-| **Model** | The model, the provider, the reasoning, **Test Model** and **Providers & Keys** |
+| **Model** | The model, the provider, the reasoning, **About This Model…** ([its page](Providers-and-Models#about-this-model)), **Test Model** and **Providers & Keys** |
 | **Behavior** | The behavior, and **Manage Behaviors…** |
 | **Domain** | For this book or for all: the domain and the [Type](Types-of-Text); for this book also its Background |
 | **Reasoning** | The reasoning, for all models or for the one in use, and **Other Models…** |

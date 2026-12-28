@@ -237,6 +237,16 @@ TestRunner:test("openai tool_calls:null sentinel is ignored, content returned", 
     TestRunner:assertEqual(result, "plain answer", "content returned")
 end)
 
+TestRunner:test("error:null beside a good answer is no error", function()
+    local null = function() end
+    for _idx, provider in ipairs({ "openai", "openrouter", "groq", "mistral", "deepseek" }) do
+        local success, result = ResponseParser:parseResponse({ error = null, usage = null,
+            choices = { { message = { role = "assistant", content = "plain answer" } } } }, provider)
+        TestRunner:assertEqual(success, true, provider .. ": " .. tostring(result))
+        TestRunner:assertEqual(result, "plain answer", provider)
+    end
+end)
+
 TestRunner:test("openrouter tool_calls:null sentinel is ignored, content returned", function()
     local sentinel = function() end
     local response = { choices = { { message = {

@@ -1145,9 +1145,10 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 logger.dbg("Stream ended with no content but partial_data:", partial_data:sub(1, 500))
                 -- Try to extract error from partial data
                 if partial_data:sub(1, 1) == "{" then
-                    local ok, j = pcall(json.decode, partial_data)
-                    if ok and j and j.error then
-                        local err_msg = j.error.message or j.error.code or json.encode(j.error)
+                    local Turn = require("koassistant.api.stream_turn")
+                    local event = Turn.eventOf(partial_data)
+                    local err_msg = event and Turn.errorOf(event)
+                    if err_msg then
                         if on_complete then on_complete(false, nil, err_msg) end
                         return
                     end
@@ -2305,6 +2306,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 -- chain tests it once per line, and a file-local reference would
                 -- add an upvalue to this closure (53 of LuaJIT's 60).
                 local RL = require("koassistant.request.rate_limits")
+                -- How a line is read: one rule for this window and for Test Model
+                local Turn = require("koassistant.api.stream_turn")
 
                 -- Process complete lines
                 while true do
@@ -2322,16 +2325,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                         pos = line_end + 2  -- Skip both \r and \n
                     end
 
-                    -- Parse SSE data line (handle both "data: " and "data:" formats)
-                    local data_prefix_len = nil
-                    if line:sub(1, 6) == "data: " then
-                        data_prefix_len = 6
-                    elseif line:sub(1, 5) == "data:" then
-                        data_prefix_len = 5
-                    end
-
-                    if data_prefix_len then
-                        local json_str = line:sub(data_prefix_len + 1):match("^%s*(.-)%s*$") -- trim
+                    local json_str = Turn.dataOf(line)
+                    if json_str then
                         if json_str == '[DONE]' then
                             partial_data = data:sub(pos)
                             completed = true
@@ -2339,8 +2334,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             return
                         end
 
-                        local ok, event = pcall(json.decode, json_str)
-                        if ok and event then
+                        local event = Turn.eventOf(json_str)
+                        if event then
                             -- Debug: Log SSE event structure (first few events only; the count of
                             -- a model's thinking comes about once a second for as long as it
                             -- thinks, and its first event says it all)
@@ -2351,36 +2346,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 print("SSE event:", preview)
                             end
 
-                            -- Check for error response in SSE data (OpenRouter/OpenAI format)
-                            if event.error then
-                                local err_message = event.error.message or event.error.type or json.encode(event.error)
+                            -- An event that says what went wrong, in any provider's shape
+                            local err_message = Turn.errorOf(event)
+                            if err_message then
                                 logger.warn("SSE error event received:", err_message)
                                 partial_data = data:sub(pos)
                                 completed = true
                                 stream_error = err_message  -- finishStream reports it once
-                                endStream()
-                                return
-                            elseif event.type == "error"
-                                    and (type(event.message) == "string" or type(event.code) == "string") then
-                                -- OpenAI Responses flat error event ({type:"error", code, message};
-                                -- Anthropic's {type:"error", error:{…}} hits the branch above)
-                                local err_message = event.message or event.code
-                                logger.warn("Responses stream error event:", err_message)
-                                partial_data = data:sub(pos)
-                                completed = true
-                                stream_error = err_message
-                                endStream()
-                                return
-                            elseif event.type == "response.failed"
-                                    and type(event.response) == "table"
-                                    and type(event.response.error) == "table" then
-                                -- OpenAI Responses terminal failure carrying the response object
-                                local rerr = event.response.error
-                                local err_message = rerr.message or rerr.code or "Request failed"
-                                logger.warn("Responses stream failed:", err_message)
-                                partial_data = data:sub(pos)
-                                completed = true
-                                stream_error = err_message
                                 endStream()
                                 return
                             end
@@ -2545,8 +2517,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                         recordMarkerFields(RL.decodeMarker(line))
                     elseif line:sub(1, 1) == "{" then
                         -- Raw JSON line (NDJSON format - used by Ollama)
-                        local ok, event = pcall(json.decode, line)
-                        if ok and event then
+                        local event = Turn.eventOf(line)
+                        if event then
                             if pause.turn then pause.turn:take(event) end
                             -- Check for truncation
                             if self:checkIfTruncated(event) then

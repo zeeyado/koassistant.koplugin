@@ -5970,8 +5970,7 @@ local function blindModel(provider, model, key, verbose)
         local reply = blindSend(asks, row.records, asks.name)
         local out = { name = asks.name, code = reply.code }
         if reply.code == 200 then
-            out.kind = (ProviderProbe.answer(subject.handler, reply.body, false, subject.id))
-            out.ok = out.kind ~= "unreadable" and (not asks.wants or out.kind == asks.wants)
+            out.kind, out.ok = BlindProbe.judge(subject, asks, reply.body)
             if out.kind == "empty" then out.kind = "taken; its thinking left no room for the answer" end
         else
             out.err = ModelAudit.redact(ModelAudit.errText(nil, reply.body), 300)

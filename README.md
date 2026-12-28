@@ -479,7 +479,7 @@ KOAssistant has **35 built-in providers**: a **curated set** the maintainer test
 | **OpenCode Go** | The monthly subscription with its own model list; the same account key, entered under `opencode_go` | Tested | [opencode.ai/docs/go](https://opencode.ai/docs/go/) |
 | **A2Agent** | Gateway to Chinese models (DeepSeek, GLM, Kimi, Qwen, MiniMax) behind one key | Tested | [a2agent.me](https://a2agent.me/) |
 
-\* *Tested* providers are covered by the maintainer's own keys and probe tooling. *Docs-based* providers are implemented from their documentation and user reports; they should work the same way, but regressions can go unnoticed until someone reports them. You can promote one: long-press one of its models, run **Test Model** and open an issue with the report, or donate a limited-spend, revocable key to the contact email on the maintainer's GitHub profile.
+\* *Tested* providers are covered by the maintainer's own keys and probe tooling. *Docs-based* providers are implemented from their documentation and user reports; they should work the same way, but regressions can go unnoticed until someone reports them. You can promote one: long-press one of its models, run **Test Model** and open an issue with a screenshot of the page it ends on, or donate a limited-spend, revocable key to the contact email on the maintainer's GitHub profile.
 
 </details>
 

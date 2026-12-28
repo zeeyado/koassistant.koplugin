@@ -332,20 +332,60 @@ TestRunner:test("the notice names the plan, and the request still goes out (c)",
     RL._reset()
 end)
 
-TestRunner:test("a context-window entry gets the other wording", function()
-    RL._reset()
+-- A window a refusal had named, on a store of its own
+local function withWindow(tokens, fn)
+    local Overrides = require("koassistant.request.model_overrides")
+    local saved = package.loaded["datastorage"]
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent/koa_dispatch_window" end }
+    Overrides._setDerivedForTests({ version = 1 })
     local cfg = { provider = "ollama", features = {} }
-    -- The same memo slot also holds a model's context window, written by the
-    -- self-heal from a 400 (audit F10/Q3): it is not a per-minute plan and must
-    -- not be described as one.
-    RL.record("ollama", ModelConstraints.dispatchModel(cfg), { limit_tokens = "8000" }, "context")
-    runQuery(cfg, BIG)
-    local msg = shownOfKind("info")
-    TestRunner:assertTrue(msg ~= nil, "a notice was shown")
-    TestRunner:assertTrue(msg.text:find("context window", 1, true) ~= nil,
-        "context wording: " .. tostring(msg.text))
-    TestRunner:assertTrue(msg.text:find("a minute", 1, true) == nil, "and never claims a plan")
+    ModelConstraints.learnWindow("ollama", ModelConstraints.dispatchModel(cfg), tokens)
+    local ok, err = pcall(fn, cfg)
+    Overrides._setDerivedForTests(false)
+    package.loaded["datastorage"] = saved
     RL._reset()
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a text past the model's window gets the other wording", function()
+    RL._reset()
+    -- The window a refusal named is no per-minute plan and must not be described as one
+    withWindow(8000, function(cfg)
+        runQuery(cfg, BIG)
+        local msg = shownOfKind("info")
+        TestRunner:assertTrue(msg ~= nil, "a notice was shown")
+        TestRunner:assertTrue(msg.text:find("context window", 1, true) ~= nil,
+            "context wording: " .. tostring(msg.text))
+        TestRunner:assertTrue(msg.text:find("a minute", 1, true) == nil, "and never claims a plan")
+        TestRunner:assertTrue(msg.text:find("8000", 1, true) ~= nil, "it names the window: " .. tostring(msg.text))
+    end)
+end)
+
+TestRunner:test("the window and the plan stand apart: the smaller sizes the request, whichever came last", function()
+    RL._reset()
+    withWindow(8000, function(cfg)
+        local model = ModelConstraints.dispatchModel(cfg)
+        runQuery(cfg)
+        TestRunner:assertEqual(calls[1].max_tokens, 8000 - 100 - RL.MARGIN, "the window alone")
+        RL.record("ollama", model, { limit_tokens = "6000" }, "header")
+        runQuery(cfg)
+        TestRunner:assertEqual(calls[1].max_tokens, 6000 - 100 - RL.MARGIN, "a smaller plan")
+        RL.record("ollama", model, { limit_tokens = "131072" }, "header")
+        runQuery(cfg)
+        TestRunner:assertEqual(calls[1].max_tokens, 8000 - 100 - RL.MARGIN, "a larger plan does not hide the window")
+        TestRunner:assertEqual(RL.known("ollama", model).limit_tokens, 131072, "nor the window the plan")
+        -- a budget of the reader's own that the window cuts is said, and what cut it
+        cfg.api_params = { max_tokens = 65536 }
+        runQuery(cfg)
+        local note = shownOfKind("notification")
+        TestRunner:assertTrue(note and note.text:find("context window", 1, true) ~= nil,
+            "by the window: " .. tostring(note and note.text))
+        RL.record("ollama", model, { limit_tokens = "6000" }, "header")
+        runQuery(cfg)
+        note = shownOfKind("notification")
+        TestRunner:assertTrue(note and note.text:find("per-minute", 1, true) ~= nil,
+            "by the plan: " .. tostring(note and note.text))
+    end)
 end)
 
 TestRunner:test("unattended requests raise nothing", function()
@@ -452,7 +492,7 @@ TestRunner:test("the second pass and the non-streaming consumer are wired (sourc
         end
     end
     TestRunner:assertTrue(count("and first_pass") >= 2, "both notices are gated on the first pass")
-    TestRunner:assertEqual(count("budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens)"), 1,
+    TestRunner:assertEqual(count("budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens, window)"), 1,
         "the cap takes the exact prompt count from the refusal")
     TestRunner:assertEqual(count("exact_prompt_tokens = RateLimits.promptTokensFromRefusal(refusal, sent)"), 1,
         "the admission resend records the exact prompt count")
@@ -460,6 +500,32 @@ TestRunner:test("the second pass and the non-streaming consumer are wired (sourc
     TestRunner:assertEqual(count("full_response = cleaned"), 1, "non-streaming: and stripped from the body")
     TestRunner:assertEqual(count('RateLimits.record(provider, dispatch_model, rl_fields, "header")'), 1,
         "non-streaming: recorded under the dispatch model")
+end)
+
+TestRunner:test("a window learned at a server the reader runs is told to be one (the router's own call)", function()
+    local Overrides = require("koassistant.request.model_overrides")
+    local fh = assert(io.open(plugin_dir .. "/koassistant/request/gpt_query.lua", "r"))
+    local call = fh:read("*a"):match("(ModelConstraints%.learnWindow(%b()))")
+    fh:close()
+    TestRunner:assertTrue(call ~= nil, "the call is there")
+    local saved = package.loaded["datastorage"]
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent/koa_dispatch_window" end }
+    local function learned(server)
+        Overrides._setDerivedForTests({ version = 1 })
+        local env = { ModelConstraints = ModelConstraints, provider = "custom_home", dispatch_model = "m",
+            parsed = { limit = 8192 }, custom_provider_config = server }
+        local run = "return function(_ENV) " .. call .. " end"
+        if setfenv then setfenv(assert(loadstring(call)), env)() else assert(load(run))()(env) end
+        return Overrides.learned("custom_home", "m")
+    end
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(learned({ id = "custom_home", api_key_required = false }).context_now, true, "it takes no key: theirs")
+        TestRunner:assertEqual(learned({ id = "custom_home" }).context_now, false, "it takes one: a provider's")
+        TestRunner:assertEqual(learned(nil).context, 8192, "a built-in provider's window is learned too")
+    end)
+    Overrides._setDerivedForTests(false)
+    package.loaded["datastorage"] = saved
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("ConfigHelper:getModelInfo records the wire's model id, never the provider_settings slot", function()
@@ -504,8 +570,8 @@ do
     local refusal_for = nil
     -- A server that refuses every request that does not fit: a function of the answer asked for
     local server = nil
-    -- What the last streaming window was told
-    local window
+    -- What the last streaming window was told, and what an answer says it counted
+    local window, usage, searched
     handler.query = function(_self, _message_history, cfg)
         calls[#calls + 1] = { max_tokens = cfg.api_params and cfg.api_params.max_tokens, cfg = cfg }
         return function() end  -- a stream_fn
@@ -526,7 +592,7 @@ do
                     elseif #calls == 1 and refusal_for then
                         cb(false, nil, refusal_for(sent))
                     else
-                        cb(true, "done", nil)
+                        cb(true, "done", nil, nil, searched, usage)
                     end
                 end,
             }
@@ -742,6 +808,24 @@ do
             Overrides._setDerivedForTests({ version = 1 })
             TestRunner:assertEqual(#ask(says, 500, 8192), 2, "once more and no further")
         end
+    end)
+
+    TestRunner:test("an answer that proves the window larger ends that lesson", function()
+        RL._reset()
+        Overrides._setDerivedForTests({ version = 1 })
+        local _sent, asked_of = ask(SERVERS[1][2], 500, 8192)
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("ollama", asked_of), 8192, "the premise: it was learned")
+        usage = { input_tokens = 7000, output_tokens = 1192, total_tokens = 8192 }
+        ask(function() end, 500, 8192)
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("ollama", asked_of), 8192, "one that fits proves nothing")
+        usage, searched = { total_tokens = 9000 }, true
+        ask(function() end, 500, 8192)
+        TestRunner:assertEqual(ModelConstraints.learnedWindow("ollama", asked_of), 8192,
+            "nor one with web searches, whose text may be counted more than once")
+        searched = nil
+        ask(function() end, 500, 8192)
+        TestRunner:assertNil(ModelConstraints.learnedWindow("ollama", asked_of), "9,000 tokens did go through")
+        usage = nil
     end)
 
     Overrides._setDerivedForTests(false)

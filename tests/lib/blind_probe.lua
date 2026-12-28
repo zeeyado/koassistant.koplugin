@@ -29,7 +29,9 @@ local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelFacts = require("koassistant.request.model_facts")
 local ModelOverrides = require("koassistant.request.model_overrides")
 local ProviderProbe = require("koassistant.api.provider_probe")
+local StreamTurn = require("koassistant.api.stream_turn")
 local ToolWire = require("koassistant.api.tool_wire")
+local ChatStream = require("chat_stream")
 local json = require("json")
 
 local BlindProbe = {}
@@ -333,7 +335,8 @@ end
 --- offer is taken, and that the app's own lookups are. Built with what was found.
 --- @param subject table
 --- @param specs table  the runner's own tool declarations
---- @return table list  { name, url, headers, payload, wants = "calls" for the lookups }
+--- @return table list  { name, url, headers, payload, wants = "calls" for the lookups,
+---   stream = whether it is asked in a stream, as the app does it }
 function BlindProbe.proof(subject, specs)
     local list = {}
     for _idx, wish in ipairs(BlindProbe.wishes(subject.id, subject.model)) do
@@ -350,15 +353,35 @@ function BlindProbe.proof(subject, specs)
         config.system = { text = "You answer questions about the book the reader has open. Look things up in it." }
         config.api_params = sent(subject.id, subject.model, { max_tokens = 1024, temperature = 0.7 }, true)
         config.enable_web_search = false
-        -- (in one conversation the model is free to look things up, in a step of its own it must)
-        config.tools = { specs = specs,
-            mode = ModelConstraints.canLookUpWhileAnswering(subject.id, subject.model, false) and "AUTO" or "ANY" }
+        -- (in one conversation the model is free to look things up and is asked in a stream, in a
+        -- step of its own it must, and is asked whole)
+        local while_answering = ModelConstraints.canLookUpWhileAnswering(subject.id, subject.model, false)
+        config.tools = { specs = specs, mode = while_answering and "AUTO" or "ANY" }
         local built = subject.handler:buildRequestBody({ { role = "user",
             content = "Where in this book is the lighthouse first mentioned? Search its text." } }, config)
-        list[#list + 1] = { name = "the app's own lookups", wants = "calls", url = built.url, headers = built.headers,
-            payload = BaseHandler.encodeBody(built.body) }
+        if while_answering then
+            built.body.stream, built.headers["Accept"] = true, "text/event-stream"
+        end
+        local payload = BaseHandler.encodeBody(built.body)
+        built.headers["Content-Length"] = tostring(#payload)
+        list[#list + 1] = { name = "the app's own lookups", wants = "calls", stream = while_answering,
+            url = built.url, headers = built.headers, payload = payload }
     end
     return list
+end
+
+--- What came back to one of them, read as the app reads it.
+--- @param asks table  one of BlindProbe.proof's, body string
+--- @return string kind  ProviderProbe.answer's
+--- @return boolean fine  whether it is what the request wants
+function BlindProbe.judge(subject, asks, body)
+    local kind
+    if asks.stream then
+        kind = ProviderProbe.streamed(body)
+    else
+        kind = ProviderProbe.answer(subject.handler, body, false, subject.id)
+    end
+    return kind, kind ~= "unreadable" and (not asks.wants or kind == asks.wants)
 end
 
 --------------------------------------------------------------------------------
@@ -372,15 +395,17 @@ end
 --- @return table jobs
 function BlindProbe.jobs(provider, model, by_itself)
     local jobs = {}
-    local function add(times, tin, tout, tout_most)
+    -- `rare` = a request most models never get: in the most it may cost alone
+    local function add(times, tin, tout, tout_most, rare)
         for _i = 1, times do
-            jobs[#jobs + 1] = { provider = provider, model = model, tin = tin, tin_most = 2 * tin,
-                tout = tout, tout_most = tout_most }
+            jobs[#jobs + 1] = { provider = provider, model = model, tin = rare and 0 or tin, tin_most = 2 * tin,
+                tout = rare and 0 or tout, tout_most = tout_most }
         end
     end
     add(1, 150, 250, 1024)       -- does it answer
     add(1, 50, 16, 16)           -- as a stream
     add(3, 250, 150, 1024)       -- Text Search
+    add(2, 250, 150, 1024, true) -- its first question whole and as a stream again, where the stream showed no lookup
     add(1, 100, 500, 512)        -- the hard question
     add(1, 50, 16, 16)           -- a level that does not exist
     add(5, 50, 100, 6000)        -- the highest and the lowest level it names, or each where it names none
@@ -482,12 +507,60 @@ local function keptRefusal(decoded, clean)
     return decoded.error and { error = sentence } or sentence
 end
 
+-- Of a stream with a lookup in it, every piece that adds to it, as it came: a later change to
+-- how a stream is read is held against real ones. Three pieces of its thinking are enough
+local function keptPieces(body, clean)
+    local lines, ids, known, thoughts = {}, {}, 0, 0
+    for line in body:gmatch("([^\r\n]*)[\r\n]") do
+        local data = StreamTurn.dataOf(line)
+        local event = data and StreamTurn.eventOf(data)
+        local choice = event and type(event.choices) == "table" and event.choices[1]
+        if data == "[DONE]" then
+            lines[#lines + 1] = "data: [DONE]"
+        elseif event and StreamTurn.errorOf(event) then
+            lines[#lines + 1] = "data: " .. written(keptRefusal(event, clean) or {})
+        elseif type(choice) == "table" then
+            local delta = type(choice.delta) == "table" and choice.delta or {}
+            local function text(v) return type(v) == "string" and v or nil end
+            local piece = { role = text(delta.role), content = text(delta.content),
+                reasoning_content = text(delta.reasoning_content), reasoning = text(delta.reasoning) }
+            local thinks = (piece.reasoning_content or piece.reasoning or "") ~= ""
+            if type(delta.content) == "table" then
+                piece.content = delta.content
+                thinks = type(delta.content[1]) == "table" and delta.content[1].type == "thinking"
+            end
+            for i, call in ipairs(type(delta.tool_calls) == "table" and delta.tool_calls or {}) do
+                local id = text(call.id)
+                if id and id ~= "" and not ids[id] then
+                    known = known + 1
+                    ids[id] = "call_" .. known
+                end
+                piece.tool_calls = piece.tool_calls or {}
+                piece.tool_calls[i] = { index = type(call.index) == "number" and call.index or nil,
+                    id = id and (ids[id] or id), type = text(call.type), ["function"] = call["function"] }
+            end
+            if thinks then thoughts = thoughts + 1 end
+            if not thinks or thoughts <= 3 or piece.tool_calls then
+                lines[#lines + 1] = "data: " .. written({ choices = { { index = 0, delta = piece,
+                    finish_reason = text(choice.finish_reason) } } })
+            end
+        elseif event then
+            lines[#lines + 1] = 'data: {"choices": []}'  -- (the usage, with no choice in it)
+        elseif line:sub(1, 1) == ":" and lines[#lines] ~= ": a comment" then
+            lines[#lines + 1] = ": a comment"
+        end
+    end
+    return table.concat(lines, "\n\n") .. "\n\n"
+end
+
 -- Of an answer, what the test reads: no ids, no dates, no counts but the answer's own
-local function kept(body, clean)
+local function kept(body, clean, ask)
     local ok, decoded = pcall(json.decode, body)
     if not ok or type(decoded) ~= "table" then
-        -- a stream: its first event shows that it is one
-        return body:match("^(data: )") and 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' or clean(body)
+        if not ProviderProbe.looksLikeSSE(body) then return clean(body) end
+        if ask:find(" · tools ", 1, true) then return keptPieces(body, clean) end
+        -- another stream: its first event shows that it is one
+        return 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'
     end
     local choice = type(decoded.choices) == "table" and decoded.choices[1]
     if not choice then return keptRefusal(decoded, clean) or clean(body) end
@@ -532,7 +605,7 @@ function BlindProbe.keep(row, date, clean)
         local before = at[ask]
         if not before or BUSY[before.code] then
             at[ask] = { code = record.code, line = before and before.line or #lines + 1 }
-            lines[at[ask].line] = "  " .. written({ ask = ask, code = record.code, body = kept(record.body, clean) })
+            lines[at[ask].line] = "  " .. written({ ask = ask, code = record.code, body = kept(record.body, clean, ask) })
         end
     end
     local entry = {}
@@ -542,7 +615,12 @@ function BlindProbe.keep(row, date, clean)
         json.encode(row.provider), json.encode(row.model), json.encode(date), written(entry), table.concat(lines, ",\n"))
 end
 
---- A server that answers as a kept run did.
+-- The pieces a provider was seen to send a lookup in (tests/lib/chat_stream.lua), where that is
+-- not the usual way
+local SHAPE = { groq = "whole", nanogpt = "details", openrouter = "comments", mistral = "parts" }
+
+--- A server that answers as a kept run did. A run from before Text Search was asked in a stream
+--- has those answers whole: they are given in pieces, as that provider sends its own.
 --- @param run table  a decoded file of BlindProbe.keep's
 --- @return function  request -> code, body; the second value names what was never asked
 function BlindProbe.replay(run)
@@ -551,6 +629,11 @@ function BlindProbe.replay(run)
     return function(request)
         local ask = BlindProbe.askedFor(request.payload)
         local answer = by_ask[ask]
+        if not answer and ask:find(" · stream · tools ", 1, true) then
+            answer = by_ask[(ask:gsub(" · stream · ", " · ", 1))]
+            local choice = answer and answer.code == 200 and type(answer.body) == "table" and answer.body.choices[1]
+            if choice then return 200, ChatStream.of(choice.message, choice.finish_reason, SHAPE[run.provider]) end
+        end
         if not answer then return nil, ask end
         return answer.code, type(answer.body) == "string" and answer.body or json.encode(answer.body)
     end

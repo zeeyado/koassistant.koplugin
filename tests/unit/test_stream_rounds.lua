@@ -28,7 +28,10 @@ print(string.rep("=", 50))
 
 local H = require("scripted_streams").install()
 local StreamHandler = require("koassistant.request.stream_handler")
+local StreamTurn = require("koassistant.api.stream_turn")
 local ResponseParser = require("koassistant.api.response_parser")
+local ChatStream = require("chat_stream")
+local json = require("json")
 local MARK = ResponseParser.TEXT_SEARCH_MARKER
 
 local advance, words, thinks, asks, ENDS, LONG = H.advance, H.words, H.thinks, H.asks, H.ENDS, H.LONG
@@ -155,6 +158,85 @@ TestRunner:test("the wire count is held from the first request to the end of the
     run.ask()
     advance(20)
     TestRunner:assertEqual(_G.KOAssistantStreaming, nil)
+end)
+
+-- KOReader's own decoder hands a null over as a function
+local function withItsNulls(fn)
+    local decode = json.decode
+    json.decode = function(text) return decode(text, 1, function() end) end
+    local ok, err = pcall(fn)
+    json.decode = decode
+    if not ok then error(err, 0) end
+end
+-- A value in one line, its names in order
+local function flat(value)
+    if type(value) ~= "table" then return type(value) == "function" and "null" or tostring(value) end
+    local parts = {}
+    for name, inner in pairs(value) do parts[#parts + 1] = tostring(name) .. "=" .. flat(inner) end
+    table.sort(parts)
+    return "{" .. table.concat(parts, " ") .. "}"
+end
+
+TestRunner:test("Test Model reads a stream as this window does: each shape a lookup was seen to come in", function()
+    local asked = { content = "I look it up.", reasoning_content = "Who is she? And where?", tool_calls = {
+        { id = "call_1", type = "function", ["function"] = { name = "search_text", arguments = '{"queries":["the letter","Élan"]}' } },
+        { id = "call_2", type = "function", ["function"] = { name = "toc", arguments = "{}" } },
+    } }
+    withItsNulls(function()
+        for shape in pairs(ChatStream.SHAPES) do
+            for line_end, body in pairs({ ["\n"] = ChatStream.of(asked, "tool_calls", shape),
+                    ["\r\n"] = ChatStream.of(asked, "tool_calls", shape):gsub("\n", "\r\n") }) do
+                local name = shape .. (line_end == "\n" and "" or ", lines that end in \\r\\n")
+                local run = newRun({ { { body } }, { { words("Yes.") .. ENDS } } })
+                run.till(1)
+                local here, there = run.got[1].answer, StreamTurn.read(body):asks()
+                TestRunner:assertEqual(type(here), "table", name .. ": the window hands it on")
+                TestRunner:assertEqual(flat(there), flat(here), name)
+                TestRunner:assertEqual(there.calls[1].name .. "(" .. there.calls[1].args.queries[2] .. ")", "search_text(Élan)", name)
+                TestRunner:assertEqual(there.calls[2].name, "toc", name)
+                advance(20)
+            end
+        end
+    end)
+end)
+
+TestRunner:test("...and what a stream says went wrong, in each of its forms", function()
+    withItsNulls(function()
+        for body, said in pairs({
+            ['data: {"error":{"message":"No such tool","type":"invalid_request_error"}}\n\n'] = "No such tool",
+            ['data: {"error":{"message":null,"type":"overloaded_error"}}\n\n'] = "overloaded_error",
+            ['data: {"error":"No such tool"}\n\n'] = "No such tool",
+            ['event: error\ndata: {"type":"error","code":"server_error","message":null}\n\n'] = "server_error",
+            ['data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'] = "Overloaded",
+            ['data: {"type":"response.failed","response":{"error":{"code":"x","message":"It failed"}}}\n\n'] = "It failed",
+            ['{"error":"model not found"}\n'] = "model not found",
+        }) do
+            local run = newRun({ { { body } } })
+            run.till(1)
+            TestRunner:assertEqual(run.got[1].ok, false, body)
+            TestRunner:assertTrue(has(run.got[1].err, said), body .. ": " .. tostring(run.got[1].err))
+            local turn, err = StreamTurn.read(body)
+            TestRunner:assertTrue(has(err or "", said), body .. " read whole: " .. tostring(err))
+            TestRunner:assertEqual(turn:asks(), nil)
+        end
+        -- a null is none: this ended the app, which asked a function for its message
+        local body = 'data: {"error":null,"choices":[{"index":0,"delta":{"content":"She wrote it."},"finish_reason":null}]}\n\n'
+            .. 'data: {"error":null,"choices":null,"candidates":null,"message":null,"delta":null,"usage":null}\n\n' .. ENDS
+        local run = newRun({ { { body } } })
+        run.till(1)
+        TestRunner:assertEqual(run.got[1].ok, true, tostring(run.got[1].err))
+        TestRunner:assertEqual(run.got[1].answer, "She wrote it.")
+        local turn, err = StreamTurn.read(body)
+        TestRunner:assertEqual(err, nil)
+        TestRunner:assertEqual(turn:whole().choices[1].message.content, "She wrote it.")
+        -- (Ollama's lines, and a body without a line's end)
+        run = newRun({ { { '{"error":null,"message":{"role":"assistant","content":"Yes."},"done":false}\n{"done":true,"error":null}\n' } } })
+        run.till(1)
+        TestRunner:assertEqual(run.got[1].answer, "Yes.")
+        run = newRun({ { { '{"error":null,"detail":null}' } } })
+        run.till(1)
+        TestRunner:assertEqual(run.got[1].ok, false, "nothing in it is an answer")
+    end)
 end)
 
 TestRunner:test("Ollama's lines: a lookup, then the answer", function()

@@ -296,6 +296,43 @@ TestRunner:test("Ollama: a line for each piece, the call whole in one of them", 
     TestRunner:assertEqual(type(turn.raw_assistant_turn.tool_calls[1]["function"].arguments), "table", "an object there, never its text")
 end)
 
+TestRunner:test("a stream read whole: its lines, where it ends, and what is not a line of it", function()
+    local HEAD = 'data: {"choices":[{"index":0,"delta":{"content":"'
+    local function said(body)
+        local whole, wire = StreamTurn.read(body):whole()
+        return whole and whole.choices[1].message.content, wire
+    end
+    local words, wire = said(": waiting\nid: 1\nretry: 5\nevent: message\n" .. HEAD .. 'One "}}]}\n\ndata:{"choices":[{"delta":{"content":"two."}}]}\n')
+    TestRunner:assertEqual(words, 'One two.')
+    TestRunner:assertEqual(wire, "openai")
+    TestRunner:assertEqual(said(HEAD .. 'Yes."}}]}\n\ndata: [DONE]\n\n' .. HEAD .. ' And more."}}]}\n\n'), "Yes.", "nothing behind its end")
+    TestRunner:assertEqual(said(HEAD .. 'Yes."}}]}\n\n' .. HEAD .. ' And'), "Yes.", "a line that broke off is none")
+    TestRunner:assertEqual(said('{"choices":[{"message":{"content":"Yes."}}]}'), nil, "nor is an answer in one piece")
+    for _idx, body in ipairs({ "", "\n\n", "<html>busy</html>\n", "data: null\n", "data: 5\n", "data: ping\n", 'data: {"id":"x"}\n' }) do
+        TestRunner:assertEqual(said(body), nil, body)
+    end
+    TestRunner:assertEqual(StreamTurn.dataOf("data:  a b  "), "a b")
+    TestRunner:assertEqual(StreamTurn.dataOf("data:"), "")
+    TestRunner:assertEqual(StreamTurn.dataOf("database: x"), nil)
+end)
+
+TestRunner:test("what an event says went wrong, in every provider's shape", function()
+    for says, event in pairs({
+        ["It is gone."] = { error = "It is gone." },
+        ["No credit."] = { error = { message = "No credit.", code = 402 } },
+        ["overloaded_error"] = { type = "error", error = { type = "overloaded_error" } },
+        ["Too long."] = { type = "error", code = "too_long", message = "Too long." },
+        ["server_error"] = { type = "error", code = "server_error" },
+        ["Half made."] = { type = "response.failed", response = { error = { message = "Half made." } } },
+        ["Request failed"] = { type = "response.failed", response = { error = {} } },
+    }) do
+        TestRunner:assertEqual(StreamTurn.errorOf(event), says)
+    end
+    for _idx, event in ipairs({ {}, { type = "error" }, { type = "response.failed" }, { choices = {} } }) do
+        TestRunner:assertEqual(StreamTurn.errorOf(event), nil)
+    end
+end)
+
 TestRunner:test("what is no part of an answer is passed over", function()
     local turn = StreamTurn.new()
     for _idx, event in ipairs({ false, "x", {}, { error = { message = "no" } }, { type = "content-delta", delta = { message = {} } },

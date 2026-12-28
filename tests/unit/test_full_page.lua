@@ -118,12 +118,10 @@ end)
 
 -- A list's title bar is KOReader's TitleBar: cleared and laid out again, it is
 -- as high as what is in it, and the list counts its rows on what is left
-TestRunner:test("a paragraph under the title: fewer rows of the same height, on a turned screen too, and gone again", function()
-    local saved = { package.loaded["ui/font"], package.loaded["ui/size"] }
-    package.loaded["ui/font"] = { getFace = function(_f, name) return { orig_font = name } end }
-    package.loaded["ui/size"] = { padding = { fullscreen = 15 } }
+local function listWithBar(o)
     local BAR, LINES = 100, { short = 40, long = 200 }
-    local menu = { title = "Explain", item_table = rows(20), onScreenResize = FullPage.onScreenResize, cleared = 0 }
+    local menu = o
+    menu.item_table, menu.onScreenResize, menu.cleared = rows(20), FullPage.onScreenResize, 0
     function menu:init()
         self.page, self.paths = 1, {}
         self.dimen = { w = screen.w, h = screen.h }
@@ -143,8 +141,21 @@ TestRunner:test("a paragraph under the title: fewer rows of the same height, on 
     function menu:getFirstVisibleItemIndex() return 1 end
     function menu:updateItems() end
     menu:init()
-    local row = menu.item_dimen.h
-    local ok, err = pcall(function()
+    return menu
+end
+local function withFonts(fn)
+    local saved = { package.loaded["ui/font"], package.loaded["ui/size"] }
+    package.loaded["ui/font"] = { getFace = function(_f, name) return { orig_font = name } end }
+    package.loaded["ui/size"] = { padding = { fullscreen = 15 } }
+    local ok, err = pcall(fn)
+    package.loaded["ui/font"], package.loaded["ui/size"] = saved[1], saved[2]
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a paragraph under the title: fewer rows of the same height, on a turned screen too, and gone again", function()
+    withFonts(function()
+        local menu = listWithBar{ title = "Explain" }
+        local row = menu.item_dimen.h
         FullPage.describe(menu, "long")
         TestRunner:assertEqual(menu.title_bar.info_text, "long")
         TestRunner:assertEqual(menu.title_bar.subtitle, nil, "in the empty second line's place")
@@ -169,8 +180,31 @@ TestRunner:test("a paragraph under the title: fewer rows of the same height, on 
         FullPage.describe(menu, "short")
         TestRunner:assertEqual(menu.title_bar.subtitle, "A book", "a second line that says something stays over the paragraph")
     end)
-    package.loaded["ui/font"], package.loaded["ui/size"] = saved[1], saved[2]
-    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a paragraph over rows with a second line, which the page counts itself: none gets lower than its two lines", function()
+    withFonts(function()
+        local TWO_LINES = 134
+        local menu = listWithBar{ title = "a-model", rows_for_height = function(self)
+            return math.floor(self.available_height / TWO_LINES)
+        end }
+        local function look(count, what)
+            TestRunner:assertEqual(menu.perpage, count, what)
+            TestRunner:assertTrue(menu.item_dimen.h >= TWO_LINES, what .. ": " .. menu.item_dimen.h)
+        end
+        menu:onScreenResize()
+        look(10, "without words")
+        FullPage.describe(menu, "long")
+        look(8, "with them")
+        turn()
+        menu:onScreenResize({ w = screen.w, h = screen.h })
+        look(5, "on a turned screen")
+        turn()
+        menu:onScreenResize({ w = screen.w, h = screen.h })
+        look(8, "and back")
+        FullPage.describe(menu, nil)
+        look(10, "the words gone")
+    end)
 end)
 
 TestRunner:test("a bar a page makes itself has the sizes KOReader gives its full lists, and a second line", function()
