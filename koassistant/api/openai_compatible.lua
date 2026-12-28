@@ -9,7 +9,7 @@ Child classes override:
 - getProviderName() [REQUIRED] - Display name for errors ("Mistral")
 - getProviderKey() [REQUIRED] - Defaults lookup key ("mistral")
 - customizeHeaders(headers, config) - Add provider-specific headers
-- customizeRequestBody(body, config) - Modify request body (the base puts on the
+- customizeRequestBody(body, config, messages) - Modify request body (the base puts on the
   reasoning setting of a provider with no wire of its own: REASONING_WIRES)
 - customizeUrl(url, config) - Override URL (e.g., regional endpoints)
 - validateConfig(config) - Custom validation (returns bool, error_string)
@@ -126,6 +126,7 @@ end
 --- that has none and overrides this calls it.
 --- @param body table Request body
 --- @param config table Unified config
+--- @param messages table|nil The messages the body was made of
 --- @return table body Modified body
 function OpenAICompatibleHandler:customizeRequestBody(body, config)
     local how = config.api_params and config.api_params.custom_reasoning
@@ -178,10 +179,10 @@ function OpenAICompatibleHandler:getConstraintsKey(config)
 end
 
 --- Which marks say how far a request is kept for the next one (cache_marks.lua):
---- "claude", "openai", or nil where the provider takes none.
+--- "claude", "openai", or nil where the provider takes none. What it returns is CacheMarks.new's.
 --- @param config table Unified config
 --- @param model string
---- @return string|nil
+--- @return string|nil kind, string|nil block_type, boolean|nil one_shot
 function OpenAICompatibleHandler:cacheMarks(config, model)
     return nil
 end
@@ -204,18 +205,18 @@ function OpenAICompatibleHandler:buildRequestBody(message_history, config)
         messages = {},
     }
 
+    local marks = CacheMarks.new(self:cacheMarks(config, model))
     -- Add system message from unified config
     if config.system and config.system.text and config.system.text ~= "" then
         table.insert(request_body.messages, {
             role = "system",
-            content = config.system.text,
+            content = marks:system(config.system.text),
         })
     end
 
     -- Add conversation messages (filter out system role and empty content).
     -- Tool turns must survive intact: an assistant tool-call turn keeps tool_calls (its content
     -- may legitimately be nil), and a tool-result turn keeps role="tool" + tool_call_id.
-    local marks = CacheMarks.new(self:cacheMarks(config, model))
     for _, msg in ipairs(message_history) do
         if msg.role == "tool" and msg.tool_call_id then
             table.insert(request_body.messages, {
@@ -296,7 +297,7 @@ function OpenAICompatibleHandler:buildRequestBody(message_history, config)
     end
 
     -- Hook: Allow child classes to customize request body
-    request_body = self:customizeRequestBody(request_body, config)
+    request_body = self:customizeRequestBody(request_body, config, message_history)
 
     -- Build headers
     local headers = {

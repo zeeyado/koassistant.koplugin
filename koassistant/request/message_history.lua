@@ -373,9 +373,8 @@ local function withUnsaved(messages)
     return out, bytes
 end
 
---- What a request that begins with such a text is known by to a provider that keeps what it
---- has read per key: a sum over its start, the same for every question about it. nil = it
---- begins with no such text. Pure.
+--- A sum over the start of the text a request begins with, the same for every question about
+--- that text. nil = it begins with no such text. Pure.
 --- @param messages table a request's (wireMessages)
 --- @return string|nil
 function MessageHistory.textKey(messages)
@@ -392,6 +391,16 @@ function MessageHistory.textKey(messages)
         sum = (sum * 31 + first.content:byte(i)) % 2147483647
     end
     return string.format("text_%d", sum)
+end
+
+--- What a request belongs to, for a provider that keeps what it has read per key: such a text,
+--- so that the next question about it, a chat of its own as often as not, finds it; else its
+--- chat. nil = no conversation (a probe, a list of models).
+--- @param messages table a request's (wireMessages)
+--- @param conversation_id string|nil
+--- @return string|nil
+function MessageHistory.cacheKey(messages, conversation_id)
+    return conversation_id and (MessageHistory.textKey(messages) or conversation_id)
 end
 
 -- What was looked up for the answers so far, each in front of its answer

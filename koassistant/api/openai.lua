@@ -45,15 +45,6 @@ local function shouldUseResponses(config, model)
     return webSearchEnabled(config)
 end
 
--- Before GPT-5.6: one conversation, one cache key (B285). It steers every turn of a chat to the server holding
--- its prefix cache. A request that begins with a text that goes along with every question
--- about it has the text's own, so that the next question, another chat, reaches the server
--- that has just read it. nil (no conversation) = omitted.
-local function cacheKey(message_history, config)
-    return config.conversation_id
-        and (require("koassistant.request.message_history").textKey(message_history) or config.conversation_id)
-end
-
 --- Whether marks say how far this request is kept for the next one (cache_marks.lua). The
 --- models from GPT-5.6 on read back by marks alone; the ones before them find by themselves what
 --- they have read. An address of the reader's own may be a relay that refuses a field it does
@@ -64,14 +55,16 @@ function OpenAIHandler:takesCacheMarks(config, model)
         and ModelConstraints.supportsCapability("openai", model, "cache_breakpoints")
 end
 
---- What a request says of the cache: its key where it has one, else its marks. With marks a key
+--- What a request says of the cache: its marks, or its key for the models before GPT-5.6, which
+--- it steers to the server that has read the chat, or the text, so far (B285). With marks a key
 --- does harm: requests with different keys read nothing of each other's, and a new chat begins
 --- with the tools and the system text of the last one, a step of a chain too. One whose answer is
 --- saved as a result (one_shot, B728) is kept at our marks alone: OpenAI adds none of its own.
 --- @return table marks (cache_marks.lua's), string|nil prompt_cache_key, table|nil prompt_cache_options
 local function caching(self, message_history, config, model, block_type)
     if not self:takesCacheMarks(config, model) then
-        return CacheMarks.new(nil), cacheKey(message_history, config)
+        return CacheMarks.new(nil),
+            require("koassistant.request.message_history").cacheKey(message_history, config.conversation_id)
     end
     local one_shot = type(config.system) == "table" and config.system.one_shot
     return CacheMarks.new("openai", block_type, one_shot), nil, one_shot and { mode = "explicit" } or nil

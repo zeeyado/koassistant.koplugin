@@ -187,22 +187,43 @@ TestRunner:test("Anthropic: a long text is cut in steps, so that what was sent b
         return content, ends, marks
     end
     TestRunner:assertEqual(#blocks(line:rep(100)), 1, "a short one stays one block")
-    local at_first, _ends, first_marks = blocks(line:rep(1000))
+    local at_first, _ends, first_marks = blocks(line:rep(200))
     TestRunner:assertEqual(#at_first, 2)
     TestRunner:assertEqual(at_first[1].text:sub(-1), "\n", "cut at a line's end, never inside a letter")
-    local later, _later_ends, later_marks = blocks(line:rep(1100))
+    local later, _later_ends, later_marks = blocks(line:rep(220))
     TestRunner:assertEqual(#later, 2)
-    TestRunner:assertEqual(later_marks[1], first_marks[1], "ten pages further: a mark at the same place")
+    TestRunner:assertEqual(later_marks[1], first_marks[1], "a page further: a mark at the same place")
     -- over the next step: the mark has moved on, and finds the old one at the end of a block
     -- before it (Anthropic looks back over twenty)
-    local over, over_ends, over_marks = blocks(line:rep(1700))
+    local over, over_ends, over_marks = blocks(line:rep(340))
     TestRunner:assertEqual(#over, 3)
     TestRunner:assertEqual(over_marks[1] > first_marks[1], true)
     TestRunner:assertEqual(over_ends[first_marks[1]], 1, "a block ends where the first request had its mark")
     TestRunner:assertEqual(over[1].text, at_first[1].text)
+    -- what a reader who has read on pays for again, in a long text: less than one step, and all
+    -- of what was sent before is found however far they have come in the five minutes it is kept
+    local cache = ClaudeCache.new()
+    -- (how much of the text is read back, of how much)
+    local function asked(lines, question)
+        local messages = withText(line:rep(lines))
+        messages[2].content = question
+        local body = AnthropicHandler:buildRequestBody(messages, cfg).body
+        local got, back = cache:send(body), 0
+        for i, block in ipairs(body.messages[1].content) do
+            if i <= got.read - #body.system then back = back + #block.text end
+        end
+        return back, lines * #line
+    end
+    TestRunner:assertEqual(asked(5000, "who is she"), 0)
+    local back, size = asked(5000, "where is this")
+    TestRunner:assertEqual(back, size, "the same text: all of it")
+    back, size = asked(5150, "what is that")
+    TestRunner:assertTrue(back > 5000 * #line - 10000 and back < size, "five pages on: all but the last step of what was sent: " .. back)
+    back = asked(5150 + 3000, "and now")
+    TestRunner:assertTrue(back > size - 10000, "a hundred pages on: " .. back)
     -- one long line has nowhere to cut, and the line after it does; blanks are no block
     TestRunner:assertEqual(#blocks(("x"):rep(120000)), 1)
-    TestRunner:assertEqual(#blocks(("x"):rep(120000) .. "\n" .. line:rep(1000)), 2)
+    TestRunner:assertEqual(#blocks(("x"):rep(120000) .. "\n" .. line:rep(200)), 2)
     TestRunner:assertEqual(#blocks(("\n"):rep(60000) .. "a word"), 1)
 end)
 
@@ -257,7 +278,7 @@ TestRunner:test("Anthropic: each message of a chat about a text reads the conver
         TestRunner:assertEqual(read, "nothing | question 1 | question 2 | question 3 | question 4", #text)
         TestRunner:assertEqual(marks, "4 4 4 4 4", #text)
         local body = AnthropicHandler:buildRequestBody(chatAt(2, { text = text }), cfg).body
-        TestRunner:assertEqual(body.system[1].cache_control ~= nil, #text < 50000, #text)
+        TestRunner:assertEqual(body.system[1].cache_control ~= nil, #text < 10000, #text)
         TestRunner:assertEqual(cfg.system.enable_caching, true, "on the request alone")
     end
 end)
@@ -396,15 +417,32 @@ TestRunner:test("OpenAI: a text that goes along is read back by the next questio
             TestRunner:assertEqual(table.concat(parts), text, "nothing of it is lost")
             return back, #parts
         end
-        local function step(n) return n * 50000 - n * 50000 % #LINE end   -- (where the nth step ends)
-        TestRunner:assertEqual(asked(1000, "chat a"), 0, api.name)
-        TestRunner:assertEqual(asked(1000, "chat b"), 1000 * #LINE, "the same text again")
-        TestRunner:assertEqual(asked(1100, "chat c"), step(1), "ten pages on: its first step")
-        TestRunner:assertEqual(asked(3300, "chat d"), step(1), "three steps on: that one still")
-        local back, parts = asked(3400, "chat e")
+        local function step(n) return n * 10000 - n * 10000 % #LINE end   -- (where the nth step ends)
+        TestRunner:assertEqual(asked(200, "chat a"), 0, api.name)
+        TestRunner:assertEqual(asked(200, "chat b"), 200 * #LINE, "the same text again")
+        TestRunner:assertEqual(asked(220, "chat c"), step(1), "a page on: its first step")
+        TestRunner:assertEqual(asked(660, "chat d"), step(1), "three steps on: that one still")
+        local back, parts = asked(680, "chat e")
         TestRunner:assertEqual(back, step(4))
         TestRunner:assertEqual(parts, 5)
     end
+end)
+
+TestRunner:test("OpenAI: a very long text has no more marks than are looked at, and is read back as a short one is", function()
+    local cfg, build = openai(OPENAI_APIS[1])
+    cfg.conversation_id = nil
+    local cache = OpenAICache.new()
+    local function asked(lines, question)
+        local body = build({ { role = "user", content = LINE:rep(lines), is_context = true, stays = true },
+            { role = "user", content = question, chat_end = true }, { role = "user", content = "The reader is at 10%." } })
+        return cache:send(body), #body.messages[2].content
+    end
+    local got, parts = asked(20050, "one")
+    TestRunner:assertEqual(parts, 123, "over a million characters")
+    TestRunner:assertEqual(got.marks, 51, "fifty, and the chat's end")
+    TestRunner:assertEqual(asked(20050, "two").read, 1 + parts, "the same text again: all of it")
+    got = asked(23050, "three")   -- (a hundred pages on)
+    TestRunner:assertEqual(got.read, 1 + parts - 1, "all but what came after the last whole step")
 end)
 
 TestRunner:test("OpenAI: of the request of an answer that is saved the system text alone is kept, for the next step of a chain", function()
@@ -482,10 +520,33 @@ TestRunner:test("OpenRouter: Claude and OpenAI's newer models have their maker's
     Dialogs._markOneShot(cfg, true)
     TestRunner:assertEqual(ClaudeCache.new():send(build(chatAt(2, { text = LINE:rep(4000) }))).marks, 0, "an answer that is saved")
 
-    build = openrouter("openai/gpt-6-luna")
+    build, cfg = openrouter("openai/gpt-6-luna")
     read, marks = readBack(OpenAICache.new(), build)
     TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE)
     TestRunner:assertEqual(marks, "1 1 1 1 1")
+    TestRunner:assertEqual(build(chatAt(2)).prompt_cache_options, nil, "a chat's end is kept too")
+    -- a text that goes along: the next question about it, a chat of its own, reads it back
+    local cache = OpenAICache.new()
+    for chat, lines in ipairs({ 200, 220 }) do
+        cfg.conversation_id = "chat_" .. chat
+        TestRunner:assertEqual(cache:send(build(chatAt(1, { text = LINE:rep(lines) }))).read, chat == 1 and 0 or 2,
+            "the system text and the text's first step")
+    end
+    -- an answer that is saved: its system text alone is written, and the next step of a chain reads it
+    Dialogs._markOneShot(cfg, true)
+    cache = OpenAICache.new()
+    for step = 1, 2 do
+        cfg.conversation_id = "step_" .. step
+        local body = build(chatAt(step, { text = LINE:rep(400) }))
+        local got = cache:send(body)
+        TestRunner:assertEqual(got.marks .. " " .. got.written, step == 1 and "1 1" or "1 0")
+        TestRunner:assertEqual(got.upto, step == 2 and cfg.system.text or nil)
+        TestRunner:assertEqual(body.cache_control, nil, "the mark for the request as a whole would write all of it")
+    end
+    build, cfg = openrouter("openai/gpt-5.5")
+    Dialogs._markOneShot(cfg, true)
+    TestRunner:assertEqual(build(chatAt(1)).prompt_cache_options, nil, "a model that writes for nothing is told nothing")
+    TestRunner:assertEqual(type(build(chatAt(1)).messages[1].content), "string")
     for _idx, model in ipairs({ "google/gemini-3.8-flash", "openai/gpt-oss-120b", "deepseek/deepseek-v4-pro" }) do
         for _i, message in ipairs(openrouter(model)(chatAt(3, { text = LINE:rep(1700) })).messages) do
             TestRunner:assertEqual(type(message.content), "string", model)

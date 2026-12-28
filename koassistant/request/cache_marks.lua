@@ -38,14 +38,17 @@ tests/lib/openai_cache.lua.
 local CacheMarks = {}
 CacheMarks.__index = CacheMarks
 
-local STEP = 50000
+-- What comes after the last whole step is paid for again by the next question of a reader who has
+-- read on. Smaller costs nothing, but what was kept is looked for twenty (Claude) or fifty (OpenAI)
+-- steps back and no further: far more than is read while it is kept (five and thirty minutes).
+local STEP = 10000
 
 -- `last` = how many of a long text's blocks have a mark, from its end. Claude takes four marks in
 -- a request and finds what was kept at a block before a mark too (twenty places back). OpenAI
--- takes any number, keeps the latest three and looks at the marks alone: every step has one.
+-- keeps the latest three and looks at the marks alone, at the latest fifty: each of these has one.
 local KINDS = {
     claude = { field = "cache_control", mark = { type = "ephemeral" }, last = 2 },
-    openai = { field = "prompt_cache_breakpoint", mark = { mode = "explicit" }, last = math.huge },
+    openai = { field = "prompt_cache_breakpoint", mark = { mode = "explicit" }, last = 50 },
 }
 
 --- @param kind string|nil  "claude" or "openai" (the shape of the mark); nil or false = no marks

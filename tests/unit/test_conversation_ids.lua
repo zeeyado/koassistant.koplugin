@@ -181,10 +181,24 @@ do
         TestRunner.assert(key(one, nil) == nil, extra.model .. ": none without a conversation")
         TestRunner.assert(#first <= 64, "OpenAI takes 64 characters at most")
     end
+    -- OpenRouter's session is what the provider's cache is found by: the text's too, whatever the model
+    for _idx, model in ipairs({ "openai/gpt-6-luna", "anthropic/claude-haiku-5.5", "deepseek/deepseek-v4-pro" }) do
+        local function session(messages, id, one_shot)
+            local c = cfg("openrouter", { model = model, conversation_id = id })
+            c.system.one_shot = one_shot
+            return OR:buildRequestBody(messages, c).body.session_id
+        end
+        TestRunner.assert(session(one, one_id) == MessageHistory.textKey(one), model .. ": the text's own")
+        TestRunner.assert(session(two, two_id) == MessageHistory.textKey(one), model .. ": the same for another chat about it")
+        TestRunner.assert(session(one, nil) == nil, model .. ": none without a conversation")
+        -- (the next step of a chain has another id, and nothing but the system text in common)
+        TestRunner.assert(session(one, one_id, true) == nil and session(MESSAGES, one_id, true) == nil,
+            model .. ": none on an answer that is saved")
+    end
     -- nobody else is told of it
     for _idx, name in ipairs({ "openrouter", "deepseek", "groq" }) do
         local body = require(name):buildRequestBody(one, cfg(name, { conversation_id = one_id })).body
-        TestRunner.assert(body.prompt_cache_key == nil and (body.session_id == nil or body.session_id == one_id),
+        TestRunner.assert(body.prompt_cache_key == nil and (name == "openrouter") == (body.session_id ~= nil),
             name .. ": as before")
         for _j, message in ipairs(body.messages) do
             TestRunner.assert(message.stays == nil and message.is_context == nil, name .. ": no mark of ours in a message")

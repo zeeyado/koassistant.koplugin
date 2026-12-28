@@ -33,11 +33,13 @@ local function oneShot(config)
 end
 
 -- Claude and OpenAI's models from GPT-5.6 on read back by marks alone here too, and each takes its
--- own maker's. (The mark for the request as a whole is OpenRouter's, below.)
+-- own maker's. (The mark for the request as a whole is OpenRouter's, below.) Of a one-shot request
+-- OpenAI's models keep the system text, as at OpenAI itself; Claude keeps nothing of it.
 function OpenRouterHandler:cacheMarks(config, model)
-    if oneShot(config) then return nil end
-    if model:find("^anthropic/claude") then return "claude" end
-    return ModelConstraints.supportsCapability("openrouter", model, "cache_breakpoints") and "openai" or nil
+    if ModelConstraints.supportsCapability("openrouter", model, "cache_breakpoints") then
+        return "openai", nil, oneShot(config)
+    end
+    return model:find("^anthropic/claude") and not oneShot(config) and "claude" or nil
 end
 
 -- Add web search via :online suffix if enabled
@@ -45,26 +47,32 @@ end
 -- each beyond; 5 results default — price re-verified against OR's server-tool
 -- page, campaign T6 2026-08-14)
 -- Works with ALL models - no capability check needed
-function OpenRouterHandler:customizeRequestBody(body, config)
+function OpenRouterHandler:customizeRequestBody(body, config, messages)
     -- Prompt caching (campaign T6, probe OR-A/OR-B: $0.0138 → $0.0014 per
     -- reuse on an OR-routed Claude turn): OpenRouter's top-level cache_control
     -- is an AUTO-ADVANCING breakpoint (placed on the last cacheable block,
     -- moves as the chat grows) that OR translates per backend (Anthropic
     -- cache_control, OpenAI prompt_cache_breakpoint, …). Before this we sent
     -- nothing, so every OR-routed Claude/Gemini turn re-paid full input.
-    -- Backends without explicit caching ignore it. session_id sticky routing
-    -- (pins a chat to one endpoint so caches actually hit) needs a per-chat
-    -- id — carried since B285 (2026-09-05) as config.conversation_id.
+    -- Backends without explicit caching ignore it.
     -- Not on a one-shot request (config.system.one_shot, B728): an answer saved
     -- as a result has no later turn, and a cache write is billed above the
     -- input price (a quarter more on a Claude backend; the same probe's first
     -- run: $0.0172).
+    -- OpenAI's models from GPT-5.6 on write by themselves, at that price, whatever we leave out:
+    -- told to keep what is marked and nothing else.
     if not oneShot(config) then
         body.cache_control = { type = "ephemeral" }
+    elseif ModelConstraints.supportsCapability("openrouter", body.model, "cache_breakpoints") then
+        body.prompt_cache_options = { mode = "explicit" }
     end
-    -- session_id sticky routing: every turn of one chat lands on the endpoint
-    -- holding its cache. nil (no conversation) = omitted.
-    body.session_id = config.conversation_id
+    -- Requests with one session_id land on the endpoint that holds their cache (B285), and
+    -- OpenRouter makes the provider's cache key of it: those with another read nothing of theirs.
+    -- So it is the chat's, or the text's that goes along, for the next chat about it. An answer
+    -- that is saved has none: the next step of a chain begins with its system text alone.
+    if not oneShot(config) then
+        body.session_id = require("koassistant.request.message_history").cacheKey(messages, config.conversation_id)
+    end
     -- Check if web search is enabled (per-action > global)
     local enable_web_search = false
     if config.enable_web_search ~= nil then

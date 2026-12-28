@@ -17,7 +17,8 @@
 -- = "explicit" at the latest four marks alone, so with none it is not kept at all. What was kept
 -- is looked for at the marks of the new request (its first 2 and its latest 50), and but for that
 -- mode at the ends of its latest 21 such messages and of its opening developer messages. Requests
--- with different `prompt_cache_key`s read nothing of each other's. Another effort of the reasoning
+-- with different `prompt_cache_key`s read nothing of each other's (OpenRouter makes one of its
+-- `session_id`, bills of 2026-12-28). Another effort of the reasoning
 -- changes the start of everything; `tool_choice` changes nothing. A text is the same as a list that
 -- holds only it. From GPT-6.2 on `instructions` stand after the input and are never kept. Left
 -- out, since no test of ours turns on them: the thirty minutes an entry lives and the shortest
@@ -49,7 +50,7 @@ end
 -- end, which is what an entry is found by; `ends` = an eligible message ends here.
 local function rowOf(body)
     local effort = body.reasoning_effort or body.reasoning and body.reasoning.effort
-    local row, before = {}, { tostring(body.model), tostring(body.prompt_cache_key), tostring(effort) }
+    local row, before = {}, { tostring(body.model), tostring(body.prompt_cache_key or body.session_id), tostring(effort) }
     local kinds = {}
     local function put(kind, block, text, marked)
         before[#before + 1] = kind .. said(block)
