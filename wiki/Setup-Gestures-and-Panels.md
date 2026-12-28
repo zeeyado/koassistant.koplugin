@@ -109,7 +109,7 @@ Tap a panel's **gear icon**, at the top left:
 - **Add a Tile…** asks what the tile should be, then opens a list. A tap puts a tile on the panel, as its last one, and ticks it; another tap takes it off again. The list stays open, so you can pick several.
   - **Setting…**: the settings people change most. The last row, **Any Other Setting…**, leads through the pages of the Settings menu: every switch, list and number there can be a tile. On the panel, a tap flips a switch and opens a list or a number.
   - **Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#highlight-menu-actions), those on several books behind **Library Chat/Action**.
-  - **Page or Chat…**: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page and the others.
+  - **Page or Chat…**: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page, Sync Now and the others.
   - **KOReader Function…**: night mode, the table of contents, a bookmark, the font size, and what your other plugins can do ([below](#koreaders-own-functions-on-a-panel)).
   - **Panel…**: a tile that opens another panel.
   - **Separator**: a double line that sets groups of tiles apart. Tap the tile that should stand under it, then **Done**.
@@ -284,6 +284,7 @@ You can also give single things their own gestures for instant one-tap access (h
 - **KOAssistant: Library Chat/Action:** pick books from your reading history for library actions
 - **KOAssistant: Toggle Dictionary Bypass:** turn dictionary bypass on or off
 - **KOAssistant: Toggle Highlight Bypass:** turn highlight bypass on or off
+- **KOAssistant: Sync Now:** sync your chats and saved results with your other devices; see [Sync Between Devices](Sync-Between-Devices#sync-now-on-a-panel-or-a-gesture)
 
 - **KOAssistant: and the name of a panel you made:** opens it
 

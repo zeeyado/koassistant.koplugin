@@ -437,6 +437,13 @@ Registry.entries = {
         reset_in = { "wipe_all" }, uninstall = true,
     },
     {
+        id = "sync_waiting", label = "Books changed since their last sync",
+        location = "global_key", ref = "koassistant_sync_waiting",
+        category = "index", rebuildable = true, backup = false,
+        reset_in = { "wipe_all" }, uninstall = true,
+        notes = "{ [path] = true }: what Sync Now's sign counts (koassistant/storage/book_sync.lua, touched). A hint: a sync looks at the books' files themselves.",
+    },
+    {
         id = "last_update_check", label = "Last successful update-check timestamp",
         location = "global_key", ref = "koassistant_last_update_check",
         category = "internal", backup = false,

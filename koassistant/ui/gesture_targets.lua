@@ -6,7 +6,7 @@ Dispatcher, which gestures, profiles and hotkeys pick from), its words, and
 where it works:
 
     fixed     our chats and pages, Quick Settings and Quick Actions, the two
-              bypasses: always in that list
+              bypasses, Sync Now: always in that list
     panel     every panel of the reader's own: always there too
     action    those ticked on an action's page (In menus) or by
               `in_gesture_menu`, and every one that has a gesture
@@ -74,6 +74,9 @@ local FIXED = {
         event = "KOAssistantSelectFromPage", book = true },
     { id = "koassistant_translate_page", kind = "page", title = _("Translate Page"),
         event = "KOAssistantTranslatePage", book = true, line = true },
+    -- (a tile's name, which it had before it stood here: its gestures count)
+    { id = "koassistant_tile_sync_now", kind = "page", title = _("Sync Now"),
+        event = "KOAssistantTile", arg = "sync_now", line = true },
 }
 GestureTargets.FIXED = FIXED
 local FIXED_BY_ID = {}
@@ -198,11 +201,11 @@ local function panelTargets(plugin)
     return targets
 end
 
--- The tiles that have a gesture
+-- The tiles that have a gesture, but the one that is always there
 local function tileTargets(plugin, data)
     local targets = {}
     for _idx, id in ipairs(GesturePicker.boundIds(data, TILE)) do
-        local tile = require("koassistant.ui.panel_tiles").get(plugin, id:sub(#TILE + 1))
+        local tile = not FIXED_BY_ID[id] and require("koassistant.ui.panel_tiles").get(plugin, id:sub(#TILE + 1))
         if tile then targets[#targets + 1] = GestureTargets.forTile(plugin, tile) end
     end
     return targets

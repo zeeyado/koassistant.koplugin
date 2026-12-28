@@ -167,6 +167,10 @@ local function inCloud(text)
     end
 end
 local function has(list, word) return (" " .. list .. " "):find(" " .. word .. " ", 1, true) ~= nil end
+-- How things stand, as the tile and the row Sync Now say it: "Sync Now ✓"
+local function stands(label, what)
+    S.check(CloudSync.syncLabel() == label, what .. ": " .. CloudSync.syncLabel() .. " / " .. CloudSync.stateWords():gsub("\n", " / "))
+end
 
 local steps = {}
 
@@ -181,6 +185,7 @@ function steps.A1()
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|Sync Now|Sync When a Book Opens or Closes",
         "the settings have the three rows")
+    S.check(next(G_reader_settings:readSetting("koassistant_sync_waiting") or {}) == nil, "a device that does not sync counts nothing")
     S.shot("1_settings")
     S.menuTap("Cloud Folder: None")
     S.check(said():find("has no server yet", 1, true) ~= nil, "without an account in KOReader's Cloud storage, that is said")
@@ -197,6 +202,7 @@ function steps.A1()
     S.openMenu("KOAssistant")
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     S.check(S.menuRows()[1] == "Cloud Folder: My Cloud /KOAssistant", "the row names the folder")
+    S.check(S.menuRows()[2] == "Sync Now ✓", "and the next one says that everything is synced: " .. S.menuRows()[2])
     S.menuTap({ "^Cloud Folder" })
     local n_books, n_here = tostring(S.top().title):match("Books in the folder: (%d+), on this device: (%d+)")
     S.check(n_books and n_books == n_here, "its window counts the books in the folder and on this device: " .. tostring(n_here))
@@ -239,6 +245,7 @@ function steps.B1()
     S.check(messagesOf("a1") == 4 and Manager:new():readStore(S.ui.document.file).a1.document_path == S.ui.document.file,
         "a chat of the other device opens and goes on here, under this device's path")
     S.check(Manager:new():deleteChat(S.ui.document.file, "a2") and chatsOf() == "a1 b1", "the reader deletes one of them")
+    stands("Sync Now (1)", "a chat gone on with and a chat deleted wait for the next sync")
     text = syncNow()
     S.check(text:find("Deleted in the cloud folder:\n• Chats: 1", 1, true) ~= nil, "and the next sync takes it out of the folder")
     -- the third volume, not known to this device's KOReader until it is opened
@@ -268,7 +275,9 @@ function steps.A2()
     goOn("a1", "What of the lamp?")
     assert(PinnedManager.addPin(S.ui.document.file, { id = "pin_a", name = "A pin", result = "Kept on A.",
         timestamp = os.time(), context_type = "book" }))
+    stands("Sync Now (1)", "what was done to one book counts once")
     local text = syncNow("both_went_on")
+    stands("Sync Now ✓", "synced, what came from the other device too")
     S.note("told:", (text:gsub("\n+", " / ")))
     S.check(text:find("Deleted on this device (deleted on another one before):\n• Chats: 1", 1, true) and not has(chatsOf(), "a2"),
         "the chat deleted on the other device is gone here too")
@@ -307,6 +316,7 @@ function steps.A3()
     syncEnds()
     S.UIManager:close(S.top())
     S.check(messagesOf("b1") == 2, "a chat that is open in a window is left alone by a sync")
+    stands("Sync Now (1)", "and its book is not synced yet")
     reply(viewer, "Is it in bloom?")
     S.closeAll()
     S.check(messagesOf("b1") == 4, "and goes on")
@@ -362,6 +372,7 @@ function steps.B3()
     S.check(C.count().GET == 2, "a sync that comes while one runs waits for its end")
     chat("b5", "Who waits?", "Nobody.", "Waiting")
     chat("g2", "What is a landing?", "Where a ferry stops.", "Landings", GENERAL)
+    stands("Sync Now (2)", "a book's chat and a general one")
     C.count()
     -- KOReader's own way out of a book: the file browser takes its place
     S.ui:onHome()
@@ -369,6 +380,7 @@ function steps.B3()
     local n = C.count()
     S.check((n.PUT or 0) >= 1 and inCloud("Nobody.") and inCloud("Where a ferry stops."),
         "with the switch on, a book that closes sends what is new, a general chat too")
+    stands("Sync Now ✓", "synced by itself")
 end
 
 -- Device A: the switch, a restore of an old backup, the reset
@@ -401,6 +413,7 @@ function steps.A4()
     S.shot("restored")
     S.closeAll()
     S.check(not has(chatsOf(), "a6"), "the restored device does not have the newer chat")
+    stands("Sync Now", "after a restore nothing is known until the next sync")
     local text = syncNow()
     S.check(has(chatsOf(), "a6") and not text:find("Deleted", 1, true), "the next sync brings it back and deletes nothing: " .. (text:gsub("\n+", " / ")))
     local before = chatsOf()
@@ -445,14 +458,18 @@ function steps.A5()
     chat("a7", "And now?", "Now.", "Now")
     before = chatsOf()
     failing(function() return 401 end, "Login to the cloud server failed")
+    stands("Sync Now ⚠", "what needs the reader stays said")
     failing(function() return "timeout" end, "could not be reached")
+    stands("Sync Now ⚠", "a lost connection is no news about it")
     failing(function(method) return method == "PUT" and 507 or nil end, "no free space left")
     failing(function(method) return method == "PUT" and 409 or nil end, "cannot be written to")
     C.count()
     failing(function() return 429 end, "refuses further requests")
     S.check(C.count().GET == 1, "a cloud that wants a pause is not asked for the next book")
     failing(function(method, name) return method == "PUT" and name:find("_chats") and "timeout" or nil end, "was interrupted")
+    stands("Sync Now (1)", "the sign-in is right again, one book is not synced")
     S.check(syncNow():find("Uploaded to the cloud folder:\n• Chats: 1", 1, true) ~= nil, "and the next sync sends what had not arrived")
+    stands("Sync Now ✓", "and all is well")
     -- a chats file that cannot be read is no empty one
     local file = BookStore.pathFor(S.ui.document.file, BookStore.CHATS_FILE)
     local whole = assert(io.open(file)):read("*a")

@@ -86,6 +86,7 @@ local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
 local function BookSettings() return require("koassistant.books.book_settings") end
 local function GestureTargets() return require("koassistant.ui.gesture_targets") end
 local function KOReaderFunctions() return require("koassistant.ui.koreader_functions") end
+local function CloudSync() return require("koassistant.storage.cloud_sync") end
 
 -- ── What several tiles read of the panel they stand on ──────────────────────
 
@@ -710,6 +711,8 @@ for i, id in ipairs({ "chat_history", "browse_notebooks", "browse_artifacts", "b
     end
 end
 
+local SYNCS = _("Syncs your chats and saved results with your other devices.")
+
 local PAGES = {
     -- What crosses all books
     {
@@ -762,9 +765,12 @@ local PAGES = {
     },
     {
         id = "sync_now", name = _("Sync Now"), emoji = "\u{2601}\u{FE0F}",
-        title = _("Sync Between Devices"),
-        about = _("Syncs your chats and saved results with your other devices, through a cloud folder."),
-        rows = { setting("cloud_sync_auto") },
+        gesture = "koassistant_tile_sync_now",
+        about = SYNCS,
+        now = function() return SYNCS .. "\n" .. CloudSync().stateWords() end,
+        -- (its name with a sign for how things stand)
+        text = function() return CloudSync().syncLabel() end,
+        rows = { setting("cloud_sync_auto"), setting("cloud_folder", true) },
         settings = "device_sync",
         tap = opens(function(plugin) plugin:syncNow() end),
     },
@@ -801,6 +807,7 @@ local PAGES = {
     {
         id = "manage_actions", name = _("Manage Actions"), emoji = "\u{1F527}",
         about = _("All actions: turn them on, change them, make your own."),
+        settings = "actions_and_prompts",
         tap = opens(function(plugin) plugin:showPromptsManager() end),
     },
     {
@@ -1171,11 +1178,11 @@ local function settingTile(plugin, item_id)
 end
 
 --- The id of the tile a row of the Settings menu has: one of ours that stands
---- for the same setting, else its own.
+--- for the same setting or runs the same thing, else its own.
 -- @param item the schema's row
--- @return string|nil nil for a row that is no value (a page, something to open)
+-- @return string|nil nil for a row that is no value and has no tile of ours
 function PanelTiles.idOfSetting(item)
-    if not isValue(item) then return nil end
+    if not isValue(item) then return item.type == "action" and BY_ID[item.id] and item.id or nil end
     for _idx, id in ipairs(item.of or { item.id }) do
         local row = schema():getItemById(id)
         local tile = row and BY_PATH[row.path or row.id]
@@ -1465,21 +1472,25 @@ function PanelTiles.groups(plugin, kind, panel_id)
     return { { tiles = tiles } }
 end
 
---- One page of the Settings menu, for the list of all settings: its values and
---- the pages inside it that have some, in the menu's order.
+--- One page of the Settings menu, for the list of all settings: its values, what it runs
+--- that has a tile of ours, and the pages inside it that have some, in the menu's order.
 -- @param page the schema's row of that page; nil: the menu's first page
 -- @return table { name, rows = { { tile } | { name, holds = the names of what is there, page }, ... } }
 function PanelTiles.settingsPage(plugin, page)
     local rows = {}
+    local function rowsOf(item)
+        return not isValue(item) and PanelTiles.idOfSetting(item) and { item } or valuesOf(item)
+    end
     local function names(of, into)
         for _idx, item in ipairs(of.items) do
-            for _i, row in ipairs(valuesOf(item)) do into[#into + 1] = nameOf(plugin, row) end
+            for _i, row in ipairs(rowsOf(item)) do into[#into + 1] = nameOf(plugin, row) end
             if item.items then names(item, into) end
         end
         return into
     end
     for _idx, item in ipairs((page or schema()).items) do
-        for _i, row in ipairs(valuesOf(item)) do
+        -- (what the menu's first page opens has a list of its own: Page or Chat…)
+        for _i, row in ipairs(page and rowsOf(item) or valuesOf(item)) do
             local tile = PanelTiles.get(plugin, PanelTiles.idOfSetting(row))
             -- (a row the menu does not show now is not offered)
             if tile and not (tile.shown and not tile.shown()) then rows[#rows + 1] = { tile = tile } end

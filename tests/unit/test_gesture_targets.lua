@@ -141,6 +141,7 @@ koassistant_toggle_dictionary_bypass KOAssistantToggleDictionaryBypass anywhere
 koassistant_toggle_highlight_bypass KOAssistantToggleHighlightBypass anywhere line
 koassistant_select_from_page KOAssistantSelectFromPage book
 koassistant_translate_page KOAssistantTranslatePage book line
+koassistant_tile_sync_now KOAssistantTile anywhere line
 ]]
 
 TestRunner:test("what was always in KOReader's list is there under its name, for the same place, in the same order", function()
@@ -192,10 +193,14 @@ TestRunner:test("panels of the reader's own are there from the start, other tile
     local p = plugin({ features = features,
         reader = { tap_top_left_corner = { koassistant_tile_web_search = true }, pinch_gesture = { ["koassistant_tile_setting:enable_streaming"] = true } },
         fm = { spread_gesture = { ["koassistant_tile_setting:no_such_setting"] = true } } })
+    -- (Sync Now is always there: it has a gesture from when it was not, and stands there once)
+    p.ui.gestures.settings.data.gesture_fm.two_finger_tap = { koassistant_tile_sync_now = true }
     GestureTargets.registerAll(p)
+    TestRunner:assertEqual(by_name.koassistant_tile_sync_now.title .. " " .. by_name.koassistant_tile_sync_now.arg, "KOAssistant: Sync Now sync_now")
     TestRunner:assertEqual(starting("koassistant_panel_"), "koassistant_panel_" .. id)
     TestRunner:assertEqual(by_name["koassistant_panel_" .. id].arg, id)
-    TestRunner:assertEqual(starting("koassistant_tile_"), "koassistant_tile_setting:enable_streaming koassistant_tile_web_search")
+    TestRunner:assertEqual(starting("koassistant_tile_"),
+        "koassistant_tile_sync_now koassistant_tile_setting:enable_streaming koassistant_tile_web_search")
     local e = by_name.koassistant_tile_web_search
     TestRunner:assertEqual(e.title .. " " .. e.event .. " " .. e.arg, "KOAssistant: Web Search KOAssistantTile web_search")
 end)
@@ -215,7 +220,8 @@ TestRunner:test("KOReader's plugin for gestures starts after ours: they are read
     p.ui.gestures = nil
     GestureTargets.registerAll(p)
     TestRunner:assertTrue(tostring(opened):find("/gestures%.lua$") ~= nil, "KOReader's file: " .. tostring(opened))
-    TestRunner:assertEqual(starting("koassistant_tile_") .. " " .. starting("koassistant_action_"), "koassistant_tile_web_search koassistant_action_book_recap")
+    TestRunner:assertEqual(starting("koassistant_tile_") .. " " .. starting("koassistant_action_"),
+        "koassistant_tile_sync_now koassistant_tile_web_search koassistant_action_book_recap")
     -- there is none yet: what is always there, and nothing else
     package.loaded["luasettings"] = { open = function() return {} end }
     p = plugin({ features = { show_in_gesture_menu = false }, no_gestures = true })

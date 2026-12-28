@@ -40,7 +40,8 @@ local function notice(text) show(require("ui/widget/notification"):new{ text = t
 
 --- The cloud folder of this device, for the sync or for the backups alone.
 --- @return table|nil { name, type, account, url = as KOReader's Cloud storage has them,
----   backups_only, epoch, last = { time, books, here }; backups, failed_at = cloud_backup.lua's }
+---   backups_only, epoch, last = { time, books, here }, whole = every book was looked at once,
+---   trouble = why the last sync could not run; backups, failed_at = cloud_backup.lua's }
 function CloudSync.anyFolder()
     return BookSync.device().folder
 end
@@ -78,7 +79,7 @@ end
 function CloudSync.startOver()
     local folder = CloudSync.folder()
     if not folder then return false end
-    folder.epoch = SyncJoin.newMark()
+    folder.epoch, folder.whole = SyncJoin.newMark(), nil
     BookSync.saveDevice()
     return true
 end
@@ -438,7 +439,9 @@ end
 --- @return table report: came, went, gone, removed = { chat = n, result = n };
 ---   failed = { { path, why } }; why = what ended it; stopped; books, here = how many
 ---   books the folder has and how many of them this device; seen, changed =
----   { [path] = true }: looked at, and where something came or went on this device
+---   { [path] = true }: looked at, and where something came or went on this device;
+---   waits = { [path] = whether something of it is still to be synced }; looked = that is
+---   known of every path
 function CloudSync.run(job)
     local report = newReport()
     local list
@@ -451,7 +454,7 @@ function CloudSync.run(job)
     end
     -- What has something to do: changed here, or by the list in the cloud
     local places = {}
-    report.seen = {}
+    report.seen, report.waits = {}, {}
     for _idx, path in ipairs(job.paths) do
         if not job.pause() then
             report.stopped = true
@@ -467,12 +470,15 @@ function CloudSync.run(job)
             if #parts > 0 then
                 places[#places + 1] = { path = path, code = code, memory = memory, parts = parts, line = line }
             end
+            report.waits[path] = #parts > 0
         end)
         if not looked then logger.warn("KOAssistant sync: a book could not be looked at:", err) end
     end
+    report.looked = true
     -- One after the other. The list is told what each file is now
     local lines = {}
     for i, place in ipairs(places) do
+        local done = 0
         for _jdx, part in ipairs(place.parts) do
             if report.why or report.stopped then break end
             if not job.pause(T(_("%1 of %2"), i, #places), true) then
@@ -481,6 +487,7 @@ function CloudSync.run(job)
             end
             local joined, reason = bringTogether(job, place, part)
             if joined then
+                done = done + 1
                 count(report, part, joined)
                 if next(joined.apply) ~= nil then report.changed[place.path] = true end
                 if joined.mark ~= (place.line and place.line.parts[part]) then
@@ -495,6 +502,7 @@ function CloudSync.run(job)
             end
         end
         BookSync.saveMemory(place.path, place.memory)
+        report.waits[place.path] = done < #place.parts or BookSync.isBehind(place.path, place.memory)
         if report.why or report.stopped then break end
     end
     if next(lines) ~= nil and report.why ~= "unreached" then
@@ -525,6 +533,13 @@ function CloudSync.run(job)
 end
 
 -- ── What the reader is told ──────────────────────────────────────────────────
+
+-- A place's name for the reader
+local function placeName(path)
+    return path == BookSync.GENERAL and _("General chats")
+        or path == BookSync.LIBRARY and _("Library chats")
+        or BookSync.nameOf(path) or path:match("[^/]+$")
+end
 
 local function counted(things)
     local out = {}
@@ -558,10 +573,7 @@ function CloudSync.words(report)
                 lines[#lines + 1] = T(_("• %1 more"), #report.failed - 5)
                 break
             end
-            local name = failed.path == BookSync.GENERAL and _("General chats")
-                or failed.path == BookSync.LIBRARY and _("Library chats")
-                or BookSync.nameOf(failed.path) or failed.path:match("[^/]+$")
-            lines[#lines + 1] = "• " .. name .. ": " .. CloudSync.reason(failed.why)
+            lines[#lines + 1] = "• " .. placeName(failed.path) .. ": " .. CloudSync.reason(failed.why)
         end
         parts[#parts + 1] = table.concat(lines, "\n")
     end
@@ -590,6 +602,68 @@ local running, after = false, nil
 local told = {}
 
 function CloudSync.isRunning() return running end
+
+-- What passes by itself: the next sync does it, and nothing is wrong with the folder
+local PASSES = { unreached = true, busy = true, pause = true, broke_off = true }
+
+-- How a sync ended for the folder: a reason that needs the reader, or nil
+local function noteTrouble(folder, why)
+    if PASSES[why or ""] or folder.trouble == why then return end
+    folder.trouble = why
+    BookSync.saveDevice()
+end
+
+--- How things stand between this device and the cloud folder, by what this device knows
+--- (what another one uploaded since the last sync it does not).
+--- @return string|nil nil = no sync here, or none has looked at every book yet | "running"
+---   | "trouble", why | "waits", the places not synced yet (BookSync.waiting) | "done"
+function CloudSync.state()
+    local folder = CloudSync.folder()
+    if running then return "running" end
+    if not folder then return nil end
+    if folder.trouble then return "trouble", folder.trouble end
+    if not folder.whole then return nil end
+    local waiting = BookSync.waiting(folder.epoch)
+    if #waiting > 0 then return "waits", waiting end
+    return "done"
+end
+
+--- "Sync Now", with a sign for how things stand: the panels' tile, the row in the settings.
+function CloudSync.syncLabel()
+    local state, more = CloudSync.state()
+    if state == "running" then return _("Syncing…") end
+    if state == "waits" then return T(_("Sync Now (%1)"), #more) end
+    return _("Sync Now") .. (state == "done" and " ✓" or state == "trouble" and " ⚠" or "")
+end
+
+--- The same in words, for a window.
+function CloudSync.stateWords()
+    local folder = CloudSync.folder()
+    if not folder then
+        return CloudSync.anyFolder() and _("Used for backups only. This device does not sync.")
+            or _("No cloud folder has been chosen yet.")
+    end
+    local state, more = CloudSync.state()
+    local lines = {}
+    if state == "running" then
+        lines[1] = _("A sync is in progress.")
+    elseif folder.last then
+        lines[1] = T(_("Last sync: %1"), require("datetime").secondsToDateTime(folder.last.time))
+    elseif state ~= "trouble" then
+        lines[1] = _("This device has not been synced yet.")
+    end
+    if state == "trouble" then
+        lines[#lines + 1] = T(_("The last attempt failed: %1"), CloudSync.reason(more))
+    elseif state == "done" then
+        lines[#lines + 1] = _("Everything on this device is synced.")
+    elseif state == "waits" then
+        local names = {}
+        for i = 1, math.min(#more, 2) do names[i] = placeName(more[i]) end
+        if #more > 2 then names[3] = T(_("%1 more"), #more - 2) end
+        lines[#lines + 1] = T(_("Not synced yet: %1"), table.concat(names, ", "))
+    end
+    return table.concat(lines, "\n")
+end
 
 local function pathsFor(ui, only)
     if only then return { only, BookSync.GENERAL, BookSync.LIBRARY } end
@@ -664,10 +738,15 @@ local function start(plugin, folder, provider, account, opts)
         if report.books then
             folder.last = { time = os.time(), books = report.books, here = report.here }
         end
-        BookSync.saveDevice(not opts.path and not report.stopped and report.seen or nil)
+        if not opts.path and report.looked then folder.whole = true end
+        noteTrouble(folder, report.why)
+        local seen = not opts.path and not report.stopped and report.seen or nil
+        BookSync.saveWaiting(report.waits or {}, seen)
+        BookSync.saveDevice(seen)
         -- (the plugin's instance by now: a book may have been opened or closed)
         local live = require("koassistant.ui.background_tasks").pluginInstance() or plugin
         live:afterSync(report.changed)
+        if opts.done then opts.done() end
         if not quiet then
             say(CloudSync.words(report))
         elseif report.why then
@@ -757,14 +836,15 @@ local askToSync
 --- Sync Now, or a sync nobody has to wait for.
 --- @param plugin table the plugin's instance
 --- @param opts table|nil { path = this book (and the chats that are no book's),
----   quiet = true: only with a connection that is there, and no word but what came }
+---   quiet = true: only with a connection that is there, and no word but what came,
+---   done = function() at its end: what shows how things stand is drawn again }
 function CloudSync.sync(plugin, opts)
     opts = opts or {}
     local folder = CloudSync.folder()
     if not folder then
         if opts.quiet then return end
-        if CloudSync.anyFolder() then return askToSync(plugin) end
-        return CloudSync.pick(plugin)
+        if CloudSync.anyFolder() then return askToSync(plugin, nil, opts.done) end
+        return CloudSync.pick(plugin, opts.done)
     end
     if running then
         if opts.quiet then
@@ -775,6 +855,7 @@ function CloudSync.sync(plugin, opts)
         return
     end
     local function fail(why)
+        noteTrouble(folder, why)
         if not opts.quiet then say(CloudSync.reason(why)) end
     end
     through(plugin, folder, opts.quiet, function(provider, account, open)
@@ -864,11 +945,8 @@ function CloudSync.showFolder(plugin, done)
             run()
         end } }
     end
-    local lines = { nameOf(folder) }
-    if folder.backups_only then
-        lines[2] = _("Used for backups only. This device does not sync.")
-    elseif folder.last then
-        lines[#lines + 1] = T(_("Last sync: %1"), require("datetime").secondsToDateTime(folder.last.time))
+    local lines = { nameOf(folder), CloudSync.stateWords() }
+    if folder.last and not folder.backups_only then
         lines[#lines + 1] = T(_("Books in the folder: %1, on this device: %2"), folder.last.books, folder.last.here)
     end
     dialog = require("ui/widget/buttondialog"):new{

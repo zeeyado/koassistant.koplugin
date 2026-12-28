@@ -23,8 +23,25 @@ The **Cloud Folder** row then opens a small window: when the last sync was, how 
 
 ## When it syncs
 
-- **Sync Now** (in the same menu) looks at all your books. It can also stand on [a panel](Setup-Gestures-and-Panels#arranging-a-panel) or have [a gesture](Setup-Gestures-and-Panels#gestures) of its own.
+- **Sync Now** (in the same menu) looks at all your books.
 - **Sync When a Book Opens or Closes** (off as shipped) does the book you open or close, and the general and library chats, by itself. It works only while there is a connection and never asks for Wi-Fi. When something came from another device, one line says so.
+
+### Sync Now on a panel or a gesture
+
+**Sync Now** can stand on [a panel](Setup-Gestures-and-Panels#arranging-a-panel), Quick Actions for example: tap the panel's gear, then **Add a Tile… → Page or Chat… → Sync Now**. For [a gesture](Setup-Gestures-and-Panels#gestures) of its own, hold the tile and tap **Gesture…**, or pick **KOAssistant: Sync Now** in KOReader's Gesture manager.
+
+A sign after its name says how things stand, on the tile and in the menu:
+
+| You see | It means |
+|---|---|
+| **Sync Now ✓** | Everything on this device is synced |
+| **Sync Now (2)** | Something changed here since the last sync, in two places: a book is one, the general chats and the library chats are one each |
+| **Sync Now ⚠** | The last attempt failed, and it needs you: a wrong password, for example, or a full cloud |
+| **Sync Now** | This device has not synced all its books yet |
+
+Hold the tile to see when the last sync was and what is not synced yet. **Sync When a Book Opens or Closes** and **Cloud Folder** are in the same window. The sign knows this device alone: what another device uploaded since, the next sync finds out.
+
+### How long it takes
 
 KOReader does not respond while a file is being transferred. The first sync of many books can take a while: the message counts them, and a tap on it cancels the sync between two files. After that only what changed is uploaded or downloaded, and a sync with nothing new is one short question to the server.
 

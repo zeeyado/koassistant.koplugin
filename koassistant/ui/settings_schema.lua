@@ -3301,6 +3301,7 @@ local SettingsSchema = {
                             id = "sync_now",
                             type = "action",
                             text = _("Sync Now"),
+                            text_func = function() return require("koassistant.storage.cloud_sync").syncLabel() end,
                             help_text = _("Syncs the chats and saved results of all your books with your other devices, through the cloud folder. A chat that was continued on two devices is kept as two chats."),
                             callback = "syncNow",
                             keep_menu_open = true,

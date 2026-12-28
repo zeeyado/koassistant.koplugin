@@ -37,6 +37,11 @@ local CACHE_VERSION = 2
 -- Artifact keys tracked in the browsing index
 local ARTIFACT_KEYS = { "_xray_cache", "_summary_cache", "_analyze_cache", "recap", "xray_simple", "book_info", "analyze_highlights", "main_points", "key_arguments", "counterarguments", "discussion_questions", "quiz", "extract_insights", "reading_guide" }
 
+-- A file the sync between devices carries was written
+local function noteWritten(document_path)
+    require("koassistant.storage.book_sync").touched(document_path)
+end
+
 --- Update the artifact index in g_reader_settings after any cache mutation.
 --- Scans the in-memory cache table for known artifact keys and updates the index entry.
 --- @param document_path string The document file path
@@ -443,6 +448,7 @@ local function saveCache(document_path, cache)
 
     logger.dbg("KOAssistant ActionCache: Saved cache for", document_path)
     updateArtifactIndex(document_path, cache)
+    noteWritten(document_path)
     return true
 end
 
@@ -704,6 +710,7 @@ function ActionCache.clearAll(document_path)
     local attr = lfs.attributes(path)
     if attr and attr.mode == "file" then
         os.remove(path)
+        noteWritten(document_path)
         logger.info("KOAssistant ActionCache: Cleared all cache for", document_path)
     end
     -- Companion files die with the artifacts: the checkpoint ring would linger as
@@ -1406,6 +1413,7 @@ function ActionCache.setUserAliases(document_path, aliases_table)
     -- If nothing left, remove the file
     if not next(aliases_table) then
         os.remove(path)
+        noteWritten(document_path)
         notifyEdited(document_path)
         return true
     end
@@ -1515,6 +1523,7 @@ function ActionCache.setUserAliases(document_path, aliases_table)
     end
 
     logger.dbg("KOAssistant ActionCache: Saved user aliases for", document_path)
+    noteWritten(document_path)
     notifyEdited(document_path)
     return true
 end
@@ -2580,6 +2589,13 @@ end
 -- =============================================================================
 
 ActionCache.XRAY_LADDER_FILE = "koassistant_xray_ladder.lua"
+
+local function writeLadder(document_path, path, ladder)
+    if not writeCheckpointRing(path, ladder) then return false end
+    noteWritten(document_path)
+    return true
+end
+
 -- Rungs within half a percent are the same rung (a resume/re-run replaces it)
 ActionCache.LADDER_TOLERANCE = 0.005
 
@@ -2692,7 +2708,7 @@ function ActionCache.pushXrayLadderRung(document_path, rung)
         end)
     end
 
-    if not writeCheckpointRing(path, ladder) then return false end
+    if not writeLadder(document_path, path, ladder) then return false end
     logger.dbg("KOAssistant ActionCache: Saved X-Ray ladder rung at", tostring(p), "for", document_path)
     return true
 end
@@ -2720,7 +2736,7 @@ function ActionCache.saveXrayLadder(document_path, ladder)
     if type(ladder) ~= "table" or #ladder == 0 then return false end
     local path = ActionCache.getXrayLadderPath(document_path)
     if not path then return false end
-    return writeCheckpointRing(path, ladder)
+    return writeLadder(document_path, path, ladder)
 end
 
 --- Remove ONE rung, identity-matched (timestamp + progress). Round 24
@@ -2740,11 +2756,8 @@ function ActionCache.removeXrayLadderRung(document_path, rung)
         if existing.timestamp == rung.timestamp and p
             and math.abs((tonumber(existing.progress_decimal) or -1) - p) < 1e-6 then
             table.remove(ladder, i)
-            if #ladder == 0 then
-                os.remove(path)
-                return true
-            end
-            return writeCheckpointRing(path, ladder)
+            if #ladder == 0 then return ActionCache.clearXrayLadder(document_path) end
+            return writeLadder(document_path, path, ladder)
         end
     end
     return false
@@ -2755,7 +2768,7 @@ end
 --- @return boolean success
 function ActionCache.clearXrayLadder(document_path)
     local path = ActionCache.getXrayLadderPath(document_path)
-    if path then os.remove(path) end
+    if path and os.remove(path) then noteWritten(document_path) end
     return true
 end
 

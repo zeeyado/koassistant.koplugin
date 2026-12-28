@@ -464,6 +464,7 @@ function BookStore.writeChats(document_path, chats)
         if not ok then return false, err end
     end
     require("koassistant.chat.chat_pictures").follow(document_path, chats)
+    require("koassistant.storage.book_sync").touched(document_path)
     return true
 end
 

@@ -19832,8 +19832,10 @@ function AskGPT:showCloudFolder(touchmenu_instance)
   end)
 end
 
-function AskGPT:syncNow()
-  require("koassistant.storage.cloud_sync").sync(self)
+function AskGPT:syncNow(touchmenu_instance)
+  require("koassistant.storage.cloud_sync").sync(self, {
+    done = touchmenu_instance and function() touchmenu_instance:updateItems() end,
+  })
 end
 
 --- A book's data by itself, where the reader turned that on: when it is opened

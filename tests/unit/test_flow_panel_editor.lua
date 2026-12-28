@@ -359,6 +359,23 @@ TestRunner:test("any other setting: the pages of the Settings menu in their orde
     TestRunner:assertTrue(seen:find("Answer in", 1, true) ~= nil, seen)
 end)
 
+TestRunner:test("what a page of the Settings menu runs stands there too, where a tile runs it: Sync Now (#118)", function()
+    local p = world(arranged(QS, "model"))
+    PanelEditor.pick(p, QS, "setting", function() end)
+    tap("Any Other Setting…")
+    TestRunner:assertTrue(names():find("Chat History", 1, true) == nil, "what the menu's first page opens is in Page or Chat…: " .. names())
+    TestRunner:assertTrue(row("Backup, Sync & Reset").list_row.detail:find("Sync Now", 1, true) ~= nil, row("Backup, Sync & Reset").list_row.detail)
+    tap("Backup, Sync & Reset")
+    TestRunner:assertTrue(names():find("Create Backup", 1, true) == nil, "no tile runs it: " .. names())
+    tap("Sync Between Devices")
+    TestRunner:assertTrue(names():find("^" .. BLANK .. "Sync Now | ") ~= nil, names())
+    tap("Sync Now")
+    TestRunner:assertEqual(tiles(p, QS), "model sync_now")
+    -- the same tile, by the same name, in the other list
+    PanelEditor.pick(p, QS, "page", function() end)
+    TestRunner:assertEqual(row("Sync Now").text, TICK .. "Sync Now")
+end)
+
 TestRunner:test("actions: about the book and general ones under their headings, each kept by its id", function()
     local p = world(arranged(QS, "model"), {
         { id = "ui_1", text = "My Own", context = "book", prompt = "About {title}" },
@@ -868,6 +885,7 @@ TestRunner:test("the page Gestures: all that can have one, under headings, with 
     data.gesture_fm.tap_right_bottom_corner = { koassistant_ai_settings = true }
     data.gesture_reader.spread_gesture = { koassistant_tile_web_search = true }
     data.gesture_reader.pinch_gesture = { koassistant_action_book_gone_long_ago = true }
+    data.gesture_fm.two_finger_tap_bottom_left_corner = { koassistant_tile_sync_now = true }
     p:showGesturesScreen()
     TestRunner:assertEqual(page().title, "Gestures")
     local seen = names()
@@ -877,6 +895,7 @@ TestRunner:test("the page Gestures: all that can have one, under headings, with 
     TestRunner:assertEqual(row("Quick Settings").list_row.detail, "Tap bottom-right corner (file browser)")
     TestRunner:assertEqual(row("Web Search").list_row.detail, "Spread (reader)")
     TestRunner:assertEqual(row("Continue Last Chat").list_row.detail, "No gesture")
+    TestRunner:assertEqual(select(2, seen:gsub("Sync Now", "")), 1, "always there, and once, whatever gesture it has")
     tap("Something that no longer exists")
     TestRunner:assertEqual(rows(), "Remove: Pinch (reader) / Back", "nothing can be added to it")
     ui:tap("Remove: Pinch (reader)")

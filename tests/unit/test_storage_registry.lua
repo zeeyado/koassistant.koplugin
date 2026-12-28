@@ -175,7 +175,7 @@ end)
 TestRunner:test("indexKeys() == old KOASSISTANT_INDICES", function()
     assertListEqual(Registry.indexKeys(), {
         "koassistant_chat_index", "koassistant_notebook_index",
-        "koassistant_artifact_index", "koassistant_pinned_index",
+        "koassistant_artifact_index", "koassistant_pinned_index", "koassistant_sync_waiting",
     }, "indexKeys")
 end)
 

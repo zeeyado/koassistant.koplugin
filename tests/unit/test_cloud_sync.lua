@@ -6,6 +6,7 @@ sync over this device's books, with a folder in memory and simple stores.
 - the list is a hint: missing, damaged or behind, the next sync puts it right
 - a stop, a connection that goes, one file that fails: what was done stays done,
   the rest comes the next time, and the reader is told in words
+- how things stand, for the tile and the row Sync Now: synced, what is not, what is wrong
 - what the kinds of servers answer: each has its words, and what every book would
   meet ends the sync at once
 
@@ -63,6 +64,9 @@ function BookSync.pending(path, memory, marks)
     local known = memory.parts.chats or {}
     local changed = SyncJoin.fingerprint(here.books[path]) ~= known.stamp or (marks or {}).chats ~= known.mark
     return changed and { "chats" } or {}
+end
+function BookSync.isBehind(path, memory)
+    return SyncJoin.fingerprint(here.books[path]) ~= (memory.parts.chats or {}).stamp
 end
 function BookSync.store(path, _part, memory)
     local known = memory.parts.chats
@@ -124,6 +128,15 @@ local function sync(device, cloud, pause)
 end
 local function list(cloud) return assert(SyncJoin.decode(cloud.files[LIST].text)).books end
 local function twoBooks() return { ["/a/one"] = { c1 = "x" }, ["/a/two"] = { c2 = "y" }, [BookSync.GENERAL] = { g = "z" } } end
+-- What is still to be synced after one: "one two", "-" for a sync that did not look at every book
+local function waits(report)
+    local out = {}
+    for path, does in pairs(report.waits or {}) do
+        if does then out[#out + 1] = path:match("([^/]+)$") end
+    end
+    table.sort(out)
+    return (report.looked and "" or "- ") .. table.concat(out, " ")
+end
 
 TestRunner:test("a first sync, another device's, and one with nothing new", function()
     local cloud, a = newCloud(), newDevice(twoBooks())
@@ -131,6 +144,7 @@ TestRunner:test("a first sync, another device's, and one with nothing new", func
     local r = sync(a, cloud)
     TestRunner:assertEqual(r.went.chat, 3)
     TestRunner:assertEqual(r.books .. " " .. r.here, "2 2", "the chats that are no book's are no book")
+    TestRunner:assertEqual(waits(r), "")
     TestRunner:assertEqual(list(cloud).one.title, "Book one")
     r = sync(b, cloud)
     TestRunner:assertEqual(r.came.chat .. " " .. r.went.chat, "1 1")
@@ -172,8 +186,12 @@ TestRunner:test("stopped by the reader: what was done stays, the next sync does 
     for _code in pairs(list(cloud)) do n = n + 1 end
     TestRunner:assertEqual(n, 1, "the list says what is there")
     TestRunner:assertEqual(CloudSync.words(r), "Sync cancelled. The remaining items will be synced next time.\n\nUploaded to the cloud folder:\n• Chats: 1")
+    TestRunner:assertEqual(waits(r), "__GENERAL_CHATS__ two")
     r = sync(a, cloud)
     TestRunner:assertEqual(r.went.chat, 2)
+    TestRunner:assertEqual(waits(r), "")
+    r = sync(a, cloud, function() return false end)
+    TestRunner:assertEqual(waits(r), "- ", "stopped before it had looked at a book: nothing is known")
 end)
 
 TestRunner:test("a connection that goes ends the sync; the next one sends the rest", function()
@@ -182,6 +200,7 @@ TestRunner:test("a connection that goes ends the sync; the next one sends the re
     local r = sync(a, cloud)
     TestRunner:assertEqual(r.why, "unreached")
     TestRunner:assertEqual(#r.failed, 0)
+    TestRunner:assertTrue(waits(r):find("two", 1, true) ~= nil, "what did not go: " .. waits(r))
     TestRunner:assertTrue(CloudSync.words(r):find("could not be reached", 1, true))
     cloud.fail = nil
     r = sync(a, cloud)
@@ -196,6 +215,7 @@ TestRunner:test("one file the cloud does not take: the other books go on, and th
     local r = sync(a, cloud)
     TestRunner:assertEqual(r.why, nil)
     TestRunner:assertEqual(r.went.chat, 2)
+    TestRunner:assertEqual(waits(r), "one")
     TestRunner:assertEqual(CloudSync.words(r),
         "Uploaded to the cloud folder:\n• Chats: 2\n\nNot synced:\n• Book one: The cloud server does not accept a file of this size.")
     -- a small answer that still comes tells a slow file from a lost connection
@@ -236,6 +256,34 @@ TestRunner:test("deleted here: gone from the folder and from the other device, a
     TestRunner:assertEqual(CloudSync.words(sync(a, cloud)), "Deleted in the cloud folder:\n• Chats: 1")
     TestRunner:assertEqual(CloudSync.words(sync(b, cloud)), "Deleted on this device (deleted on another one before):\n• Chats: 1")
     TestRunner:assertEqual(next(b.books["/b/one"]), nil)
+end)
+
+TestRunner:test("how things stand: a sign on Sync Now, and the same in words", function()
+    local waiting = {}
+    BookSync.waiting = function() return waiting end
+    local kept = package.loaded["datetime"]
+    package.loaded["datetime"] = { secondsToDateTime = function(time) return "at " .. time end }
+    here = newDevice({})
+    local function says(label, words)
+        TestRunner:assertEqual(CloudSync.syncLabel(), label)
+        TestRunner:assertEqual(CloudSync.stateWords(), words, label)
+    end
+    says("Sync Now", "No cloud folder has been chosen yet.")
+    here.folder = { backups_only = true, last = { time = 5 } }
+    says("Sync Now", "Used for backups only. This device does not sync.")
+    here.folder = {}
+    says("Sync Now", "This device has not been synced yet.")
+    here.folder.last = { time = 5 }
+    says("Sync Now", "Last sync: at 5")  -- (a book by itself, or one that was stopped early)
+    here.folder.whole = true
+    says("Sync Now ✓", "Last sync: at 5\nEverything on this device is synced.")
+    waiting = { BookSync.GENERAL, "/a/one" }
+    says("Sync Now (2)", "Last sync: at 5\nNot synced yet: General chats, Book one")
+    waiting[3], waiting[4] = "/a/two", "/a/three"
+    says("Sync Now (4)", "Last sync: at 5\nNot synced yet: General chats, Book one, 2 more")
+    here.folder.trouble = "full"
+    says("Sync Now ⚠", "Last sync: at 5\nThe last attempt failed: There is no free space left in the cloud.")
+    package.loaded["datetime"] = kept
 end)
 
 TestRunner:test("a folder for the backups alone: nothing is synced through it, and turning the sync off leaves it for them", function()

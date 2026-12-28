@@ -134,6 +134,37 @@ function BookSync.learn(codes)
     BookSync.saveDevice()
 end
 
+-- { [path] = true }: what something was written about here since its last sync. For what
+-- the reader is told alone (cloud_sync.lua, state): a sync looks at the files themselves
+local WAITING = "koassistant_sync_waiting"
+
+--- Something about a book was written on this device: its store's writer says so. (Of the
+--- two stores that are no book's `waiting` asks the files.)
+function BookSync.touched(path)
+    local folder = not STORE_CODES[path or BookSync.GENERAL] and deviceState().folder
+    if not folder or folder.backups_only then return end
+    local waiting = G_reader_settings:readSetting(WAITING) or {}
+    if waiting[path] then return end
+    waiting[path] = true
+    G_reader_settings:saveSetting(WAITING, waiting)
+end
+
+--- What a sync knows by its end of the places it looked at.
+--- @param waits table { [path] = whether something of it is still to be synced }
+--- @param seen table|nil { [path] = true }, after a look at every book: one that is gone
+---   waits for nothing
+function BookSync.saveWaiting(waits, seen)
+    local waiting, changed = G_reader_settings:readSetting(WAITING) or {}, false
+    for path, does in pairs(waits) do
+        does = does or nil
+        if waiting[path] ~= does then waiting[path], changed = does, true end
+    end
+    for path in pairs(waiting) do
+        if seen and not seen[path] then waiting[path], changed = nil, true end
+    end
+    if changed then G_reader_settings:saveSetting(WAITING, waiting) end
+end
+
 --- What a backup says of the device it was made on.
 --- @return table { id = this device's, made once and never in a backup, so no other
 ---   device takes it over; name = what KOReader calls it, or nil }
@@ -774,6 +805,32 @@ function BookSync.pending(path, memory, marks)
         local known = memory.parts[part] or {}
         if stampOf(path, part) ~= known.stamp or (marks or {})[part] ~= known.mark then out[#out + 1] = part end
     end
+    return out
+end
+
+--- Whether something of a place was written here that its last sync did not see.
+function BookSync.isBehind(path, memory)
+    for _idx, part in ipairs(BookSync.PARTS) do
+        if stampOf(path, part) ~= (memory.parts[part] or {}).stamp then return true end
+    end
+    return false
+end
+
+--- What is still to be synced, as far as this device knows: the two stores that are no
+--- book's, then books.
+--- @param key string see memoryOf
+--- @return table paths
+function BookSync.waiting(key)
+    local marked, out = G_reader_settings:readSetting(WAITING) or {}, {}
+    for _idx, store in ipairs({ BookSync.GENERAL, BookSync.LIBRARY }) do
+        if marked[store] or BookSync.isBehind(store, BookSync.memoryOf(store, key)) then out[#out + 1] = store end
+    end
+    local books = {}
+    for path in pairs(marked) do
+        if not STORE_CODES[path] and exists(path) then books[#books + 1] = path end
+    end
+    table.sort(books)
+    for _idx, path in ipairs(books) do out[#out + 1] = path end
     return out
 end
 

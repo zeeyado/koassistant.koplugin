@@ -232,6 +232,7 @@ local function savePinned(document_path, pinned)
     local path = PinnedManager.getPath(document_path)
     if not path then return false end
     if not PinnedManager.writeFile(path, pinned) then return false end
+    require("koassistant.storage.book_sync").touched(document_path)
     logger.dbg("KOAssistant PinnedManager: Saved pinned for", document_path)
     return true
 end
@@ -339,6 +340,7 @@ function PinnedManager.saveAll(document_path, pinned)
         local path = PinnedManager.getPath(document_path)
         if path then
             os.remove(path)
+            require("koassistant.storage.book_sync").touched(document_path)
             ok = true
         end
     else

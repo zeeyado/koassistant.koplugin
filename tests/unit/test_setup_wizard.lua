@@ -622,7 +622,8 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
                 run = body(through)
             end
             if not (run:find("\n?%s*self:ensureInitialized%(%)")
-                    or run:find('require("koassistant.ui.panels").show(self, ', 1, true)) then
+                    or run:find('require("koassistant.ui.panels").show(self, ', 1, true)
+                    or run:find('require("koassistant.ui.panel_tiles").run(self, ', 1, true)) then
                 missing[#missing + 1] = event
             end
         end
