@@ -237,6 +237,79 @@ TestRunner:test("the window's own message: the same answer, for the model this c
 end)
 
 -- ------------------------------------------------------------------
+print("\n  [a chat that holds all there is to read]")
+-- ------------------------------------------------------------------
+
+-- A chat that was given the open text from its first page to `page`
+local function given(page, more)
+    local chat = require("koassistant.request.message_history"):new(nil, nil)
+    chat:addUserMessage("[Context]\nThe text", true)
+    local reach = { file = "/books/open.pdf", page = page, pages = 3 }
+    for key, value in pairs(more or {}) do reach[key] = value end
+    if page then chat:bringsText(reach) end
+    chat:addAssistantMessage("An answer.", "m")
+    return chat
+end
+local function readingOn(page, book_value)
+    local ui = reader(book_value)
+    ui.view = { state = { page = page } }
+    return ui
+end
+local OPEN = { spoiler_free_chat = false }
+
+TestRunner:test("nothing is left to look up: off by itself, on again once the reader has read on", function()
+    each({
+        { "the whole text", to(DEEPSEEK), readingOn(2), given(3), want = { false, "text" } },
+        { "and no protection", to(DEEPSEEK, false, OPEN), readingOn(2), given(3), want = { false, "text" } },
+        { "that is said first, whatever else holds it back", to(KIMI, true), readingOn(2), given(3), want = { false, "text" } },
+        { "up to the reader's page", to(DEEPSEEK), readingOn(2), given(2), want = { false, "text" } },
+        { "they turned back", to(DEEPSEEK), readingOn(1), given(2), want = { false, "text" } },
+        { "they have read on", to(DEEPSEEK), readingOn(3), given(2), want = { true, "nil" } },
+        { "protection off: the rest is there to be read too", to(DEEPSEEK, false, OPEN), readingOn(2), given(2), want = { true, "nil" } },
+        { "off for this chat alone", to(DEEPSEEK, false, { _spoiler_free_active = false }), readingOn(2), given(2), want = { true, "nil" } },
+        { "nobody knows where they are", to(DEEPSEEK), reader(), given(2), want = { true, "nil" } },
+        { "another text's", to(DEEPSEEK), readingOn(2), given(3, { file = "/books/other.pdf" }), want = { true, "nil" } },
+        { "the pages are others now", to(DEEPSEEK), readingOn(2), given(3, { pages = 5 }), want = { true, "nil" } },
+        { "a chat that was given no text", to(DEEPSEEK), readingOn(2), given(nil), want = { true, "nil" } },
+        { "On picked for all books", to(DEEPSEEK, false, { enable_book_tools = true }), readingOn(2), given(3), want = { true, "nil" } },
+        { "On picked for this book", to(DEEPSEEK), readingOn(2, true), given(3), want = { true, "nil" } },
+        { "Off picked", to(DEEPSEEK, false, { enable_book_tools = false }), readingOn(2), given(3), want = { false, "nil" } },
+    }, function(case) return BookToolRunner.defaultOn(case[2], case[3], { messages = case[4]:getMessages() }) end)
+end)
+
+TestRunner:test("the reply searches nothing and asks for nothing; a tap on Text brings the search back", function()
+    each({
+        { "nobody tapped", to(DEEPSEEK), given(3), want = { false, false, false } },
+        { "tapped on", to(DEEPSEEK, false, { _tools_active = true }), given(3), want = { true, true, false } },
+        { "tapped on where it takes two steps", to(DEEPSEEK, true, { _tools_active = true }), given(3), want = { false, true, true } },
+        { "in two steps, not tapped", to(KIMI, false, { enable_book_text_extraction = true }), given(3), want = { false, false, false } },
+        { "a chat without the text", to(DEEPSEEK), given(nil), want = { true, true, false } },
+        { "one that goes on without its stored context", to(DEEPSEEK, false, { _drop_stored_context = 1 }), given(3), want = { false, true, false } },
+    }, function(case)
+        local ui = readingOn(2)
+        return BookToolRunner.shouldUse(case[2], ui, { messages = case[3]:getMessages() }),
+            BookToolRunner.shouldUse(case[2], ui, { offer = true, chat = case[3] }),
+            BookToolRunner.asksFirst(case[2], ui)
+    end)
+end)
+
+TestRunner:test("the Reply box's button says so, and why", function()
+    each({
+        { "off, for a reason of ours", { chat = given(3) }, want = { true, false, "nil", "text" } },
+        { "Quick, which turns it off too: nothing of Quick's", { chat = given(3), quick = true }, want = { true, false, "nil", "nil" } },
+        { "tapped on", { chat = given(3), own = true }, want = { true, true, "nil", "nil" } },
+        { "tapped off", { chat = given(3), own = false }, want = { true, false, "nil", "nil" } },
+        { "a chat without the text", { chat = given(nil) }, want = { true, true, "nil", "nil" } },
+    }, function(case)
+        local s = button(DEEPSEEK, case[2], nil, readingOn(2))
+        return s.eligible, s.on, s.by_quick or nil, s.held
+    end)
+    local said = BookToolRunner.heldNote("text")
+    TestRunner:assertTrue(said:find("is in this chat already", 1, true) ~= nil
+        and said:find("A tap on Text turns it on anyway", 1, true) ~= nil, said)
+end)
+
+-- ------------------------------------------------------------------
 print("\n  [a chat goes on]")
 -- ------------------------------------------------------------------
 

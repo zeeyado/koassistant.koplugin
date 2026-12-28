@@ -2256,7 +2256,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         resumed = resume_pending,
                         search = not (without and without.tools) and BookToolRunner.asksFirst(config, searchUi()),
                         looks_up = not (without and without.tools)
-                            and BookToolRunner.shouldUse(config, searchUi(), { offer = true }),
+                            and BookToolRunner.shouldUse(config, searchUi(), { offer = true, chat = history }),
                         on_cancel = function() self_viewer.reply_draft = question end,
                     }, function() self_viewer.onAskQuestion(self_viewer, question, "given", without) end) then
                     return
@@ -2313,7 +2313,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                             local new_content = history:createResultText(chat_highlighted_text, config)
                             showChatViewer(new_content, nil, viewer_web_search, viewer_tools, viewer_mode)
                         elseif not BackgroundChat.failed(history, err) then
-                            D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, searchUi()), function(window, dropped)
+                            D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, searchUi(), history), function(window, dropped)
                                 window.onAskQuestion(window, question, true, dropped or without)
                             end)
                         end

@@ -30,7 +30,9 @@ print(string.rep("=", 50))
 -- The extractor as this module uses it: what it was asked for, and an answer
 local asked, answer, progress
 local at_page, headings = 40, {}
+local kept = package.loaded["koassistant.request.context_extractor"]
 local ContextExtractor = {
+    reachOf = require("koassistant.request.context_extractor").reachOf,
     currentPage = function() return at_page end,
     cutWords = function(from, to) return "cut: " .. from .. " to " .. to end,
     contents = function() return headings end,
@@ -44,7 +46,6 @@ function ContextExtractor:new(ui, settings)
     function o:getVisiblePageText() asked = { "page", self.settings }; return answer end
     return o
 end
-local kept = package.loaded["koassistant.request.context_extractor"]
 package.loaded["koassistant.request.context_extractor"] = ContextExtractor
 package.loaded["koassistant.ui.book_part"] = nil
 local BookPart = require("koassistant.ui.book_part")
@@ -98,12 +99,13 @@ TestRunner:test("a limit cut it: never called the whole, and the reader is told"
     TestRunner:assertEqual(block.cut, "cut: 30 to 100")
     local MessageHistory = require("koassistant.request.message_history")
     local history = MessageHistory:new(nil, nil)
-    BookPart.tellCut(history, block)
+    history:addUserMessage("the text", true)
+    BookPart.tellChat(history, block)
     local above = history:createResultText(nil, { features = {} })
     TestRunner:assertTrue(above:find("The AI read part of this document: 30% to 100%.", 1, true) ~= nil,
         "and the chat says so above the answer: " .. above)
     history = MessageHistory:new(nil, nil)
-    BookPart.tellCut(history, { text = "whole" })
+    BookPart.tellChat(history, { text = "whole" })
     TestRunner:assertEqual(history.book_text_truncated, nil, "a whole text says nothing")
 end)
 
@@ -942,6 +944,65 @@ TestRunner:test("the search of the text: off beside it, but on beside the chapte
     TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = { kind = "section" } }), "scope", "a chapter picked by hand")
     TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = false }), nil)
 end)
+
+print("\n  [How far the chat's text goes, for the search of its replies]")
+
+TestRunner:test("a part from the text's first page on says how far it goes; any other says nothing", function()
+    local function reach(pick, protected, got)
+        reset()
+        answer = got or answer
+        local r = read(pick, protected).reach
+        return r and table.concat({ r.file, r.page, r.pages }, " ")
+    end
+    TestRunner:assertEqual(reach({ kind = "full" }, false), "/b/one.epub 100 100")
+    TestRunner:assertEqual(reach({ kind = "full", spoiler_consented = true }, true), "/b/one.epub 100 100")
+    TestRunner:assertEqual(reach({ kind = "full" }, true), "/b/one.epub 40 100", "ended at the reader's page")
+    TestRunner:assertEqual(reach({ kind = "to_position" }, false), "/b/one.epub 40 100")
+    TestRunner:assertEqual(reach({ kind = "section", start_page = 1, end_page = 30 }, false), "/b/one.epub 30 100")
+    TestRunner:assertEqual(reach({ kind = "section", start_page = 1, end_page = 30, starts_at = FROM }, false), nil,
+        "from a heading on: what stands above it is missing")
+    TestRunner:assertEqual(reach({ kind = "section", start_page = 1, end_page = 30, ends_at = UPTO }, false), nil,
+        "its last page only as far as the next heading")
+    TestRunner:assertEqual(reach({ kind = "section", start_page = 5, end_page = 30 }, false), nil)
+    TestRunner:assertEqual(reach({ kind = "from_section", start_page = 5 }, false), nil)
+    TestRunner:assertEqual(reach({ kind = "page" }, false), nil)
+    local cut = { text = "a part", truncated = true, coverage_start = 0, coverage_end = 30 }
+    TestRunner:assertEqual(reach({ kind = "full" }, false, cut), nil, "a limit cut it")
+    TestRunner:assertEqual(reach({ kind = "to_position" }, false, cut), nil)
+end)
+
+TestRunner:test("the chat knows it wherever a part goes in: by itself, with a run, attached; out again with it", finding(function()
+    local function holds(history) return MessageHistory.textUpTo(history:getMessages(), "/b/one.epub", 100) end
+    local function chat()
+        local h = MessageHistory:new(nil, nil)
+        h:addUserMessage("Who is she?", true)
+        return h
+    end
+    reset()
+    local h = chat()
+    TestRunner:assertEqual(holds(h), nil)
+    BookPart.putAlong(h, read({ kind = "to_position", standing = "full" }, true))
+    TestRunner:assertEqual(holds(h), 40)
+    for _idx, standing in ipairs({ "full", false }) do
+        h = chat()
+        BookPart.joinRun({}, h, read({ kind = "full", standing = standing or nil }, false), { ui = ui, features = {},
+            provider = "openai", model = "unknown-model", data = {} }, function() end)
+        TestRunner:assertEqual(holds(h), 100, standing and "along by itself" or "picked by hand")
+    end
+    h = chat()
+    BookPart.putAlong(h, read({ kind = "section", start_page = 31, end_page = 60, standing = "chapter" }, false))
+    TestRunner:assertEqual(holds(h), nil, "a chapter")
+    Attachments.clear()
+    attachList("/b/one.epub")
+    rec:tap("\u{25CB} Full document")
+    h = chat()
+    Attachments.addTo(h, Attachments.getList(), {}, "/b/one.epub")
+    Attachments.clear()
+    TestRunner:assertEqual(holds(h), 100, "attached")
+    Attachments.takeBack(h)
+    TestRunner:assertEqual(holds(h), nil, "a reply that brought nothing: out again")
+    Attachments.clear()
+end))
 
 package.loaded["koassistant.request.context_extractor"] = kept
 package.loaded["koassistant.ui.book_part"] = nil

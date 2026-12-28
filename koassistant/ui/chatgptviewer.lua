@@ -3639,7 +3639,8 @@ function ChatGPTViewer:askAnotherQuestion()
     return BookToolRunner.inNextMessage({ provider = send_cfg.provider or send_cfg.default_provider,
         model = require("koassistant.request.model_constraints").dispatchModel(send_cfg),
         features = send_cfg.features },
-      self._ui, { own = own_tools, web = own_web, quick = quick_on, web_now = web_now })
+      self._ui, { own = own_tools, web = own_web, quick = quick_on, web_now = web_now,
+        chat = self._message_history or self.original_history })
   end
 
   -- Web toggle (state logic mirrors the viewer's row-2 web button)

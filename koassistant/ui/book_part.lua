@@ -107,7 +107,7 @@ end
 ---   this chat }
 --- @return table|nil block { label, text, kind, standing (the pick's), cut = what a limit of the
 ---   reader's left out, in words, or nil, cut_from, cut_to = the part it is, in
----   percent of the document }
+---   percent of the document, reach = how far it goes (ContextExtractor.reachOf) }
 --- @return string|nil why there is none: "page" (the page has no text),
 ---   "beyond_position", "nothing" (nothing read yet), "empty"
 function BookPart.read(pick, opts)
@@ -149,13 +149,17 @@ function BookPart.read(pick, opts)
         label = labelOf(pick, range, place, cut), text = text,
         kind = "book_text", cut = cut,
         cut_from = cut and res.coverage_start, cut_to = cut and res.coverage_end,
+        reach = ContextExtractor.reachOf(ui.document, res, range),
         standing = pick.standing,
     }
 end
 
---- The chat a part was sent in says above its answer which part of the
---- document the AI read, as the chat of an action whose text was cut does.
-function BookPart.tellCut(history, block)
+--- What a chat keeps of a part that its newest message brought, at every place where one goes
+--- in: how far it goes, for the search of the replies (MessageHistory:bringsText), and where a
+--- limit cut it, which part of the document the AI read: the chat says it above its answer, as
+--- the chat of an action whose text was cut does.
+function BookPart.tellChat(history, block)
+    history:bringsText(block.reach)
     if not block.cut then return end
     history.book_text_truncated = true
     history.book_text_coverage_start, history.book_text_coverage_end = block.cut_from, block.cut_to
@@ -529,7 +533,7 @@ function BookPart.putAlong(history, block)
     local what = block.label:gsub(":$", "")
     history:addUnsavedText("[Sent along, not kept with the saved chat: " .. what .. "]",
         block.label .. "\n" .. block.text)
-    BookPart.tellCut(history, block)
+    BookPart.tellChat(history, block)
     return block.standing ~= "chapter"
 end
 
@@ -611,7 +615,7 @@ function BookPart.joinRun(plugin, history, block, opts, go)
             BookPart.putAlong(history, block)
         else
             history:addUserMessage(block.label .. "\n" .. block.text, true)
-            BookPart.tellCut(history, block)
+            BookPart.tellChat(history, block)
         end
         opts.data._attached_kinds = require("koassistant.ui.data_access").joinKinds(
             opts.data._attached_kinds, { block.kind })

@@ -127,6 +127,7 @@ A chat follows these settings, a book's own value before the global one, until y
 
 **Where it stays off until you turn it on yourself:**
 
+- **In a chat that has all of the text already,** or all of it up to your page while [spoiler protection](Spoiler-Protection) is on: you [sent it along](Contexts-and-Chat#send-with-every-request), or an action took it. Nothing is left to look up, and your replies cost less where the provider [caches prompts](Artifacts-and-Caching#prompt-caching). Once you have read on, the search is on again by itself.
 - **With Kimi and the Qwen provider, with a model that looks things up only without reasoning** ([Test Model](Providers-and-Models#fetching-and-testing-models) says so)**, and with most providers while web search is on.** The search is a step of its own there, [before the answer](#the-search-in-detail), and every message would take one more request, needed or not.
 - **On a server of your own** (Ollama, LM Studio and the like), unless it is known to give the model a context window of 16K or more. Many give it 4K when nothing else is set (Ollama does on a computer with less than 24 GB of graphics memory), which the search and what it finds would not fit in. With Ollama, set [Context window](Providers-and-Models#ollama) to **Fit to request, max 16K** or more, and the search is on by itself; Ollama's cloud models have it on anyway.
 

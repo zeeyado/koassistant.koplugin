@@ -1259,6 +1259,21 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
     return result
 end
 
+--- How far a text goes that was read from the document's first page on, for the chat it goes
+--- into (MessageHistory:bringsText): a chat that holds all there is to read searches nothing
+--- by itself (BookToolRunner.defaultOn).
+--- @param document table  the open document
+--- @param read table  what was read ({ text, truncated })
+--- @param range table|nil  { start_page, end_page, starts_at, ends_at }; nil = the whole document
+--- @return table|nil { file, page = the last one, pages = how many there are: with another
+---   layout the number says nothing }; nil for a part from further on, and for a text a limit cut
+function ContextExtractor.reachOf(document, read, range)
+    local pages = document.info and document.info.number_of_pages
+    if not pages or read.truncated or (read.text or "") == "" then return nil end
+    if range and (range.start_page ~= 1 or range.starts_at or range.ends_at) then return nil end
+    return { file = document.file, page = range and range.end_page or pages, pages = pages }
+end
+
 --- A read up to the reader's place that came back empty: does nothing stand before it yet
 --- (the cover, the first page with text), or does the file hold no text at all (a scan)?
 --- The pages from the reader's own on tell; the share of the book read does not, page 2 of
@@ -2057,6 +2072,9 @@ function ContextExtractor:extractForAction(action)
                 full_doc_result = self:getFullDocumentText(options)
             end
             data.full_document = full_doc_result.text
+            local document = self.ui and self.ui.document
+            data.full_document_reach = document
+                and ContextExtractor.reachOf(document, full_doc_result, action._section_scope) or nil
             -- Pass truncation metadata for UI notifications
             if full_doc_result.truncated then
                 data.full_document_truncated = true

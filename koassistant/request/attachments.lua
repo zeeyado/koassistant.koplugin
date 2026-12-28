@@ -638,7 +638,7 @@ function Attachments.makeBookText(pick, block, opts)
         what = (block.label:gsub(":$", ""):gsub("^%u", string.lower)),
         kind = block.kind, amount = opts.amount, about = opts.about,
         pick = pick, path = opts.path,
-        cut = block.cut, cut_from = block.cut_from, cut_to = block.cut_to,
+        cut = block.cut, cut_from = block.cut_from, cut_to = block.cut_to, reach = block.reach,
     }
 end
 
@@ -894,7 +894,7 @@ function Attachments.buildMessage(list)
     return table.concat(sections, "\n\n"), Attachments.pictures(list), Attachments.kindsOf(list)
 end
 
--- What a chat says above its answers of a text that was cut (BookPart.tellCut)
+-- What a chat says above its answers of a text that was cut (BookPart.tellChat)
 local CUT_NOTE = { "book_text_truncated", "book_text_coverage_start", "book_text_coverage_end" }
 
 --- What goes along with a message, put into its chat as a message of its own:
@@ -918,7 +918,7 @@ function Attachments.addTo(history, list, features, path)
     history._along = along
     for _idx, e in ipairs(list) do
         if e.type == "book_text" then
-            require("koassistant.ui.book_part").tellCut(history, e)
+            require("koassistant.ui.book_part").tellChat(history, e)
             if e.pick.spoiler_consented and e.path == path then features._spoiler_scope_consent = true end
         end
     end

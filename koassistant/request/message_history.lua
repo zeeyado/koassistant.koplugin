@@ -26,6 +26,11 @@ local looked_up = setmetatable({}, { __mode = "k" })
 -- what was there.
 local unsaved = setmetatable({}, { __mode = "k" })
 
+-- How far the document goes that a message brought from its start on, by the message
+-- (bringsText). A chat that holds all there is to read has nothing to look up. In memory
+-- alone: of a chat read back from the history it is not known.
+local brought = setmetatable({}, { __mode = "k" })
+
 -- What goes back in one request, the newest answers' first (bytes; a search's own bundle is
 -- capped in book_tool_runner.lua). A text given whole is not counted: it stands once in a
 -- chat, and the questions after it are asked about it. Over this the oldest go until half of
@@ -103,6 +108,27 @@ end
 function MessageHistory:addUnsavedText(note, text)
     self:addUserMessage(note, true)
     unsaved[self:getLastMessage()] = text
+end
+
+--- The newest message brought all of a document up to a page.
+--- @param reach table|nil  ContextExtractor.reachOf's (nil: it brought no such text)
+function MessageHistory:bringsText(reach)
+    if reach then brought[self:getLastMessage()] = reach end
+end
+
+--- The page up to which messages hold all of a document's text, as it is laid out now; nil
+--- where they do not, or where the pages have changed since.
+--- @param messages table  a chat's own, or those a request takes along
+--- @param file string
+--- @param pages number  how many the document has now
+--- @return number|nil
+function MessageHistory.textUpTo(messages, file, pages)
+    local page
+    for _idx, message in ipairs(messages or {}) do
+        local reach = brought[message]
+        if reach and reach.file == file and reach.pages == pages then page = math.max(page or 0, reach.page) end
+    end
+    return page
 end
 
 --- The model an answer's own record names, and its provider. A record made

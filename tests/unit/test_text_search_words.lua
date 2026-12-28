@@ -194,7 +194,7 @@ TestRunner:test("the switch says what it is, what goes out, where it works, what
         "Explain in Context and Analyze in Context ask you when they start, whether this is on or off",
         "The Text button changes one chat, Book Settings one book",
         "a model that can use tools",
-        "With some models and servers it stays off until you tap the Text button (a long press on it says why)",
+        "With some models and servers, and in a chat that has all the text, it stays off until you tap the Text button (a long press on it says why)",
         "it reads up to your place" }) do
         TestRunner:assertTrue(switch.help_text:find(words, 1, true) ~= nil, words)
     end

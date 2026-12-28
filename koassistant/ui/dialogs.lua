@@ -3039,7 +3039,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     path = document_path, ui = ui_instance,
                     search = not (without and without.tools) and BookToolRunner.asksFirst(cfg, ui_instance),
                     looks_up = not (without and without.tools)
-                        and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true }),
+                        and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true, chat = history }),
                     on_cancel = function() viewer.reply_draft = question end,
                 }, function() viewer.onAskQuestion(viewer, question, "given", without) end) then
                 return
@@ -3245,7 +3245,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     history:removeLastUserMessage()
                     closeLoadingDialog()
                     if BackgroundChat.failed(history, err) then return end
-                    D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, ui_instance), function(window, dropped)
+                    D.showReplyError(shownWindow, question, err, D.retryOffer(send_cfg, ui_instance, history), function(window, dropped)
                         window.onAskQuestion(window, question, true, dropped or without)
                     end)
                 end
@@ -3983,12 +3983,13 @@ local handlePredefinedPrompt
 
 --- What a failed request can be tried again without (showRequestError's row):
 --- web search and book tools, as that request had them.
+--- @param history table|nil  the chat of a reply, without its question
 --- @return table|nil { web = bool, tools = bool }, nil when it had neither
-local function retryOffer(cfg, ui)
+local function retryOffer(cfg, ui, history)
     local features = cfg.features or {}
     local web = cfg.enable_web_search == true
         or (cfg.enable_web_search == nil and features.enable_web_search == true)
-    local tools = BookToolRunner.shouldUse(cfg, ui)
+    local tools = BookToolRunner.shouldUse(cfg, ui, { chat = history })
     if not (web or tools) then return nil end
     return { web = web, tools = tools }
 end
@@ -6231,6 +6232,10 @@ if prune_book_text then
         if outline then consolidated_message = consolidated_message .. "\n\n" .. outline end
     end
     history:addUserMessage(consolidated_message, true, message_data.picture and { message_data.picture } or nil)
+    -- (how far the document's text in it goes, for the search of the replies)
+    if message_data.full_document and consolidated_message:find(message_data.full_document, 1, true) then
+        history:bringsText(message_data.full_document_reach)
+    end
 
     -- Attach chip (attach_plan.md §4): staged attachments follow the action's
     -- consolidated message as their own is_context message (gather-bundle
@@ -11083,6 +11088,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- Build consolidated message parts (no system/domain - they're in config.system now)
                     local parts = {}
                     local scope_attached = false  -- set by the book branch's Scope-chip block
+                    local part_in  -- (the part of the text that is in the message itself)
                     local passage_picture         -- the picture in place of a selection (its record)
                     -- What goes along by itself is no part of the question: added below
                     local along = configuration.features._session_scope_block
@@ -11219,7 +11225,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, sb.label)
                             table.insert(parts, sb.text)
                             table.insert(parts, "")
-                            require("koassistant.ui.book_part").tellCut(history, sb)
+                            part_in = sb
                         end
                     elseif configuration.features.is_general_context then
                         -- For general context, no initial context needed
@@ -11370,7 +11376,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, hsb.label)
                             table.insert(parts, hsb.text)
                             table.insert(parts, "")
-                            require("koassistant.ui.book_part").tellCut(history, hsb)
+                            part_in = hsb
                         end
                     end
 
@@ -11396,6 +11402,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- Create the consolidated message (sent to AI as context)
                     local consolidated_message = table.concat(parts, "\n")
                     history:addUserMessage(consolidated_message, true, passage_picture and { passage_picture } or nil)
+                    if part_in then require("koassistant.ui.book_part").tellChat(history, part_in) end
 
                     -- Attach chip (attach_plan.md §4): staged attachments ride as
                     -- their own is_context message — the gather-bundle wire

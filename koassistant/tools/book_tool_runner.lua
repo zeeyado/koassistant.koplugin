@@ -1261,17 +1261,37 @@ function BookToolRunner.oneConversation(config, opts)
         ModelConstraints.dispatchModel(config), web)
 end
 
+-- Whether a chat holds all of the open text that its search could read: it went along with one
+-- of the messages, whole or up to the reader's place, and they have not read on since.
+-- so_far: { messages = those a request takes along }, or { chat = the chat a reply is about to be
+-- sent in }, of which one that goes on without its stored context sends less.
+local function holdsAllText(config, ui, so_far)
+    local document = ui and ui.document
+    local pages = document and document.info and document.info.number_of_pages
+    if not so_far or not pages then return false end
+    local messages = so_far.messages or so_far.chat and require("koassistant.ui.data_access")
+        .sendableMessages(so_far.chat:getMessages(), config.features)
+    local upto = require("koassistant.request.message_history").textUpTo(messages, document.file, pages)
+    if not upto then return false end
+    return upto >= pages or resolveReadingScope(config, ui) == "current"
+        and upto >= (require("koassistant.request.context_extractor").currentPage(ui) or pages)
+end
+
 --- Whether a chat with no On or Off of its own searches: what the reader picked, for the
 --- open book or for all of them; where nobody picked anything, what it ships as. As shipped
 --- it is on only where the search is part of the answer (oneConversation): in two steps
 --- every message would pay one more request, those that need nothing from the text too, and
 --- that is the reader's to choose. And not on a server of the reader's own whose window for
---- the model is small or not known (ModelConstraints.ownServerRoom).
---- @param opts table|nil oneConversation's
+--- the model is small or not known (ModelConstraints.ownServerRoom). Nor in a chat that holds
+--- all the text there is to read: nothing is left to look up, and a request that begins with
+--- the search is another one to a provider's cache than the one before it, which had none: it
+--- would be paid for that whole text once more (B1154).
+--- @param opts table|nil oneConversation's, and what there is of the chat so far (holdsAllText's)
 --- @return boolean on
---- @return string|nil held  it ships as On and is off here for a reason of ours: "web" (in two
----   steps for the web search alone), "model" (in two steps whatever is on), "room" (the
----   window) or "refused" (the provider lately refused a message for its tools, as it seems)
+--- @return string|nil held  it ships as On and is off here for a reason of ours: "text" (the chat
+---   has it all), "web" (in two steps for the web search alone), "model" (in two steps whatever
+---   is on), "room" (the window) or "refused" (the provider lately refused a message for its
+---   tools, as it seems)
 function BookToolRunner.defaultOn(config, ui, opts)
     config = config or {}
     local on, chosen = BookSettings.resolveBookTools(ui and ui.doc_settings, config.features)
@@ -1280,7 +1300,9 @@ function BookToolRunner.defaultOn(config, ui, opts)
         local refused = refused_with_tools[modelKey(config)]
         local own_server, room = ModelConstraints.ownServerRoom(config.provider or config.default_provider,
             ModelConstraints.dispatchModel(config), config.features)
-        if refused and BookToolRunner._now() - refused < REFUSED_SECONDS then
+        if holdsAllText(config, ui, opts) then
+            held = "text"
+        elseif refused and BookToolRunner._now() - refused < REFUSED_SECONDS then
             held = "refused"
         elseif own_server and (room or 0) < ModelConstraints.LOOKUP_ROOM then
             held = "room"
@@ -1296,20 +1318,21 @@ end
 --- with where that one brings what it is to read (features._no_search_yet: an action's own
 --- request, a typed message with a part of the text; the window that shows its answer takes
 --- the mark off).
-function BookToolRunner.isOn(config, ui)
+--- @param opts table|nil defaultOn's
+function BookToolRunner.isOn(config, ui, opts)
     local features = config and config.features or {}
     -- (an action whose own request looks things up: gatherForAction, in_answer)
     if features._tool_task then return true end
     if features._no_search_yet then return false end
     if features._tools_active ~= nil then return features._tools_active == true end
-    return (BookToolRunner.defaultOn(config, ui))
+    return (BookToolRunner.defaultOn(config, ui, opts))
 end
 
 --- Whether this request searches the open book. Where the search is part of the answer a
 --- text on Ask is no reason against it: the question comes when the model first wants to
 --- look something up (run), and until then nothing of the text goes out. In two steps the
 --- text must be allowed by now. opts.offer: whether it would search, the text once allowed
---- (whoever asks for it before the send: asksFirst).
+--- (whoever asks for it before the send: asksFirst). opts.messages, opts.chat: defaultOn's.
 function BookToolRunner.shouldUse(config, ui, opts)
     local features = config and config.features or {}
     -- (the reader picked the search for this run, wherever it was started)
@@ -1318,7 +1341,7 @@ function BookToolRunner.shouldUse(config, ui, opts)
             or features._xray_chat_active == true) then
         return false
     end
-    if not BookToolRunner.isOn(config, ui) then return false end
+    if not BookToolRunner.isOn(config, ui, opts) then return false end
     local offer = opts and opts.offer or not task and BookToolRunner.oneConversation(config)
     return (BookToolRunner.sessionEligible(config, ui, { offer = offer }))
 end
@@ -1336,12 +1359,13 @@ end
 --- @param ui table|nil
 --- @param has table  what the window has: own = its own On or Off for the search (nil: it
 ---   follows the settings), web = the same for the web search, quick = Quick is on,
----   web_now = whether the message searches the web, where that is not what Quick leaves of web
+---   web_now = whether the message searches the web, where that is not what Quick leaves of web,
+---   chat = the chat a reply is sent in
 --- @return table {
 ---   eligible, reason = sessionEligible's (a text on Ask is offered),
 ---   on = whether the message searches the text,
 ---   by_quick = Quick turned it off (QuickPreset.shown),
----   held = nil | "web" | "model" | "room" | "refused": off for a reason of ours (defaultOn),
+---   held = nil | "text" | "web" | "model" | "room" | "refused": off for a reason of ours (defaultOn),
 ---   asks_first = the text is asked for before the message is sent (asksFirst) }
 function BookToolRunner.inNextMessage(to, ui, has)
     local QuickPreset = require("koassistant.request.quick_preset")
@@ -1360,7 +1384,7 @@ function BookToolRunner.inNextMessage(to, ui, has)
         -- (what Quick changes is told against the message as it would be without Quick)
         local web
         if by_quick then web = has.web == true and ModelConstraints.requestCanSearch(request) end
-        own, held = BookToolRunner.defaultOn(request, ui, { web = web })
+        own, held = BookToolRunner.defaultOn(request, ui, { web = web, chat = has.chat })
     end
     state.on, state.by_quick = QuickPreset.shown("tools", own, has.quick, features)
     if not by_quick then state.held = held end
@@ -1393,7 +1417,9 @@ end
 --- What the long press on the button says where the search is off for a reason of ours.
 --- @param held string|nil inNextMessage's
 function BookToolRunner.heldNote(held)
-    if held == "web" then
+    if held == "text" then
+        return _("Text is off: all the text the AI may read is in this chat already, so there is nothing to look up. A tap on Text turns it on anyway.")
+    elseif held == "web" then
         return _("Text is off because Web is on: with this model, searching both takes one more request for every message. A tap on Text turns it on anyway.")
     elseif held == "model" then
         return _("Text is off here: with this model, it takes one more request for every message. A tap on Text turns it on anyway.")
@@ -1486,7 +1512,7 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
     if send_cfg and not AnswerNow.searches(send_cfg) then
         send_cfg, send_messages = AnswerNow.withoutSearchWords(send_cfg, send_messages)
     end
-    local searches = BookToolRunner.shouldUse(send_cfg, ui)
+    local searches = BookToolRunner.shouldUse(send_cfg, ui, { messages = messages })
     -- What an action's request is to look up is that one send's: the chat that
     -- follows holds the same table (send_cfg may have one of its own)
     local task = features and features._tool_task
@@ -1500,6 +1526,7 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
             plugin = plugin,
             ui = ui,
             task = task,
+            has_text = holdsAllText(send_cfg, ui, { messages = messages }),
             lines = all_messages - own_messages,
             language_line = all_messages > with_place and send_messages[all_messages].content or nil,
             on_complete = callback,
@@ -1796,6 +1823,7 @@ local PLAN_WAIT_SECONDS = 60
 -- A request that searches the text, from its first message to the answer.
 -- params: { query_fn, messages, config, settings, plugin, ui, on_complete,
 --           task = an action's own search (gatherForAction, in_answer), or nil,
+--           has_text = the chat holds all there is to read (the reader turned the search on for it),
 --           lines = how many of the last messages are lines of ours (queryWith: the place,
 --           the answer's language), language_line = the text of the last one where it names
 --           the language: it stays the last thing a request says (B891), whatever is looked up }
@@ -1838,7 +1866,7 @@ function BookToolRunner.run(params)
     -- where it stays in the chat. (For an action gatherForAction has asked that.)
     local whole_text
     local function giveWhole()
-        if task or not in_two_steps and wholeTextAt(params.messages) then return nil end
+        if task or params.has_text or not in_two_steps and wholeTextAt(params.messages) then return nil end
         whole_text = wholeReadableText(tools, features, wholeTextFitsModel(config, params.messages))
         if whole_text then trace = { wholeTextTraceLine(whole_text) } end
         return whole_text

@@ -107,7 +107,8 @@ DocSettings.resolve = function() return ui.doc_settings end
 
 --- The question, asked. `opts` = provider, model, web, features, offer (a run that may leave its
 --- window), messages, on_ask (the book's text is on Ask), as_shipped (the reader picked neither On
---- nor Off for Text Search), goes_on (the chat before: its settings and what its book holds stay).
+--- nor Off for Text Search), goes_on (the chat before: its settings and what its book holds stay),
+--- chat (more messages will follow, so its requests are kept in a provider's cache).
 local function ask(scripts, opts)
     opts = opts or {}
     H.start(scripts)
@@ -121,7 +122,7 @@ local function ask(scripts, opts)
     for key, value in pairs(opts.features or {}) do features[key] = value end
     if opts.goes_on then features = opts.goes_on.cfg.features end
     local cfg = { provider = opts.provider or "deepseek", model = opts.model or "deepseek-flash", api_params = {},
-        system = { text = "Be brief.", one_shot = true }, enable_web_search = opts.web == true, features = features }
+        system = { text = "Be brief.", one_shot = not opts.chat or nil }, enable_web_search = opts.web == true, features = features }
     local run = { cfg = cfg, answers = 0, messages = opts.messages or { { role = "user", content = "Who wrote it?" } } }
     if opts.offer then
         run.offer = BackgroundTasks.offer({ kind = "chat", title = "A chat" })
@@ -292,6 +293,85 @@ TestRunner:test("Claude: each message of a chat reads the conversation before it
     openText(TWO_PAGES)
     TestRunner:assertEqual(table.concat(read, " | "), "nothing, then all of the last request"
         .. " | Question 1, then all of the last request | Question 2 | Question 3, then all of the last request | Question 4")
+end)
+
+-- A chat with Claude that starts with the open text, from its first page to `page`; then each
+-- entry of `replies` = { the words that answer it, tapped = the reader's tap on Text, page = the
+-- page they are on by then, asks = what the model looks up first, features }. Returns the bodies
+-- in the order they went out, and the runs.
+local function chatWithText(page, replies)
+    local MessageHistory = require("koassistant.request.message_history")
+    local cache, chat, at = require("claude_cache").new(), MessageHistory:new(), ui.view.state.page
+    local sent, runs = {}, {}
+    local function send(said, how)
+        ui.view.state.page = how.page or 2
+        local features = { spoiler_free_chat = how.open ~= true, tool_whole_text = how.whole }
+        features._no_search_yet, features._tools_active = how.first, how.tapped
+        local answer = { { claude({ claudeSays(said) }, "end_turn") } }
+        local run = ask(how.asks and { { { claude({ claudeAsks("toolu_1", how.asks) }, "tool_use") } }, answer } or { answer },
+            { provider = "anthropic", model = "claude-haiku-5-5", messages = chat:getMessages(), as_shipped = true, chat = true, features = features })
+        H.advance(20)
+        chat:addAssistantMessage(run.answer, "m", run.reasoning, nil, run.found)
+        for _idx, request in ipairs(wire) do
+            sent[#sent + 1] = { body = request.body, tools = request.body.tools ~= nil, read = cache:send(request.body).upto }
+        end
+        runs[#runs + 1] = run
+    end
+    chat:addUserMessage("Text of the work:\n" .. table.concat(TWO_PAGES, " ", 1, page), true)
+    chat:bringsText({ file = "/books/open.pdf", page = page, pages = 2 })
+    chat:addUserMessage("Who is she?", false)
+    send("A guest.", { first = true, open = replies.open })
+    for _idx, how in ipairs(replies) do
+        chat:addUserMessage(how[2] or "And then?", false)
+        how.open = replies.open
+        send(how[1], how)
+    end
+    ui.view.state.page = at
+    return sent, runs, chat
+end
+
+TestRunner:test("a chat that has all there is to read: its replies bring no search, and what went before is read back (B1154)", function()
+    local Constants = require("koassistant.core.constants")
+    local shipped = Constants.TEXT_SEARCH_DEFAULT
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local function row(sent)
+        local out = {}
+        for i, request in ipairs(sent) do
+            out[i] = (request.tools and "search" or "plain") .. ", back: " .. (request.read and request.read:sub(1, 11) or "nothing")
+        end
+        return table.concat(out, " | ")
+    end
+    local sent = chatWithText(2, { { "She left.", "And then?" }, { "Nobody knows.", "Why?" } })
+    TestRunner:assertEqual(row(sent), "plain, back: nothing | plain, back: Who is she? | plain, back: And then?")
+    -- up to the reader's page, and they read on behind the window: there is something to look up again
+    openText({ TWO_PAGES[1], TWO_PAGES[2], "A kite rose." })
+    ui.document.info.number_of_pages = 2
+    sent = chatWithText(1, { { "She left.", "And then?", page = 1 }, { "In the garden.", "Where?", page = 2 } })
+    TestRunner:assertEqual(row(sent), "plain, back: nothing | plain, back: Who is she? | search, back: nothing")
+    openText(TWO_PAGES)
+    -- a tap on Text: the search, as before
+    sent = chatWithText(2, { { "In a letter.", "Where is that said?", tapped = true, asks = "letter" } })
+    TestRunner:assertEqual(row({ sent[1], sent[2] }), "plain, back: nothing | search, back: nothing", "the text is paid for once more")
+    TestRunner:assertTrue(sent[3].tools and sent[3].read ~= nil, "from there on it is read back")
+    TestRunner:assertTrue(has(dump(sent[3].body.messages), "Daisy was mentioned in a letter. The garden")
+        and has(dump(sent[3].body.messages), "tool_result"), "what the lookup found goes back beside the text")
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+end)
+
+TestRunner:test("Text tapped on in such a chat: what is looked up goes back, never the whole text once more", function()
+    local Constants = require("koassistant.core.constants")
+    local shipped = Constants.TEXT_SEARCH_DEFAULT
+    Constants.TEXT_SEARCH_DEFAULT = true
+    -- (tool_whole_text nil: as shipped, a short text is given whole at the first lookup)
+    local function times(page)
+        local sent, runs = chatWithText(page, { { "In a letter.", "Where?", tapped = true, asks = "letter", whole = true } })
+        local said = dump(sent[#sent].body.messages)
+        return select(2, said:gsub("The garden path curved", "")), runs[2].found.book_tools
+    end
+    local copies, found = times(2)
+    TestRunner:assertEqual(copies, 1, "the chat's own")
+    TestRunner:assertEqual(found.whole_text or false, false)
+    Constants.TEXT_SEARCH_DEFAULT = shipped
 end)
 
 TestRunner:test("a question that needs nothing looked up is one request", function()

@@ -1189,6 +1189,43 @@ local function runWireMessagesTests()
             "user:who is she | assistant:The keeper. | user:since when")
     end)
 
+    TestRunner:test("how far a chat holds the text its messages brought: in memory, by the pages of now", function()
+        local h = MessageHistory:new(nil, nil)
+        local FILE = "/books/open.epub"
+        local function upto(pages, file, messages)
+            return MessageHistory.textUpTo(messages or h:getMessages(), file or FILE, pages or 100)
+        end
+        TestRunner:assertEqual(MessageHistory.textUpTo(nil, FILE, 100), nil)
+        h:addUserMessage("a question", true)
+        h:bringsText(nil)
+        TestRunner:assertEqual(upto(), nil, "a message that brought none")
+        h:addUserMessage("the text up to page 40", true)
+        h:bringsText({ file = FILE, page = 40, pages = 100 })
+        TestRunner:assertEqual(upto(), 40)
+        TestRunner:assertEqual(upto(120), nil, "laid out anew since: page 40 is another one")
+        TestRunner:assertEqual(upto(100, "/books/other.epub"), nil)
+        TestRunner:assertEqual(upto(100, nil, { h:getMessages()[1] }), nil, "a request that leaves that message out")
+        h:addAssistantMessage("an answer", "m")
+        for _idx, page in ipairs({ 60, 20 }) do
+            h:addUserMessage("the text again", true)
+            h:bringsText({ file = FILE, page = page, pages = 100 })
+        end
+        TestRunner:assertEqual(upto(), 60, "the furthest of them")
+        h:removeLastUserMessage()
+        h:removeLastUserMessage()
+        TestRunner:assertEqual(upto(), 40, "one that was taken out again counts no more")
+        local saved = {}
+        for i, message in ipairs(h:getMessages()) do
+            saved[i] = {}
+            for key, value in pairs(message) do
+                TestRunner:assertEqual(key == "brought" or key == "reach", false, "nothing of it is in the message")
+                saved[i][key] = value
+            end
+        end
+        TestRunner:assertEqual(upto(100, nil, MessageHistory:fromSavedMessages(saved, "m"):getMessages()), nil,
+            "a chat read back from the history")
+    end)
+
     TestRunner:test("a chat sent without its stored context keeps its question", function()
         -- DataAccess.sendableMessages took the context messages out first
         local h = freeformChat("how are you today")
