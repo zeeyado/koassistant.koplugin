@@ -840,7 +840,8 @@ BookSettings.KEY_IMAGE_LAYOUT = "koassistant_book_image_layout"
 -- Per-book Read Pages as Images (B1039): whether a long press on this
 -- book's pages picks from the picture of the page (koassistant/ui/page_hold.lua), in
 -- place of the choice for all books (features.page_hold). The
--- value of one of PageHold.CHOICES. Unset, the book follows that choice.
+-- value of one of PageHold.CHOICES. Unset, the book follows its group's, its
+-- folder's, then that choice. A group and a folder can hold one.
 BookSettings.KEY_PAGE_HOLD = "koassistant_book_page_hold"
 
 -- Until v0.26.0 Storyboard and Map or diagram were two entries of the Style
@@ -2953,28 +2954,36 @@ local function globalPageHold(features)
     return (pageHoldChoice(features and features.page_hold) or pageHoldChoice("off")).value
 end
 
---- Whether a long press on a book's pages picks from the picture of the page: the
---- book's own choice, else the one for all books.
+--- Whether a long press on a book's pages picks from the picture of the page: what
+--- somebody chose for the book, its group or its folder, else the one for all books.
 -- @return string the value of one of PageHold.CHOICES
--- @return string whose it is: "book" | "global"
+-- @return string whose it is: "book" | "group" | "folder" | "global"
+-- @return string|nil the group's id, or the folder
 function BookSettings.resolvePageHold(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
-    local own = doc_settings and pageHoldChoice(doc_settings:readSetting(BookSettings.KEY_PAGE_HOLD))
-    if own then return own.value, "book" end
-    return globalPageHold(features), "global"
+    local choice = doc_settings and pageHoldChoice(doc_settings:readSetting(BookSettings.KEY_PAGE_HOLD))
+    if not choice then return globalPageHold(features), "global" end
+    local layer, source = BookSettings.layerOf(doc_settings, BookSettings.KEY_PAGE_HOLD)
+    return choice.value, layer == "own" and "book" or layer, source
 end
 
---- Row label for Read Pages as Images: the book's own choice, or the one
---- for all books that it follows.
+--- A choice of Read Pages as Images in words.
+function BookSettings.pageHoldLabel(value)
+    return (pageHoldChoice(value) or pageHoldChoice("off")).label
+end
+
+--- Row label for Read Pages as Images: the book's own choice, or the one it follows.
 -- @return string
 function BookSettings.pageHoldRowLabel(doc_settings, features)
-    local value, layer = BookSettings.resolvePageHold(doc_settings, features)
-    local label = pageHoldChoice(value).label
-    return layer == "book" and label or T(_("Follow global (%1)"), label)
+    local value, layer, source = BookSettings.resolvePageHold(doc_settings, features)
+    local label = BookSettings.pageHoldLabel(value)
+    if layer == "global" then return T(_("Follow global (%1)"), label) end
+    return layerLabel(layer, source, label) or label
 end
 
---- Read Pages as Images picker (For this book ↔ Global), Book Settings'
---- row. Turned on while KOReader's Long-press on text is on "Do nothing", it says so.
+--- Read Pages as Images picker (For this book ↔ Global), Book Settings' row and a
+--- group's or a folder's. Turned on while KOReader's Long-press on text is on "Do
+--- nothing", it says so.
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showPageHoldPicker(opts)
     local plugin, on_close = opts.plugin, opts.on_close

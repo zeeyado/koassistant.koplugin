@@ -2991,6 +2991,35 @@ TestRunner:test("its row says the book's choice, or the one it follows", functio
     BookSettings.resetBook(ds)
     TestRunner:assertEqual(BookSettings.resolvePageHold(ds, nil), "off", "the reset removes it")
 end)
+-- a book whose value comes from `layer` ("group", "folder"), as its store says it
+local function givenBy(layer, source, value)
+    return {
+        readSetting = function(_self, key) return key == KPH and value or nil end,
+        readRaw = function() return nil end,
+        lookup = function(_self, key) if key == KPH then return value, layer, source end end,
+    }
+end
+TestRunner:test("a group's or a folder's choice counts for its books, before the one for all (B108)", function()
+    local value, layer, source = BookSettings.resolvePageHold(givenBy("folder", "/books/Scans", "no_text"), { page_hold = "always" })
+    TestRunner:assertEqual(value .. " " .. layer .. " " .. source, "no_text folder /books/Scans")
+    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(givenBy("folder", "/books/Scans", "no_text"), {}),
+        "Follow folder Scans (Pages without text)")
+    local BookGroups = require("koassistant.books.book_groups")
+    local saved = BookGroups.byId
+    BookGroups.byId = function(id) return { id = id, name = "Comics", books = {} } end
+    local ok, label = pcall(BookSettings.pageHoldRowLabel, givenBy("group", "g1", "off"), { page_hold = "always" })
+    BookGroups.byId = saved
+    TestRunner:assertEqual(ok and label, "Follow group Comics (Off)", "off for a group while it is on for all")
+end)
+TestRunner:test("a group and a folder can hold it: its key, its name and its value's words", function()
+    local GroupSettings = require("koassistant.books.group_settings")
+    local found = false
+    for _i, key in ipairs(GroupSettings.keys()) do found = found or key == KPH end
+    TestRunner:assertEqual(found, true)
+    TestRunner:assertEqual(GroupSettings.keyLabel(KPH), "Read pages as images")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KPH, "always", {}), "Every page")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KPH, nil, {}), "not set")
+end)
 TestRunner:test("its list, for the book and for all: turned on, KOReader's own setting is asked about before the list goes back", function()
     withStyleDialogs(function(seen)
         local ds = presetDs({})

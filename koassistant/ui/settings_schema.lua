@@ -2343,7 +2343,7 @@ local SettingsSchema = {
                 {
                     items = {
                         {
-                            -- (B1039, koassistant/ui/page_hold.lua: a book can have its own,
+                            -- (B1039, koassistant/ui/page_hold.lua: a book, a group and a folder can have their own,
                             -- BookSettings.resolvePageHold)
                             id = "page_hold",
                             type = "dropdown",
@@ -2354,7 +2354,7 @@ local SettingsSchema = {
                             on_change = function(new_value, plugin)
                                 if new_value ~= "off" then plugin:warnIfLongPressBlocks("page") end
                             end,
-                            help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the image of the page, as Select from Page Image does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the figure or the table there, or a frame you drag.\n\nPages without text: only where KOReader finds none. Every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
+                            help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the image of the page, as Select from Page Image does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the figure or the table there, or a frame you drag.\n\nPages without text: only where KOReader finds none. Every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book, a group or a folder can have its own choice, in its settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book, its group or its folder has this turned on."),
                         },
                         {
                             -- (B1100; Pictures.keptModel, Pictures.modelFor)

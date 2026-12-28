@@ -1,8 +1,8 @@
 --[[--
 A long press in the book that picks from the picture of the page, as Select from Page Image
 does on a screen of its own (B1039): for a scan, whose pages hold no text, and for a
-PDF whose text comes out wrong. The reader turns it on for a book or for all of them
-(Read Pages as Images; BookSettings.resolvePageHold).
+PDF whose text comes out wrong. The reader turns it on for a book, a group, a folder or
+for all books (Read Pages as Images; BookSettings.resolvePageHold).
 
 The finger does what it does on a page with text. The word under it is marked, with
 the finger kept down everything up to another word, and when it lifts the menu opens
@@ -25,7 +25,7 @@ local _ = require("koassistant.core.gettext")
 
 local PageHold = {}
 
---- What the reader picks from, for all books and for one.
+--- What the reader picks from, at every one of these places.
 PageHold.CHOICES = {
     { value = "off", label = _("Off") },
     { value = "no_text", label = _("Pages without text") },
@@ -33,10 +33,11 @@ PageHold.CHOICES = {
 }
 
 --- Whether a long press on a page is ours, pure.
---- @param state table { mode = the value of one of CHOICES, by_book = the book itself
----   holds it, disabled = KOReader's Long-press on text is on "Do nothing", select_mode =
----   KOReader waits for the end of a highlight, reflow = it shows the page's text laid out
----   anew, panel_zoom = its Panel zoom is on, has_text = function: it finds text there }
+--- @param state table { mode = the value of one of CHOICES, by_book = it was said of
+---   the book, its group or its folder, not of all books, disabled = KOReader's
+---   Long-press on text is on "Do nothing", select_mode = KOReader waits for the end of a
+---   highlight, reflow = it shows the page's text laid out anew, panel_zoom = its Panel
+---   zoom is on, has_text = function: it finds text there }
 function PageHold.takes(state)
     if state.mode == "off" or state.disabled or state.select_mode or state.reflow then return false end
     -- (Panel zoom is on as shipped for comics: a choice for all books leaves them as they are)
@@ -58,7 +59,7 @@ end
 
 --- What the reader has it on for the open book: the value of one of CHOICES.
 --- @return string mode
---- @return string layer  who says so ("book", ..)
+--- @return string layer  who says so ("global" = the choice for all books)
 function PageHold.mode(plugin)
     return require("koassistant.books.book_settings").resolvePageHold(
         bookOf(plugin.ui), plugin.settings:readSetting("features"))
@@ -70,7 +71,7 @@ local function stateOf(plugin, page)
     local hl, doc = ui.highlight, ui.document
     local mode, layer = PageHold.mode(plugin)
     return {
-        mode = mode, by_book = layer == "book", disabled = hl.view.highlight.disabled,
+        mode = mode, by_book = layer ~= "global", disabled = hl.view.highlight.disabled,
         select_mode = hl.select_mode, reflow = doc.configurable.text_wrap == 1, panel_zoom = hl.panel_zoom_enabled,
         has_text = function() return require("koassistant.request.fixed_page").hasText(doc, page) end,
     }
@@ -78,7 +79,7 @@ end
 
 --- Whether a selection without words (main.lua: _saidNoText) was made where this would
 --- have taken the touch, and nobody has said yet whether it should: the page has no text,
---- and it is off for all books.
+--- and it is off for all books, with no word about this one, its group or its folder.
 --- @param selected table|nil  KOReader's selected_text
 function PageHold.isFor(plugin, selected)
     local ui = plugin.ui

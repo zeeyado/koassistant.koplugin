@@ -418,14 +418,14 @@ local function bypassRow(id)
     end
 end
 
--- (a book's own value counts in a PDF or a DjVu alone)
+-- (what is said of a book, its group or its folder counts in a PDF or a DjVu alone)
 local pageHoldRow = dial(_("Read Pages as Images"), function(ctx)
     local value, layer = BookSettings().resolvePageHold(bookOf(ctx), ctx.features)
     local text
     for _idx, choice in ipairs(require("koassistant.ui.page_hold").CHOICES) do
         if choice.value == value then text = choice.label end
     end
-    if layer == "book" then text = withPlace(ctx, text, BookSettings().KEY_PAGE_HOLD) end
+    if layer ~= "global" then text = withPlace(ctx, text, BookSettings().KEY_PAGE_HOLD) end
     return value ~= "off" and ctx.plugin:_longPressBlocks("page") and T(_("%1 (not running)"), text) or text
 end, function(ctx, done)
     BookSettings().showPageHoldPicker({ plugin = ctx.plugin,

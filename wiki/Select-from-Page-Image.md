@@ -43,6 +43,7 @@ In a scanned book you may want this for every word you look up. Turn on **Read P
 It is for PDF, DjVu and comics, and off until you turn it on. With the book open, hold **Select from Page Image** in Quick Actions and tap **Read pages as images**: the list has a tab for this book and one for all books (**Global**). The same choice is in other places too:
 
 - **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Read pages as images**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
+- **For a shelf of scans:** the same row in the settings of a [folder](Book-Settings-and-Book-Hub#folder-settings) or a [group](Book-Groups-and-Series#group-settings). A book's own choice counts first.
 - **For all books:** **Settings → Text Selection → Select from Page Image → Read Pages as Images**, or the row of the same name behind [Text Selection](Setup-Gestures-and-Panels#text-selection) on the Quick Settings panel.
 
 **Pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **Every page** is for a book whose text comes out as the wrong letters.
@@ -55,7 +56,7 @@ Your finger does what it does on a page with text: long-press a word to take it,
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif" width="360" alt="A sentence on a scanned page of an Arabic book is selected from its first word to its last, Translate is tapped in the menu, and the English opens under the sentence, which has a line around it"></a><br>
 <sub>A sentence in a scanned Arabic book, translated in place. KOAssistant 0.27.0</sub>
 
-While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself. It also stays KOReader's while KOReader reflows the page.
+While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself, its group or its folder. It also stays KOReader's while KOReader reflows the page.
 
 ## What you can do with it
 
