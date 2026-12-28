@@ -663,7 +663,7 @@ TestRunner:test("the page of all panels is one of the lists that say what stands
     p:showPanels()
     page().onLeftButtonTap()
     local seen = rows()
-    TestRunner:assertTrue(seen:find("^Manage Actions → / = / Highlight Menu → / ") ~= nil and seen:find("/ (Panels) /", 1, true) ~= nil, seen)
+    TestRunner:assertTrue(seen:find("^Manage Actions → / = / Highlight Menu Buttons → / ") ~= nil and seen:find("/ (Panels) /", 1, true) ~= nil, seen)
     TestRunner:assertTrue(seen:find("/ How to Use a Panel / = / Quick Settings$") ~= nil, seen)
     ui:tap("How to Use a Panel")
     TestRunner:assertEqual(ui:top().text, PanelEditor.HELP)

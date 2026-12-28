@@ -405,7 +405,7 @@ TestRunner:test("a word held on the page: the popup beside it, KOReader keeping 
     TestRunner:assertTrue(o.keep ~= nil, "the + to keep it")
     TestRunner:assertEqual(o.turn.index, 1)
     TestRunner:assertEqual(o.turn.count, 2, "two dictionaries to turn through")
-    TestRunner:assertEqual(o.viewer.compact_view, true, "drawn by a dictionary window (Text Mode for Dictionary)")
+    TestRunner:assertEqual(o.viewer.compact_view, true, "drawn by a dictionary window (Dictionary Settings' Plain Text)")
     TestRunner:assertEqual(o.viewer.configuration.features.minimal_buttons, true)
     TestRunner:assertEqual(log.dismissed, 0, "KOReader's showDict takes its 'Looking up' notice away (install)")
     TestRunner:assertEqual(log.cleared, 0, "the word stays selected")

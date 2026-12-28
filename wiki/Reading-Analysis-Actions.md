@@ -15,7 +15,7 @@ Most of these actions read your own reading data, so they need the matching sett
 | **X-Ray** | Book text up to your current position | Book text (required; asked the first time). Highlights are only listed locally on entry pages; nothing extra is sent |
 | **X-Ray (Simple)** | AI training knowledge + reading progress | None |
 | **Recap** | Book text up to your current position, or AI knowledge (your choice), + your highlights | Book text (for extracted text), Highlights |
-| **Analyze Notes** | Your highlights and annotations, plus the book's notebook and summary when allowed | Highlights (required); your notes need Annotation notes, the notebook Notebook |
+| **Analyze Notes** | Your highlights and annotations, plus the book's notebook and summary when allowed | Highlights (required); your notes need Notes, the notebook Notebook |
 | **Main Points** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
 | **Key Arguments** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
 | **Counterarguments** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
@@ -27,12 +27,12 @@ Most of these actions read your own reading data, so they need the matching sett
 | **Document Summary** | The entire document or a section (your choice) | Book text (required) |
 | **About** | AI training knowledge (+ web search when it is on) | None |
 | **Suggest from Library** | Library catalog + current book + reading progress | Library Scan (required) + a folder ticked for the run |
-| **Next Read** | Library catalog + engagement groups (recently finished, stalled, briefly started) | Library Scan (required) + a folder ticked for the run; Reading habits (optional, adds engagement data) |
-| **Discover New** | Library catalog + engagement groups (deep reads, recently finished) | Library Scan (required) + a folder ticked for the run; Reading habits (optional) |
-| **Analyze Library** | Library catalog + all engagement groups | Library Scan (required) + a folder ticked for the run; Reading habits (optional) |
-| **Challenge My Taste** | Library catalog + engagement groups (deep reads, stalled, briefly started) | Library Scan (required) + a folder ticked for the run; Reading habits (optional) |
+| **Next Read** | Library catalog + engagement groups (recently finished, stalled, briefly started) | Library Scan (required) + a folder ticked for the run; Reading statistics (optional, adds engagement data) |
+| **Discover New** | Library catalog + engagement groups (deep reads, recently finished) | Library Scan (required) + a folder ticked for the run; Reading statistics (optional) |
+| **Analyze Library** | Library catalog + all engagement groups | Library Scan (required) + a folder ticked for the run; Reading statistics (optional) |
+| **Challenge My Taste** | Library catalog + engagement groups (deep reads, stalled, briefly started) | Library Scan (required) + a folder ticked for the run; Reading statistics (optional) |
 
-The last four are library actions: see [Contexts and Chat](Contexts-and-Chat) for library mode and [Privacy and Data](Privacy-and-Data) for what each setting shares. Suggest from Library shows its scan folders to tick before it runs ([the folder window](Privacy-and-Data#the-folder-window)); the four library actions use the folders ticked in the library dialog's **Library Scan ▾**.
+The last four are library actions: see [Contexts and Chat](Contexts-and-Chat) for library mode and [Privacy and Data](Privacy-and-Data) for what each setting shares. Suggest from Library shows its folders to tick before it runs ([the folder window](Privacy-and-Data#the-folder-window)); the four library actions use the folders ticked in the library dialog's **Library Scan ▾**.
 
 These actions don't get your reading data unless you allow it: each kind is asked for the first time an action wants it (the question names the action, the provider and the amount), and your answer can be kept for the book. With book text set to Never, an action with source selection has only **AI knowledge only** available; the other actions fall back to the AI's training knowledge, with a "*Response generated without: ...*" notice in the chat. X-Ray, Document Summary and Document Analysis are the exception: they are refused, with a message that names where the value comes from and a button to it (the book's Privacy & Data screen, or the settings), and for X-Ray the message points to X-Ray (Simple) instead. A result you generated earlier stays viewable after you set the text to Never, but you cannot regenerate or redo it.
 
@@ -45,7 +45,7 @@ Highlight actions use text extraction too: **Explain in Context** and **Analyze 
 ## Where to find them
 
 - **Quick Actions panel:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz and Suggest from Library, in that order, by default.
-- **The book's input dialog** (Chat/Action) lists several of them; **Show More Actions…** shows the rest.
+- **The book's Chat/Action window** lists several of them; **Show More Actions…** shows the rest.
 - **File browser:** long-press a book. About is one of the long-press buttons by default, and Chat/Action lists the actions that work without opening the book (see [Reading mode and the file browser](#reading-mode-and-the-file-browser)).
 
 You can add any of them to Quick Actions, the file browser or a gesture: see [Actions and Menus](Actions-and-Menus). An action that already has a saved result opens a popup first, to view it, bring it up to date or run it anew: see [Artifacts and Caching](Artifacts-and-Caching).
@@ -83,7 +83,7 @@ A comprehensive summary that keeps the key details, arguments and structure and 
 A deep analysis suited to the document's type and purpose: the core thesis, argument or narrative, how the ideas are organized, the key insights, findings or themes, the intended audience and context, and strengths and areas for improvement. It is saved as the **Analysis** artifact; custom actions can reference it with `{analyze_cache_section}`.
 
 - It requires the book's text (asked the first time; refused under Never) and reads the entire document or a section.
-- It is in neither Quick Actions nor the input dialog's list by default: run it from **Show More Actions…** in the book's input dialog, or add it where you want it.
+- It is in neither Quick Actions nor the Chat/Action window's list by default: run it from **Show More Actions…** in the book's Chat/Action window, or add it where you want it.
 - It follows your reasoning setting (unlike X-Ray, it has no reasoning pin). On short, dense works more reasoning can noticeably improve it: see [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## About
@@ -94,13 +94,13 @@ An overview of the work from the AI's own knowledge: what it is about (the premi
 - It uses web search when web search is on, for current information.
 - It runs with reasoning off, and the result is saved as an artifact.
 
-For a paper, About writes a research overview instead: see [Types of Text](Types-of-Text#papers). About is not the per-book **Book info** setting, which decides how much of the book's identity rides along with every request ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The two do meet: with Book info set to None (**Settings → Privacy & Data → Book info**, or the book's own value in Book Settings → Privacy & Data), About cannot run, because it answers only from what the AI knows about the book, and it says it cannot run without the title. X-Ray (Simple) and the other AI-knowledge actions, such as Find Similar, About Author, Historical Context and Reviews, do the same; the actions that read the book's text, your highlights or a saved summary still run.
+For a paper, About writes a research overview instead: see [Types of Text](Types-of-Text#papers). About is not the per-book **Book information** setting, which decides how much of the book's identity rides along with every request ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The two do meet: with Book information set to None (**Settings → Privacy & Data → Book information**, or the book's own value in Book Settings → Privacy & Data), About cannot run, because it answers only from what the AI knows about the book, and it says it cannot run without the title. X-Ray (Simple) and the other AI-knowledge actions, such as Find Similar, About Author, Historical Context and Reviews, do the same; the actions that read the book's text, your highlights or a saved summary still run.
 
 ## Analyze Notes
 
 Looks at you as a reader, through your highlights and notes, rather than summarizing the work: the kinds of passages that catch your attention, the threads you seem to be tracking and connections between highlights you may not have noticed, what your notes reveal about how your thinking is evolving, the questions you seem to be asking, and suggestions (parts to revisit, themes to watch for, connections to other works). It is asked not to reveal anything beyond your reading position, and while spoiler protection is on, a run up to your position sends only the highlights and notes from the pages up to the one you are on; the complete run sends them all ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)).
 
-- It needs your highlights: it asks the first time and is refused when Highlights is set to Never (Never for highlights is Never for notes too). With highlights only, it works from the highlighted passages; your notes reach it when annotation notes are allowed.
+- It needs your highlights: it asks the first time and is refused when Highlights is set to Never (Never for highlights is Never for notes too). With highlights only, it works from the highlighted passages; your notes reach it when notes are allowed.
 - When the notebook is allowed it also reads the book's notebook. When the book has a Document Summary and the book's text is allowed, it sends the summary too, so the AI knows what your notes are about.
 - It reads the book's sidecar files, so it also runs from the file browser.
 - The result is saved as an artifact; run it again as you add notes.
@@ -209,7 +209,7 @@ It skips books you haven't started and books past 95%. For a book with no record
 
 When you reach the end of a book, KOAssistant offers to suggest what to read next from your library ("Would you like an AI suggestion for what to read next from your library?"), just after KOReader's own end-of-book popup. **Suggest** runs **Suggest from Library**, which suggests three to five books you already own, based on the book you are reading and your reading patterns.
 
-- **Settings → Reading & Library → Suggest Next Read on Finish** (default: On). It is offered unless Library Scan is set to Never for your provider (a trusted provider follows its own value), and only when you have a default scan folder or have added a folder on the fly before. **Suggest** runs Suggest from Library, which shows its [folder window](Privacy-and-Data#the-folder-window) (on Ask it is also the question). The settings are **Settings → Reading & Library → Library Scan** and **Default Scan Folders**.
+- **Settings → Reading & Library → Suggest Next Book at End of Book** (default: On). It is offered unless Library Scan is set to Never for your provider (a trusted provider follows its own value), and only when you have a library folder or have added a folder on the fly before. **Suggest** runs Suggest from Library, which shows its [folder window](Privacy-and-Data#the-folder-window) (on Ask it is also the question). The settings are **Settings → Reading & Library → Library Scan** and **Library Folders**.
 - When the book's last chapter has a quiz to offer, the quiz takes the end-of-book moment and the suggestion is skipped that time.
 
 Suggest from Library is also an ordinary book action, in Quick Actions by default. It sends your library catalog (title, author, series when it has one, reading status, and progress for books you are reading or have on hold; last-read dates only order the list and are not sent): see [Privacy and Data](Privacy-and-Data).
@@ -239,14 +239,14 @@ Custom actions using `{book_text}`, `{full_document}` or `{page_text}` need read
 
 ## Models and reasoning
 
-- X-Ray, About, Quiz, Suggest from Library and Next Read run with reasoning off in their own settings; the others follow your reasoning setting (**Settings → How the AI Answers → Reasoning**). An action's own setting outranks your reasoning stance.
+- X-Ray, About, Quiz, Suggest from Library and Next Read run with reasoning off in their own settings; the others follow your reasoning setting (**Settings → AI Answers → Reasoning**). An action's own setting outranks your reasoning stance.
 - To change that, or to tie an action to its own provider and model (a stronger model for Document Analysis while a fast one handles everything else, for example), open **Settings → Actions & Prompts → Manage Actions**, hold the action and change **Reasoning** or **Model** on its page. See [Actions and Menus](Actions-and-Menus#an-actions-page).
 
 ## Related
 
 - [Using X-Ray](Using-X-Ray): X-Ray, X-Ray (Simple), section X-Rays and hidden flows.
 - [Artifacts and Caching](Artifacts-and-Caching): saved results, the View / Update / Redo popup, incremental updates, the summary as a source.
-- [Contexts and Chat](Contexts-and-Chat): the scope and source popup, the input dialog, library mode.
+- [Contexts and Chat](Contexts-and-Chat): the scope and source popup, the Chat/Action window, library mode.
 - [Privacy and Data](Privacy-and-Data): what each sharing setting sends.
 - [Types of Text](Types-of-Text): how these actions change for papers.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): the per-book quiz settings beside every other per-book setting.

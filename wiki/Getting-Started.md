@@ -130,7 +130,7 @@ That's it: you're up and running. To check a key without opening a book, **Setti
 
 ## 6. Choose What You Share (Optional)
 
-Your highlights, notes, notebook, the book's text, your library scan and your reading habits are not sent unasked: the first time an action wants one of them, KOAssistant shows what it is about to send and to whom, and you answer **Allow once** or **Allow for this book**. **Settings → Privacy & Data** holds one value per kind (Ask, Allow or Never); [Privacy and Data](Privacy-and-Data) explains every option.
+Your highlights, notes, notebook, the book's text, your library scan and your reading statistics are not sent unasked: the first time an action wants one of them, KOAssistant shows what it is about to send and to whom, and you answer **Allow once** or **Allow for this book**. **Settings → Privacy & Data** holds one value per kind (Ask, Allow or Never); [Privacy and Data](Privacy-and-Data) explains every option.
 
 > **Quick option:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included (X-Ray needs it, for one; it raises token costs). **Block everything** is the other end.
 
@@ -139,7 +139,7 @@ Your highlights, notes, notebook, the book's text, your library scan and your re
 - **Set up the panels and gestures:** [Setup, Gestures and Panels](Setup-Gestures-and-Panels) has the Setup Wizard, a checklist for your first ten minutes, the Quick Settings and Quick Actions panels, and gestures.
 - **Learn the ways to ask:** [Contexts and Chat](Contexts-and-Chat) covers highlights, a whole book, your library, and general chats.
 - **Explore X-Ray:** [Using X-Ray](Using-X-Ray) builds a browsable guide to your book.
-- **Prefer a minimal footprint?** KOAssistant is designed to stay out of your way. Its main menu is one row in KOReader's Tools menu, and every default integration (file browser buttons, highlight menu items, the dictionary popup, gesture actions) can be turned off in **Settings → Menus & Buttons**; see [Actions and Menus](Actions-and-Menus). Use only what you need.
+- **Prefer a minimal footprint?** KOAssistant is designed to stay out of your way. Its main menu is one row in KOReader's Tools menu, and every default integration (file browser buttons, highlight menu items, the dictionary window, gesture actions) can be turned off in **Settings → Menus & Buttons**; see [Actions and Menus](Actions-and-Menus). Use only what you need.
 - **Look something up:** [Settings Reference](Settings-Reference) lists every row of the menu.
 
 ## Related

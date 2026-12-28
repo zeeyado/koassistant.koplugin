@@ -6,8 +6,8 @@ S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic, 
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose(12)
 
--- Settings → How the AI Answers → Reasoning → Per-model reasoning, one provider's list
-S.menuPath({ "KOAssistant", "How the AI Answers", "Reasoning", "Per-model reasoning" })
+-- Settings → AI Answers → Reasoning → By Model, one provider's list
+S.menuPath({ "KOAssistant", "AI Answers", "Reasoning", "By Model" })
 S.note("per-model:", table.concat(S.menuRows(), " | "))
 S.menuTap({ "Anthropic" })
 S.note("anthropic:", table.concat(S.menuRows(), " | "))

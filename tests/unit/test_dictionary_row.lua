@@ -867,7 +867,7 @@ TestRunner:test("a word typed in KOReader's window with the bypass on goes out i
     local page = { word = "lantern" }
     TestRunner:assertEqual(open({ page }, "table", true)._non_document_selection, true, "typed")
     TestRunner:assertEqual(open({ page }, "table", nil, function() end)._non_document_selection, true,
-        "held in its entry, Enhance text selection off")
+        "held in its entry, Selection Menu in KOReader's Windows off")
     TestRunner:assertEqual(open({ page }, "Lantern", true)._non_document_selection, nil, "the page's word once more: the page's sentence")
     TestRunner:assertEqual(open({}, "table", true)._non_document_selection, nil, "no window: KOReader's search from its menu, as before")
     -- of a word of another book's chat

@@ -5,7 +5,7 @@ X-Ray builds a browsable guide to the book you are reading: its people, places, 
 ## Quick start
 
 1. Allow the book's text when X-Ray asks (the question names the amount; **Allow for this book** keeps your answer). Settings → Privacy & Data → Book text sets it for all books.
-2. Open a book and tap **X-Ray** in the Quick Actions panel (or use a gesture you assigned, or **Show More Actions…** in the book's input dialog).
+2. Open a book and tap **X-Ray** in the Quick Actions panel (or use a gesture you assigned, or **Show More Actions…** in the book's Chat/Action window).
 3. In the X-Ray popup, tap **Create X-Ray…**, check the coverage and build picks, and tap **Create**. The AI needs a moment, longer for long books.
 4. Browse the result, or just read on: names the X-Ray knows get a dotted underline on the page, and a tap on one opens a short card.
 
@@ -26,7 +26,7 @@ The X-Ray is saved with the book. Build it once, then update it as you read furt
 
 ## X-Ray and X-Ray (Simple)
 
-**X-Ray (Simple)** is a separate action: a prose overview (Characters, Themes, Setting, Key Terms, Where Things Stand) from the AI's training knowledge, with no text extraction. It uses your reading progress for spoiler gating. It is saved as its own artifact, so both can exist for the same book. Every run is fresh (no incremental updates); when your position advances, its popup offers an update, which regenerates at the new position. It is not in the Quick Actions panel by default (add it with the panel's gear, **Add a Tile…**, if you want it one tap away), and since it needs no open document it is a button in the input dialog of a book that is not open (a long-press in the file browser). It is best for well-known books when you don't want to send the book's text; for obscure works or research papers the results are limited, since the AI may not recognize the title.
+**X-Ray (Simple)** is a separate action: a prose overview (Characters, Themes, Setting, Key Terms, Where Things Stand) from the AI's training knowledge, with no text extraction. It uses your reading progress for spoiler gating. It is saved as its own artifact, so both can exist for the same book. Every run is fresh (no incremental updates); when your position advances, its popup offers an update, which regenerates at the new position. It is not in the Quick Actions panel by default (add it with the panel's gear, **Add a Tile…**, if you want it one tap away), and since it needs no open document it is a button in the Chat/Action window of a book that is not open (a long-press in the file browser). It is best for well-known books when you don't want to send the book's text; for obscure works or research papers the results are limited, since the AI may not recognize the title.
 
 The rest of this page is about X-Ray.
 
@@ -34,7 +34,7 @@ The rest of this page is about X-Ray.
 
 ### The X-Ray popup
 
-Once a book has an X-Ray, a tap on **X-Ray** opens the X-Ray itself: in the Quick Actions panel, in an input dialog and from a gesture. Everything else is in its [☰ menu](#the-browser-menu). A book with no X-Ray gets the X-Ray popup, where you create one.
+Once a book has an X-Ray, a tap on **X-Ray** opens the X-Ray itself: in the Quick Actions panel, in a Chat/Action window and from a gesture. Everything else is in its [☰ menu](#the-browser-menu). A book with no X-Ray gets the X-Ray popup, where you create one.
 
 For the popup of a book that has an X-Ray, long-press **X-Ray** and tap **Open the X-Ray popup…**. If you want it at every tap, set **X-Ray Button Opens** to **The Popup** in the [X-Ray Settings panel](#the-x-ray-settings-panel), which the same long press opens (**X-Ray Settings…**). The popup leads with **View X-Ray** and puts the rest below:
 
@@ -165,7 +165,7 @@ A preset is only a shortcut, and nothing remembers which one you picked: change 
 - **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**; the last is the **Type** of Book Settings' first page).
 - **For a group's books**: Group Settings → X-Ray; see [Book Groups and Series](Book-Groups-and-Series).
 - **For the books in a folder**: Folder Settings → X-Ray; see [Folder Settings](Book-Settings-and-Book-Hub#folder-settings).
-- **For all books**: Settings → X-Ray → New X-Rays, rows **Preset**, **Categories**, **Depth** and **Type** (the last is the one of Settings → How the AI Answers).
+- **For all books**: Settings → X-Ray → New X-Rays, rows **Preset**, **Categories**, **Depth** and **Type** (the last is the one of Settings → AI Answers).
 
 A book follows its group's value only once that value is applied to it (the group's **Apply** confirm when the value is set, the same question when the book joins the group, or a **Follow group** row in a picker); otherwise it follows its folder's value, if the folder sets one, or the global default, until it picks its own. [Book Settings and Book Hub](Book-Settings-and-Book-Hub) explains how.
 
@@ -383,7 +383,7 @@ Selecting text, or looking up a word in the dictionary, when it exactly matches 
 
 ### Look up in X-Ray
 
-Select text while reading and tap **Look up in X-Ray** (in the highlight menu and the dictionary popup, once the book has any X-Ray, main or section) for an instant lookup in the saved X-Ray: no AI call, no network. It handles multi-word names, which tapping a single word in the text cannot. It searches names and aliases, not descriptions, so a common word does not hit every entry whose description uses it.
+Select text while reading and tap **Look up in X-Ray** (in the highlight menu and the dictionary window, once the book has any X-Ray, main or section) for an instant lookup in the saved X-Ray: no AI call, no network. It handles multi-word names, which tapping a single word in the text cannot. It searches names and aliases, not descriptions, so a common word does not hit every entry whose description uses it.
 
 - An exact name or alias match opens that entry; several entries sharing the name give a short chooser (a tap beside it takes you back to your page). Partial matches always open a results list (a lone partial match is never opened for you), grouped by X-Ray when they span several, with the rows [Search X-Ray](#search-x-ray) shows.
 - With more than one X-Ray (the main X-Ray and section X-Rays), it searches them all at once.
@@ -508,7 +508,7 @@ Every update or rebuild archives the version it replaces, so an X-Ray is never s
 - **All versions (N)…** (in the X-Ray popup's **Versions (N)…** group, also when the popup is opened from the file browser, and in the browser's ☰ menu) lists the archived versions and the checkpoints, which can sit ahead of your position, hence "All". Main X-Ray only: section X-Rays have no history.
 - The list is split into **Archived versions** (newest first) and **Prepared checkpoints** (most complete first), with your live X-Ray marked **(current)**. A row shows its coverage (or "Introduction (spoiler-free)", or "Complete"), the chapter it ends at, when it was built ("built 14:05" today, "built 3d ago" before), and where relevant "edited", "archived …", "checkpoint", **(ahead)** (it covers more of the book than you have read) or **(latest before your position)**.
 - Tap a version for **View** (read-only, in the full X-Ray browser titled "X-Ray Version"), **Install as current X-Ray (free)** (your current version stays in the list; it takes the archive slot the installed version frees, so installing never grows the archive) or **Delete**. While [spoiler protection](Spoiler-Protection#with-x-ray) is on, a version ahead of your position asks before it opens (unless the X-Ray you have already reaches as far) and before it is installed. Once one is installed, free checkpoint swaps pause until you have read that far, and the popup offers the switch back. An older version you install stays too: how long, and what brings a newer one, is under [Checkpoints](#checkpoints).
-- Archived versions also appear as **Previous X-Ray Versions (N)** on every View Artifacts surface (Quick Actions, the file browser's long-press, the input dialog's View Artifacts button, the Artifact Browser, and **Artifacts** under a saved result's **More…**; the Book Hub leaves them to the X-Ray itself), right under the X-Ray row, titled **Archived X-Ray Versions (N)** when no live X-Ray remains.
+- Archived versions also appear as **Previous X-Ray Versions (N)** on every View Artifacts surface (Quick Actions, the file browser's long-press, the Chat/Action window's View Artifacts button, the Artifact Browser, and **Artifacts** under a saved result's **More…**; the Book Hub leaves them to the X-Ray itself), right under the X-Ray row, titled **Archived X-Ray Versions (N)** when no live X-Ray remains.
 
 **Re-reading.** If you jump back in a book so that your live X-Ray covers more than you have re-read, the X-Ray popup and the browser's ☰ menu offer **View earlier version (N%)**: the nearest archived version or checkpoint at or below your current position. The versions list marks it "(latest before your position)". This handles the one case where a live X-Ray ahead of you could spoil a re-read.
 
@@ -632,7 +632,7 @@ This works for EPUB and PDF. The hidden content is simply invisible to KOAssista
 - **Start early.** Updates send only new text, so an X-Ray started at 10% and updated as you read keeps each request small; starting at 80% of a long novel sends the whole 80% at once. A one-request build of a long book is large: the large-extraction warning (over 500K characters) and the truncation warning appear before such a request is sent (see [Artifacts and Caching](Artifacts-and-Caching)).
 - **Checkpoints** read the book once in total plus a fixed overhead per checkpoint: about twice the price of one full run, in small requests. Skipped front-matter steps are still requests.
 - **Automatic X-Ray** spends without a per-request tap once a book's first build is confirmed.
-- **Reasoning is pinned off** for X-Ray (its checkpoints and background updates included), and an action's own setting outranks every reasoning stance. On short, dense works (research papers, academic chapters, technical documents under about 100 pages) more reasoning can noticeably improve the depth and completeness of the entries, and the extra time is worth it. To let your reasoning settings reach X-Ray: in Settings → Actions & Prompts → Manage Actions, hold **X-Ray**, then **Reasoning** → **Your setting**. Then set the stance to Maximum, or raise your model's own reasoning level (Settings → How the AI Answers → Reasoning, or the Quick Settings Reasoning tile). See [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
+- **Reasoning is pinned off** for X-Ray (its checkpoints and background updates included), and an action's own setting outranks every reasoning stance. On short, dense works (research papers, academic chapters, technical documents under about 100 pages) more reasoning can noticeably improve the depth and completeness of the entries, and the extra time is worth it. To let your reasoning settings reach X-Ray: in Settings → Actions & Prompts → Manage Actions, hold **X-Ray**, then **Reasoning** → **Your setting**. Then set the stance to Maximum, or raise your model's own reasoning level (Settings → AI Answers → Reasoning, or the Quick Settings Reasoning tile). See [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## Limits and storage
 

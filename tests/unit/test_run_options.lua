@@ -56,10 +56,10 @@ local PROSE = { id = "explain", accept_quick_answer = true }
 -- ---------------------------------------------------------------- buttons
 TestRunner:test("book info: the half that changes the level in effect, only where it applies", function()
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = true, level = "basic" } }))
-    TestRunner:assertEqual(labels(b), "Quick answer | Without book info | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "Quick answer | Without book information | claude-haiku-4-5 | No reasoning | With web search",
         "the level in effect names the book: offer Without")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = true, level = "none" } }))
-    TestRunner:assertEqual(labels(b), "Quick answer | With book info | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "Quick answer | With book information | claude-haiku-4-5 | No reasoning | With web search",
         "None in effect (the book, all books or the Quick switch): offer With")
     TestRunner:assertEqual(b[2].variant.book_info, "on", "the variant")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = false } }))
@@ -67,7 +67,7 @@ TestRunner:test("book info: the half that changes the level in effect, only wher
         "a general action, or one that cannot run without the title: no button")
     b = RunOptions.buttons(RunOptions.DEFAULTS, { id = "summary", use_response_caching = true },
         state({ book_info = { applies = true, level = "basic" } }))
-    TestRunner:assertEqual(labels(b), "Without book info | claude-haiku-4-5",
+    TestRunner:assertEqual(labels(b), "Without book information | claude-haiku-4-5",
         "an artifact builder takes the model and the book info, nothing else")
     local send = RunOptions.list({}, { send = true })
     for _idx, e in ipairs(send) do
@@ -315,7 +315,7 @@ TestRunner:test("stateFor: live state for an unpinned prose action yields tier b
     TestRunner:assertTrue(found or ModelLists.anthropic[1] == fast, "Fast button targets the fast tier")
 end)
 
-TestRunner:test("stateFor: Without book info is offered for a one-request result, never for the X-Ray", function()
+TestRunner:test("stateFor: Without book information is offered for a one-request result, never for the X-Ray", function()
     -- an X-Ray is built and continued by many requests (a chain of checkpoints
     -- drops a run option, the steps built while reading and every later update
     -- never had it): the choice could hold for the first request at most

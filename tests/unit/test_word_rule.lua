@@ -3,8 +3,8 @@
 -- KOReader has no count for "a word": a word held in place is looked up,
 -- anything dragged is a selection, one word included. The plugin had one rule
 -- for a selection inside its own windows (one word = the dictionary). The
--- reader can now raise that number (Highlight Settings, Short Selections as a
--- Word), and ONE rule (ChatGPTViewer.countsAsWord) decides everywhere: a
+-- reader can now raise that number (Text Selection, Look Up Short
+-- Selections), and ONE rule (ChatGPTViewer.countsAsWord) decides everywhere: a
 -- selection in the book (main.lua's wrapper of KOReader's highlight menu,
 -- cut from the source and run here), a selection inside a window, and whether
 -- an answer's menus offer KOReader's dictionary.
@@ -334,7 +334,7 @@ TestRunner:test("a window and KOReader's own viewers read the same rule; the set
         "a selection inside a KOAssistant window")
     local n = 0
     for _hit in main_src:gmatch("ChatGPTViewer%.countsAsWord%(") do n = n + 1 end
-    TestRunner:assertEqual(n, 3, "KOReader's text viewer, its dictionary window and its footnote popup, under Enhance text selection")
+    TestRunner:assertEqual(n, 3, "KOReader's text viewer, its dictionary window and its footnote popup, under Selection Menu in KOReader's Windows")
     TestRunner:assertEqual(main_src:find("isSingleWord(", 1, true), nil, "no second rule in main.lua")
     local Schema = require("koassistant.ui.settings_schema")
     local function row(id, items)

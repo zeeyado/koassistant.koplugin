@@ -189,7 +189,7 @@ end
 
 --- A lookup made inside a dictionary window, KOReader's or the small popup
 --- (B1161): a word typed there, a link of an entry, a word held in one with
---- Enhance text selection off. KOReader hands it on alone, while its selection
+--- Selection Menu in KOReader's Windows off. KOReader hands it on alone, while its selection
 --- on the page is still there: a word typed over the page's "lantern" went out
 --- in the middle of lantern's sentence. The word one of the windows is about
 --- (looked up again, with another preset) is still that window's, with all it

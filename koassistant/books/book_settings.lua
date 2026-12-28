@@ -1108,7 +1108,7 @@ end
 
 --- Translated labels for the effort values (shared by the chip-hold rows + the picker).
 function BookSettings.toolEffortLabel(v)
-    if v == "quick" then return _("Quick")
+    if v == "quick" then return _("Light")
     elseif v == "thorough" then return _("Thorough") end
     return _("Standard")
 end
@@ -2808,7 +2808,7 @@ local function depthSpec(kind)
         global = function(f) return f.tool_lookup_effort or "standard" end,
         value_label = BookSettings.toolEffortLabel,
         options = {
-            { value = "quick", label = _("Quick (up to 4 lookups)") },
+            { value = "quick", label = _("Light (up to 4 lookups)") },
             { value = "standard", label = _("Standard (up to 8 lookups)") },
             { value = "thorough", label = _("Thorough (up to 16 lookups)") },
         },
@@ -3182,7 +3182,7 @@ local function scopeTile()
 end
 local function contextTile()
     return {
-        name = _("Context"),
+        name = _("Surrounding Context"),
         about = _("How much text around the passage goes along."),
         layered = function() return BookSettings.highlightContextSpec() end,
         settings = "surrounding_context",
@@ -3431,7 +3431,7 @@ function BookSettings.highlightContextSpec()
         options[#options + 1] = { value = m, label = BookSettings.contextModeLabel(m) }
     end
     return {
-        title = _("Context Around Highlights"),
+        title = _("Surrounding Context"),
         -- P5: the spoiler clamp is invisible mechanics — say what it does where
         -- the mode is picked (label, never gray: the stored pick stays editable) and
         -- is one it cuts: a sentence ends before the clamp does, unless that leaves out
@@ -3489,7 +3489,7 @@ function BookSettings.showDictionaryContext(opts)
         -- P5: the spoiler clamp covers the dictionary channel too — same note
         -- and the same two global dials.
         title = function(ctx)
-            local title = _("Context Around Dictionary Lookups")
+            local title = _("Surrounding Context (Dictionary)")
             local note = BookSettings.resolveSpoilerFree(ctx.doc_settings, ctx.features)
                 and spoilerContextNote(ctx.features) or nil
             if note then title = title .. "\n" .. note end
@@ -4990,10 +4990,10 @@ function BookSettings.showChatBehaviorConfig(opts)
         {{ text = T(_("Quick answer default: %1"), boolLabel(doc_settings:readSetting(BookSettings.KEY_QUICK_ANSWER),
                 features.quick_answer_default == true)),
             callback = function() sharedPicker(BookSettings.showQuickAnswerDefault) end }},
-        {{ text = T(_("Highlight context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_HIGHLIGHT_CONTEXT),
+        {{ text = T(_("Surrounding context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_HIGHLIGHT_CONTEXT),
                 features.highlight_context_mode or require("koassistant.core.constants").DEFAULT_HIGHLIGHT_CONTEXT_MODE)),
             callback = function() sharedPicker(BookSettings.showHighlightContext) end }},
-        {{ text = T(_("Dictionary context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_DICTIONARY_CONTEXT),
+        {{ text = T(_("Surrounding context (dictionary): %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_DICTIONARY_CONTEXT),
                 features.dictionary_context_mode or "sentence")),
             callback = function() sharedPicker(BookSettings.showDictionaryContext) end }},
     }
@@ -5452,7 +5452,7 @@ local function privacyNote(kind)
     if kind == "notebook" then return _("Your notebook for the book.") end
     if kind == "nearby_text" then return _("The few sentences around what you select or look up, and your current page.") end
     if kind == "position" then return _("Your reading progress, the chapter and the time since you last read. Spoiler protection relies on it.") end
-    if kind == "book_list" then return _("The titles, authors and reading status of the books in your scan folders.") end
+    if kind == "book_list" then return _("The titles, authors and reading status of the books in your library folders.") end
     if kind == "habits" then return _("Lists made from your reading statistics: books read a lot, stalled, barely started.") end
     return nil
 end
@@ -5617,14 +5617,14 @@ function BookSettings.bookInfoLabel(v)
     return _("Title & author")
 end
 
---- Book info on the shared picker (B500): For this book / Global. Never
+--- Book information on the shared picker (B500): For this book / Global. Never
 -- asked and never a kind: what the AI is told about the book with every
 -- request; None sends nothing that names it. No group value (ruled
 -- 2026-10-16).
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showBookInfoPicker(opts)
     BookSettings.showLayeredPicker({
-        title = _("Book info") .. "\n"
+        title = _("Book information") .. "\n"
             .. _("What the AI is told about the book with every request. None sends nothing that names it: no line with its title, and actions say \"this text\" instead."),
         key = BookSettings.KEY_BOOK_INFO,
         options = BookSettings.BOOK_INFO_OPTIONS,
@@ -5697,14 +5697,14 @@ function BookSettings.showPrivacyConfig(opts)
             row(T(_("%1: %2"), DataAccess.kindName(kind), label),
                 picker(BookSettings.showPrivacyPicker, { kind = kind }))
         end
-        -- Book info: never asked, sent with every request at its level (B500)
+        -- Book information: never asked, sent with every request at its level (B500)
         local global_info = BookSettings.bookInfoLabel(features.book_info_in_chat or "basic")
         local info_label = global_info
         if book_tab then
             local v = ds:readSetting(BookSettings.KEY_BOOK_INFO)
             info_label = v ~= nil and BookSettings.bookInfoLabel(v) or T(_("Follow global (%1)"), global_info)
         end
-        row(T(_("Book info: %1"), info_label), picker(BookSettings.showBookInfoPicker))
+        row(T(_("Book information: %1"), info_label), picker(BookSettings.showBookInfoPicker))
         -- What goes to the reader's own cloud folder, and to no AI provider (B1129)
         local shows_sync = BookSettings.showsSync(ds)
         if shows_sync and book_tab then
@@ -5718,7 +5718,7 @@ function BookSettings.showPrivacyConfig(opts)
         -- The rules, spelled out (device note 2026-08-13; the model of 2026-10-14)
         row(_("How this works…"), function()
             UIManager:show(require("ui/widget/infomessage"):new{
-                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data) or its folder's (Folder Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing annotation notes allows highlights; Never for highlights is Never for notes.\n\nBook info is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book.")
+                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data) or its folder's (Folder Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing notes allows highlights; Never for highlights is Never for notes.\n\nBook information is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book.")
                     .. (shows_sync and "\n\n" .. _("Sync between devices is about your own cloud folder, not about the AI. Neither changes the other.") or ""),
             })
         end)
@@ -6207,7 +6207,7 @@ function BookSettings.showLanguageConfig(opts)
     end
 
     local function gdisp(v)
-        if v == nil or v == "" then return _("primary language") end
+        if v == nil or v == "" then return _("answer language") end
         return Languages.getDisplay(v)
     end
     -- P4: follow-global rows carry the effective global value

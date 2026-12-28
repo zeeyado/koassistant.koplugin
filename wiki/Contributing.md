@@ -38,7 +38,7 @@ All languages are pre-translated by AI and marked "needs editing" on Weblate, so
 3. Pick a language and start reviewing or translating.
 4. Translations sync to the repository on their own and ship with the next release.
 
-To add a new language, open an issue or request it on Weblate. The plugin is under active development, so some strings change between versions; contributions are kept and maintained. If you would rather see the original interface, **Settings → Language → Plugin UI Language** switches it to English. The languages the AI answers in are a separate matter: see [Languages](Languages).
+To add a new language, open an issue or request it on Weblate. The plugin is under active development, so some strings change between versions; contributions are kept and maintained. If you would rather see the original interface, **Settings → Language → Menu Language** switches it to English. The languages the AI answers in are a separate matter: see [Languages](Languages).
 
 ## Helping a provider become tested
 

@@ -12,7 +12,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, image files, a
 - **Quick Actions:** the **Select from Page Image** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions). Hold it for its settings ([below](#its-settings)).
 - **A gesture:** **KOAssistant: Select from Page Image**, in the reader ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures)).
 - **A chat:** the **Attach** chip's **Select from Page Image…** row ([below](#an-image-in-a-chat)).
-- **The highlight menu,** if you want it there: tap **Select from Page Image** in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
+- **The highlight menu,** if you want it there: tap **Select from Page Image** in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Buttons** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
 - **When there is no text:** the message that a selection or a page holds no text (a scanned page) has a **Select from Page Image** button.
 - **A long-press on the page itself,** in a scanned book, once you turn that on: no screen to open first ([below](#a-long-press-on-the-page)).
 
@@ -92,7 +92,7 @@ A menu opens on what you picked, with its image above it (on KOReader 2025.10 an
 - **Change picture…,** on a figure, an image of an EPUB, a part you framed or a whole page: say what should be different ("in color", "as a pencil sketch"), and an image model draws it so from what you picked. The new picture is saved under [Generated Images](Image-Generation#the-gallery); the book is not changed ([Changing a picture](Image-Generation#changing-a-picture)).
 - **Open KOReader's dictionary,** for a word or a few: your model reads the word from the image (one short request), then KOReader's own dictionary opens on it.
 - **Read as Text** writes out the words you picked as they are printed: paragraphs, headings, a table as a table, a formula as a formula, footnotes with their raised numbers and what stands in the margin. It translates and corrects nothing, and writes `[?]` for what cannot be read. The text of a word, a passage or a part of the page comes in the [Minimal Popup](Chat-Windows#minimal-popup) beside it, unless you take the action's tick off there; a whole page comes in a window. Copy the text from the answer, put it in your notebook with the **Notebook** button, or keep it as a highlight with the popup's **+**. Like every reading of an image it can misread a word, so check names and numbers.
-- **Chat/Action** opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on what you picked: type your own question, or run any other highlight action. On a word, a passage or a formula the dialog has the **Ctx** chip, as it has on text you select ([what goes along](#what-is-sent)). Around anything else there is no text to send along, and the **Scope** chip stands in its place.
+- **Chat/Action** opens the [Chat/Action window](Contexts-and-Chat#the-chataction-window) on what you picked: type your own question, or run any other highlight action. On a word, a passage or a formula the dialog has the **Ctx** chip, as it has on text you select ([what goes along](#what-is-sent)). Around anything else there is no text to send along, and the **Scope** chip stands in its place.
 - **Your own highlight actions** are in the menu too, when you keep them in the highlight menu. Where their prompt says `{highlighted_text}`, the AI is given the image.
 - **Choose and Sort Actions…** opens the list of the highlight menu, where you add, remove and move actions, **Chat/Action** and the model button among them. The two menus share that list, and closing it brings you back.
 
@@ -141,7 +141,7 @@ The image then goes to that model's provider, and your [privacy settings](Privac
 
 ## An image in a chat
 
-In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page Image…**. Mark what you want as above: after a tap, choose what you mean and tap **Attach**. It goes with your next message, beside whatever else you attach. It works in the input dialog and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
+In any chat while a book is on the screen, tap the **Attach** chip and then **Select from Page Image…**. Mark what you want as above: after a tap, choose what you mean and tap **Attach**. It goes with your next message, beside whatever else you attach. It works in the Chat/Action window and in a reply, so you can ask about a passage and add the figure it refers to, or attach a second figure to go with the first. What you have typed stays in the box.
 
 The image goes with your typed messages and with the actions that take attachments ([Session controls](Contexts-and-Chat#session-controls-chips)). It can also go with a picture you have drawn: attach a page with a map or a portrait, type what you want and tap **Generate Image** ([Image Generation](Image-Generation#with-something-attached)).
 
@@ -173,7 +173,7 @@ A whole page counts for about as much as a few pages of text, a part of a page f
 ## What is sent
 
 - **The image.** Everything in the frame is in it: words, drawings, and what is written or printed on the page. Your highlights, notes and the status bar are not. The first time you send one, a notice says so. When you picked words, other words that stand in the same frame are covered.
-- **The lines around it,** when you picked a word, a passage or a formula: they are in the same image, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). It is told that they are the text around your words, as with text you select, so its answer is about what you picked. The settings for the text around a selection decide how many lines, if any: the dictionary's [Context Mode](Dictionary-and-Translation#context-mode) for Dictionary and Quick Define, and [Surrounding Context](Contexts-and-Chat#surrounding-context) for the rest. While Surrounding Context is on, a word or a few words take their lines along whatever you run on them, Translate included, since a word alone can mean many things. A longer passage you translate goes without them, unless you turn on Translate's **Include Surrounding Context**. Spoiler protection limits the lines after it in the same way. A passage over two pages always goes without them.
+- **The lines around it,** when you picked a word, a passage or a formula: they are in the same image, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). It is told that they are the text around your words, as with text you select, so its answer is about what you picked. The settings for the text around a selection decide how many lines, if any: the dictionary's [Surrounding Context](Dictionary-and-Translation#surrounding-context-of-a-word) for Dictionary and Quick Define, and [the one for your other questions](Contexts-and-Chat#surrounding-context) for the rest. While Surrounding Context is on, a word or a few words take their lines along whatever you run on them, Translate included, since a word alone can mean many things. A longer passage you translate goes without them, unless you turn on Translate's **Include Surrounding Context**. Spoiler protection limits the lines after it in the same way. A passage over two pages always goes without them.
 - **The colors of the file,** also on a gray screen, so that the lines of a chart can be told apart.
 - **The same image once more,** when you keep something whose words have to be read ([Keeping what you picked](#keeping-what-you-picked)). It goes to the model that answered, and for **Highlight**, **Copy** and **Generate Image** to the one your picks go to.
 - **For a picture:** **Change picture…** sends the image and your words to the image model named in its box. **Generate Image** goes on with the words that were read, as with text you select; the text of a whole page is asked for once more when your setting is Ask, since it goes to the provider that draws too.
@@ -187,7 +187,7 @@ Reading a page or a table this way is quick. For a whole scanned book, give the 
 
 ## Related
 
-- [Contexts and Chat](Contexts-and-Chat): highlight actions, the input dialog and its chips.
+- [Contexts and Chat](Contexts-and-Chat): highlight actions, the Chat/Action window and its chips.
 - [Privacy and Data](Privacy-and-Data): what is sent, what is asked first, and per-book values.
 - [Troubleshooting](Troubleshooting): when no text is found in a PDF.
 - [Providers and Models](Providers-and-Models): choosing and changing models.

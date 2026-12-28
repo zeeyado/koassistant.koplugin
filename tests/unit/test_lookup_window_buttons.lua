@@ -252,7 +252,7 @@ TestRunner:test("the full-page article gets the Chat button between its two butt
     rows[1][2].callback()
     TestRunner:assertTrue(started == w, "its tap starts the chat about that window")
 
-    -- not in the reader's Dictionary Popup list: no button
+    -- not in the reader's list Dictionary Window Buttons: no button
     local ui2, plugin2 = newReader(AskGPT, { DEFINE })
     TestRunner:assertEqual(texts(window(Class, ui2, { is_wiki = true, is_wiki_fullpage = true }):buildButtonLayout()),
         "Save as EPUB,Close", "none when the list has no Chat button")

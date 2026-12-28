@@ -358,7 +358,7 @@ TestRunner:test("the privacy question: a preset goes straight on, and Block ever
         TestRunner:assertEqual(applied, case.preset)
         if case.says then
             local note = ui:top()
-            TestRunner:assertTrue(note ~= nil and note.title:find("Everything is blocked\nYour question, the text you select and the book info (Title & author) still go with a request.", 1, true) == 1,
+            TestRunner:assertTrue(note ~= nil and note.title:find("Everything is blocked\nYour question, the text you select and the book information (Title & author) still go with a request.", 1, true) == 1,
                 "what still goes: " .. tostring(note and note.title))
             TestRunner:assertTrue(note.title:find("spoiler protection does not know where you are", 1, true) ~= nil, "and what stops working")
             TestRunner:assertEqual(advanced, 0)
@@ -455,8 +455,8 @@ TestRunner:test("the question about the selection menu: asked once, each answer 
     TestRunner:assertEqual(table.concat(ui:texts(), " | "),
         "○ In KOReader's windows too (recommended) | ● Only in KOAssistant's windows | Skip",
         "the question names the answer most readers will want; the default itself stays off (B826)")
-    TestRunner:assertTrue(box.title:find("Copy, Dictionary, Wikipedia, Translate and your quick actions", 1, true) ~= nil
-        and box.title:find("KOReader's dictionary popup, text viewers and footnotes can have it too", 1, true) ~= nil,
+    TestRunner:assertTrue(box.title:find("Copy, Dictionary, Wikipedia, Translate and your actions", 1, true) ~= nil
+        and box.title:find("KOReader's dictionary window, text viewers and footnotes can have it too", 1, true) ~= nil,
         "and says what the menu gives, and where")
     ui:tap("○ In KOReader's windows too (recommended)")
     TestRunner:assertEqual(stored.features.enhance_text_selection, true)

@@ -246,7 +246,7 @@ TestRunner:test("a row's message: the whole number, what it is about, and whom i
             .. "KOAssistant warns before it sends a longer text.\n\nSource: KOAssistant's own list")
         eq(messageOf(rows, "reasoning"), "Reasoning: Low to Max; always on\n\n"
             .. "Whether the model thinks before it answers, and the levels it has. Its levels: Low, Medium, High, Extra High, Max. "
-            .. "What you want from it is set in Settings → How the AI Answers → Reasoning → Per-model reasoning.\n\nSource: tested by KOAssistant")
+            .. "What you want from it is set in Settings → AI Answers → Reasoning → By Model.\n\nSource: tested by KOAssistant")
         -- where nobody names a value, what KOAssistant does then, once
         eq(messageOf(pageOf("custom_lab", "m1", "Home"), "max_output"), "Longest Answer: not known\n\n"
             .. "The longest answer the model can write at once, with what it thinks before it. "

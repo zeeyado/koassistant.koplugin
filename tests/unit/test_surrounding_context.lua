@@ -441,7 +441,7 @@ TestRunner:test("a dictionary action whose prompt names no text: the word's sent
     TestRunner:assertContains(result, "What is derelict?\n\n" .. LABEL .. "the >>>derelict<<< ship")
     TestRunner:assertEqual(countOccurrences(result, LABEL), 1, "once")
     TestRunner:assertNotContains(result, Templates.SURROUNDING_CONTEXT_LABEL, "and not as text around a selection")
-    TestRunner:assertNotContains(build(own, { context = "the >>>derelict<<< ship", dictionary_context_mode = "none" }), LABEL, "Context Mode: none")
+    TestRunner:assertNotContains(build(own, { context = "the >>>derelict<<< ship", dictionary_context_mode = "none" }), LABEL, "Surrounding Context: none")
     TestRunner:assertNotContains(build(own, { context = "" }), LABEL, "a word with no text around it")
     -- in its place where the prompt has one, never both
     result = build({ prompt = "{context_section}\n\nDefine {highlighted_text}.", dictionary_action = true },

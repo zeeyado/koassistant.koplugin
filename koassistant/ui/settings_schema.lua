@@ -388,7 +388,7 @@ local SettingsSchema = {
                         {
                             id = "scroll_to_last_message",
                             type = "toggle",
-                            text = _("Open Chats at Latest Exchange"),
+                            text = _("Open Chats at Latest Reply"),
                             path = "features.scroll_to_last_message",
                             default = true,
                             help_text = _("When opening a saved chat, jump to the newest reply instead of the top. Replies always land on the newest reply regardless of this setting. Independent of Latest Reply on New Page (that one changes the page layout; this one changes where an opened chat starts)."),
@@ -447,7 +447,7 @@ local SettingsSchema = {
                             text = _("Emoji Action Indicators"),
                             path = "features.enable_data_access_indicators",
                             default = false,
-                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text (both marks: you pick one of the two when it starts), 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset. What has no mark is not used.\n\nA crossed-out mark means that the action needs this and cannot have it now: data you set to Never, or web search when your model has none.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text (both marks: you pick one of the two when it starts), 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading statistics, 🌐 web search, ⚡ the Quick preset. What has no mark is not used.\n\nA crossed-out mark means that the action needs this and cannot have it now: data you set to Never, or web search when your model has none.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
                         },
                     },
                 },
@@ -468,7 +468,7 @@ local SettingsSchema = {
                         {
                             id = "show_quote",
                             type = "dropdown",
-                            text = _("Show Quote"),
+                            text = _("Show Highlighted Text"),
                             of = { "hide_highlighted_text", "hide_long_highlights" },
                             options = {
                                 { label = _("Always"), set = { hide_highlighted_text = false, hide_long_highlights = false } },
@@ -476,7 +476,7 @@ local SettingsSchema = {
                                 { label = _("Never"), set = { hide_highlighted_text = true } },
                             },
                             foot = { "long_highlight_threshold" },
-                            help_text = _("Whether the passage a chat is about stands above the answer. Only when short: a long passage is left out. Show Quote in the chat's gear menu shows or hides it there."),
+                            help_text = _("Whether the passage a chat is about stands above the answer. Only when short: a long passage is left out. Show Highlighted Text in the chat's gear menu shows or hides it there."),
                         },
                         {
                             id = "long_highlight_threshold",
@@ -503,7 +503,7 @@ local SettingsSchema = {
                         { value = "standard", label = _("Standard") },
                         { value = "expanded", label = _("Expanded") },
                     },
-                    help_text = _("How much of the screen chat, artifact, translate, dictionary and quiz windows take. Expanded leaves only a hairline around them (and keeps KOReader's status bar visible while a book is open), which fits more text but leaves less room to tap outside. Also on each window's gear menu. Compact dictionary popups are not affected."),
+                    help_text = _("How much of the screen chat, artifact, translate, dictionary and quiz windows take. Expanded leaves only a hairline around them (and keeps KOReader's status bar visible while a book is open), which fits more text but leaves less room to tap outside. Also on each window's gear menu. The small dictionary window is not affected."),
                     -- Dropdown on_change is (value, plugin, old_value). Push
                     -- straight into the constants so windows opened before the
                     -- next updateConfigFromSettings already follow it.
@@ -517,7 +517,7 @@ local SettingsSchema = {
                 {
                     id = "plugin_ui_language",
                     type = "dropdown",
-                    text = _("Plugin UI Language"),
+                    text = _("Menu Language"),
                     path = "features.ui_language",
                     default = "auto",
                     help_text = _("Language for plugin menus and dialogs. Does not affect AI responses. Requires restart."),
@@ -663,7 +663,7 @@ local SettingsSchema = {
                         {
                             id = "large_stream_dialog",
                             type = "toggle",
-                            text = _("Large Stream Dialog"),
+                            text = _("Large Window"),
                             path = "features.large_stream_dialog",
                             default = true,
                             help_text = _("While an answer arrives, its window is as large as a chat window. Off: a smaller window that you can move."),
@@ -766,10 +766,10 @@ local SettingsSchema = {
                             type = "action",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Brevity nudge: %1"),
+                                return T(_("Answer Length: %1"),
                                     require("koassistant.ui.dialogs").quickPresetNudgeLabel(f))
                             end,
-                            help_text = _("How strongly Quick Answer asks for brevity: Standard requests a short, direct reply (a few sentences, no preamble); Ultra-brief enforces a hard ceiling (at most 3 short sentences, one plain paragraph, never restate the question); Off sends no brevity instruction."),
+                            help_text = _("How short Quick Answer's replies are: Standard asks for a short, direct reply (a few sentences, no preamble); Ultra-brief sets a hard limit (at most 3 short sentences, one plain paragraph, never restates the question); Off asks for nothing."),
                             callback = "showQuickPresetNudge",
                             keep_menu_open = true,
                         },
@@ -800,15 +800,15 @@ local SettingsSchema = {
                         {
                             id = "quick_preset_skip_domain",
                             type = "toggle",
-                            text = _("Skip Domain Lens"),
+                            text = _("Turn Domain Off"),
                             path = "features.quick_preset_skip_domain",
                             default = false,
-                            help_text = _("Leave the selected domain lens out of Quick Answer chats. Off by default: the domain shapes identity rather than length, and costs almost nothing in speed."),
+                            help_text = _("Leave the selected domain out of Quick Answer chats. Off by default: the domain shapes identity rather than length, and costs almost nothing in speed."),
                         },
                         {
                             id = "quick_preset_skip_background",
                             type = "toggle",
-                            text = _("Skip Book Background"),
+                            text = _("Turn Background Off"),
                             path = "features.quick_preset_skip_background",
                             default = false,
                             help_text = _("Leave the per-book Background note out of Quick Answer chats. Off by default: the Background frames how you read this book, and costs almost nothing in speed."),
@@ -842,7 +842,7 @@ local SettingsSchema = {
                                 else
                                     label = _("Keep current")
                                 end
-                                return T(_("Model override: %1"), label)
+                                return T(_("Model: %1"), label)
                             end,
                             help_text = _("Optionally switch models while Quick Answer is on (that chat only: your default model is untouched): the active provider's fastest listed model, a tier of the active provider, or a pinned specific model. Custom providers keep the current model unless custom_models.lua gives them tier placements. A model picked for one run (a long press on Send) overrides it."),
                             callback = "showQuickPresetModelMode",
@@ -976,7 +976,7 @@ local SettingsSchema = {
                 {
                     id = "export_book_to_book_folder",
                     type = "toggle",
-                    text = _("Save book chats alongside books"),
+                    text = _("Export Book Chats Next to the Book"),
                     path = "features.export_book_to_book_folder",
                     default = false,
                     help_text = _("When enabled, book chats are saved to a 'chats' subfolder next to the book file instead of the central location."),
@@ -1585,10 +1585,10 @@ local SettingsSchema = {
                 {
                     id = "enable_end_of_book_suggestion",
                     type = "toggle",
-                    text = _("Suggest Next Read on Finish"),
+                    text = _("Suggest Next Book at End of Book"),
                     path = "features.enable_end_of_book_suggestion",
                     default = true,
-                    help_text = _("When you reach the end of a book, offer to suggest what to read next from your library. Needs Library Scan allowed (Ask asks first) and a folder to suggest from: a default scan folder, or one you picked before."),
+                    help_text = _("When you reach the end of a book, offer to suggest what to read next from your library. Needs Library Scan allowed (Ask asks first) and a folder to suggest from: one of your Library Folders, or one you picked before."),
                 },
                 -- Library
                 {
@@ -1598,9 +1598,9 @@ local SettingsSchema = {
                         local f = plugin.settings:readSetting("features") or {}
                         local folders = f.library_scan_folders or {}
                         if #folders == 0 then
-                            return _("Default Scan Folders: None")
+                            return _("Library Folders: None")
                         else
-                            return T(_("Default Scan Folders: %1"), #folders)
+                            return T(_("Library Folders: %1"), #folders)
                         end
                     end,
                     enabled_func = function(plugin)
@@ -1664,9 +1664,9 @@ local SettingsSchema = {
                     text_func = function(plugin)
                         local primary = plugin:getEffectivePrimaryLanguage()
                         if not primary or primary == "" then
-                            return _("Primary Language: (not set)")
+                            return _("Answer Language: (not set)")
                         end
-                        return T(_("Primary Language: %1"), plugin:getLanguageDisplay(primary))
+                        return T(_("Answer Language: %1"), plugin:getLanguageDisplay(primary))
                     end,
                     callback = "buildPrimaryLanguageMenu",
                 },
@@ -1726,7 +1726,7 @@ local SettingsSchema = {
                         local lang = f.dictionary_language
                         local primary = plugin:getEffectivePrimaryLanguage() or "English"
                         if lang == "__FOLLOW_PRIMARY__" then
-                            return T(_("Dictionary Language: %1"), T(_("Follow Primary (%1)"), plugin:getLanguageDisplay(primary)))
+                            return T(_("Dictionary Language: %1"), T(_("Follow Answers (%1)"), plugin:getLanguageDisplay(primary)))
                         elseif lang == nil or lang == "" or lang == "__FOLLOW_TRANSLATION__" then
                             local SystemPrompts = require("koassistant.prompts.system_prompts")
                             local translation = SystemPrompts.translationFollowsPrimary(f) and primary or f.translation_language
@@ -1800,7 +1800,7 @@ local SettingsSchema = {
                             characters = _("Characters"),
                             none = _("None"),
                         }
-                        return T(_("Context Mode: %1"), labels[mode] or mode)
+                        return T(_("Surrounding Context: %1"), labels[mode] or mode)
                     end,
                     callback = "buildDictionaryContextModeMenu",
                     help_text = _("How much text around the word goes along with a dictionary action: Quick Define, Dictionary, Deep Analysis, and any of yours that has the tick Dictionary action on its page. The Ctx button in the dictionary window turns it on or off for one lookup; Book Settings can hold a book's own."),
@@ -1814,7 +1814,7 @@ local SettingsSchema = {
                     min = 20,
                     max = 500,
                     step = 10,
-                    help_text = _("Number of characters to include before/after the word when Context Mode is 'Characters'"),
+                    help_text = _("Number of characters to include before/after the word when Surrounding Context is 'Characters'"),
                     enabled_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         return f.dictionary_context_mode == "characters"
@@ -1826,7 +1826,7 @@ local SettingsSchema = {
                     text = _("Show Excerpt"),
                     path = "features.dictionary_show_excerpt",
                     default = false,
-                    help_text = _("Show a short excerpt of the text around the looked-up word above the answer, with the word in bold. Only for lookups that send context (Context Mode is not None). Nothing extra is sent. Also on the gear menu of dictionary windows."),
+                    help_text = _("Show a short excerpt of the text around the looked-up word above the answer, with the word in bold. Only for lookups that send context (Surrounding Context is not None). Nothing extra is sent. Also on the gear menu of dictionary windows."),
                 },
                 {
                     id = "dictionary_enable_streaming",
@@ -1839,7 +1839,7 @@ local SettingsSchema = {
                 {
                     id = "dictionary_text_mode",
                     type = "toggle",
-                    text = _("Text Mode for Dictionary"),
+                    text = _("Plain Text"),
                     path = "features.dictionary_text_mode",
                     default = false,
                     help_text = _("Use Plain Text in dictionary windows whatever the View Mode."),
@@ -1900,10 +1900,10 @@ local SettingsSchema = {
                 {
                     id = "dict_selection_saves_note",
                     type = "toggle",
-                    text = _("Selecting Part of a Definition Saves It"),
+                    text = _("Save Selected Part of a Definition"),
                     path = "features.dict_selection_saves_note",
                     default = false,
-                    help_text = _("In KOReader's dictionary popup, for a word you looked up in a book: selecting part of the definition saves that part at once as the note on the word and closes the popup. It takes the place of KOReader's lookup of the selected text there. Off by default."),
+                    help_text = _("In KOReader's dictionary window, for a word you looked up in a book: selecting part of the definition saves that part at once as the note on the word and closes the window. It takes the place of KOReader's lookup of the selected text there. Off by default."),
                 },
                 {
                     -- The dictionary's entry word above a definition kept from
@@ -1919,7 +1919,7 @@ local SettingsSchema = {
                         { value = "always", label = _("Always") },
                         { value = "never", label = _("Never") },
                     },
-                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When you save a definition from KOReader's dictionary popup, the headword can stand above it in the note, on a line of its own: only when it is not the word in the book, always, or never. It is not written twice (a definition that starts with its headword, a second part of the same entry).\n\nIn the file for Anki the headword is never part of the Back. It has a column of its own, Headword (Anki Columns, unticked at first), filled by the same choice."),
+                    help_text = _("A dictionary lists a word under its headword: \"sow\" for \"sowed\". When you save a definition from KOReader's dictionary window, the headword can stand above it in the note, on a line of its own: only when it is not the word in the book, always, or never. It is not written twice (a definition that starts with its headword, a second part of the same entry).\n\nIn the file for Anki the headword is never part of the Back. It has a column of its own, Headword (Anki Columns, unticked at first), filled by the same choice."),
                 },
                 {
                     id = "dictionary_note_content",
@@ -1967,10 +1967,10 @@ local SettingsSchema = {
                     -- Builder (B796)
                     id = "dictionary_bypass_vocab_add",
                     type = "toggle",
-                    text = _("Dictionary Bypass: Follow Vocab Builder Auto-add"),
+                    text = _("Dictionary Bypass: Auto Add New Words"),
                     path = "features.dictionary_bypass_vocab_add",
                     default = true,
-                    help_text = _("When enabled, dictionary bypass follows KOReader's Vocabulary Builder auto-add setting. Disable if you use bypass for analysis of words you already know and don't want them added."),
+                    help_text = _("With Dictionary Bypass on, a word you look up is added to KOReader's Vocabulary builder where its own \"Auto add new words\" is on. Turn this off if you use the bypass to analyze words you already know."),
                 },
             },
         },
@@ -1996,7 +1996,7 @@ local SettingsSchema = {
                     help_text = _("Who translates when you use Translate (KOA), Translate Page or a bypass set to Translate.\n\nAI model: your AI provider.\n\nGoogle Translate: no AI and no key. The text you translate is sent to Google, through the service KOReader's own Translate uses. Nothing else is sent. It is fast and gives the same result every time; an AI model reads context and idiom better.\n\nA book can have its own choice (Book Settings, Languages), and a long-press on Translate offers the other one for a single translation."),
                 },
                 -- The translation language: ONE control, the list (its first row
-                -- follows the primary language). It was a switch plus the list
+                -- follows the answer language). It was a switch plus the list
                 -- the switch revealed, and unticking the switch alone changed
                 -- nothing. `translation_use_primary` stays a key the list
                 -- writes (SystemPrompts.translationFollowsPrimary reads it).
@@ -2008,12 +2008,12 @@ local SettingsSchema = {
                         local f = plugin.settings:readSetting("features") or {}
                         if require("koassistant.prompts.system_prompts").translationFollowsPrimary(f) then
                             local primary = plugin:getEffectivePrimaryLanguage() or "English"
-                            return T(_("Translation Language: %1"), T(_("Follow Primary (%1)"), plugin:getLanguageDisplay(primary)))
+                            return T(_("Translation Language: %1"), T(_("Follow Answers (%1)"), plugin:getLanguageDisplay(primary)))
                         end
                         return T(_("Translation Language: %1"), plugin:getLanguageDisplay(f.translation_language))
                     end,
                     callback = "buildTranslationLanguageMenu",
-                    help_text = _("The language Translate translates into. It follows your primary language unless you pick another one here."),
+                    help_text = _("The language Translate translates into. It follows your answer language unless you pick another one here."),
                 },
                 -- KOReader's own Translate in the plugin's popup and window
                 -- (B785): read at each call by main.lua's wrappers of
@@ -2023,7 +2023,7 @@ local SettingsSchema = {
                 {
                     id = "translate_takeover_koreader",
                     type = "toggle",
-                    text = _("Take Over KOReader's Translate"),
+                    text = _("Show KOReader's Translate in KOAssistant"),
                     path = "features.translate_takeover_koreader",
                     default = false,
                     help_text = _("KOReader has a Translate of its own: a button in the highlight menu, a long-press action and Translate current page. With this on, each of them shows its translation in KOAssistant's popup or window instead of KOReader's, where you can keep it as a note with one tap.\n\nIt still translates with Google Translate, whatever Translate With says, and into the Translation Language above. So Translate can be Google's and Translate (KOA) your AI model's, side by side.\n\nOff: KOReader's own translation window. The Translate button in KOReader's dictionary window always stays KOReader's."),
@@ -2034,7 +2034,7 @@ local SettingsSchema = {
                     text = _("Include Surrounding Context"),
                     path = "features.translate_use_context",
                     default = false,
-                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the mode picked under Surrounding Context (sentence when that is off). For words you select inside a window (a footnote, a looked-up entry, an answer) it sends that window's text, as much as Text Sent Along from a Window says. Never applies to full-page translation, and Google Translate is never given it."),
+                    help_text = _("Send the text around the highlight along with translations, so the AI can resolve pronouns, tone, and ambiguous words. Uses the mode picked under Surrounding Context (sentence when that is off). For words you select inside a window (a footnote, a looked-up entry, an answer) it sends that window's text, as much as Surrounding Context under Text Selection in Windows says. Never applies to full-page translation, and Google Translate is never given it."),
                 },
                 {
                     id = "translate_enable_streaming",
@@ -2064,7 +2064,7 @@ local SettingsSchema = {
                     default = "hide_long",
                     help_text = _("Whether the text you translated is shown above the translation."),
                     options = {
-                        { value = "follow_global", text = _("Follow Global (Show Quote)") },
+                        { value = "follow_global", text = _("Follow Global (Show Highlighted Text)") },
                         { value = "always_hide", text = _("Always Hide") },
                         { value = "hide_long", text = _("Hide Long (by character count)") },
                         { value = "never_hide", text = _("Never Hide") },
@@ -2088,10 +2088,10 @@ local SettingsSchema = {
                 {
                     id = "translate_hide_full_page",
                     type = "toggle",
-                    text = _("Hide for Full Page Translate"),
+                    text = _("Hide for Translate Page"),
                     path = "features.translate_hide_full_page",
                     default = true,
-                    help_text = _("Always hide original text for full page translations. Overrides all other visibility settings when enabled. Disable to use your normal Original Text setting above."),
+                    help_text = _("Always hide the original text when Translate Page translates a page, whatever Original Text above says. Off: Original Text decides."),
                 },
                 {
                     -- One value, two doors: Translate's place on the list of
@@ -2246,7 +2246,7 @@ local SettingsSchema = {
                         { value = "paragraph", label = _("Paragraph(s)") },
                         { value = "characters", label = _("Characters") },
                     },
-                    help_text = _("The text around a selection in the book that goes along with a question or an action about it (Explain, ELI5, Quick Explain and the like), so the AI reads your words in their place.\n\nSentence (the default): the sentence the selection stands in and the one before it. Paragraph(s) and Characters send more, or a set amount. None: the selection alone.\n\nNever more than 2000 characters, and only where your privacy settings let the text around what you tap be sent. Dictionary lookups have their own Context Mode, Translate has its own switch (Include Surrounding Context), and an action with a scope selection of its own is not affected. A book can have its own choice in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), Text Sent Along from a Window takes this setting's place."),
+                    help_text = _("The text around a selection in the book that goes along with a question or an action about it (Explain, ELI5, Quick Explain and the like), so the AI reads your words in their place.\n\nSentence (the default): the sentence the selection stands in and the one before it. Paragraph(s) and Characters send more, or a set amount. None: the selection alone.\n\nNever more than 2000 characters, and only where your privacy settings let the text around what you tap be sent. Dictionary lookups have their own (Settings → Dictionary), Translate has its own switch (Include Surrounding Context), and an action with a scope selection of its own is not affected. A book can have its own choice in Book Settings. For words you select inside a window (a footnote, a looked-up entry, an answer), the row of the same name under Text Selection in Windows takes this setting's place."),
                 },
                 {
                     id = "highlight_context_direction",
@@ -2362,7 +2362,7 @@ local SettingsSchema = {
                     -- selection. Read through ChatGPTViewer.countsAsWord.
                     id = "short_selection_words",
                     type = "dropdown",
-                    text = _("Short Selections as a Word"),
+                    text = _("Look Up Short Selections"),
                     path = "features.short_selection_words",
                     default = 1,
                     options = SHORT_SELECTION_OPTIONS,
@@ -2647,13 +2647,13 @@ local SettingsSchema = {
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_highlights", type = "dropdown", text = _("Highlights"), path = "features.trusted_highlights",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
-                        { id = "trusted_annotations", type = "dropdown", text = _("Annotation notes"), path = "features.trusted_annotations",
+                        { id = "trusted_annotations", type = "dropdown", text = _("Notes"), path = "features.trusted_annotations",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_notebook", type = "dropdown", text = _("Notebook"), path = "features.trusted_notebook",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_position", type = "toggle", text = _("Reading position"), path = "features.trusted_position",
                           default = true, help_text = _("Your reading progress, the current chapter and the time since you last read. Sent or not; never asked.") },
-                        { id = "trusted_habits", type = "dropdown", text = _("Reading habits"), path = "features.trusted_habits",
+                        { id = "trusted_habits", type = "dropdown", text = _("Reading statistics"), path = "features.trusted_habits",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_book_list", type = "dropdown", text = _("Library Scan"), path = "features.trusted_book_list",
                           default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
@@ -2671,7 +2671,7 @@ local SettingsSchema = {
                         return T(_("Preset: %1"), require("koassistant.ui.data_access").presetLabel(
                             require("koassistant.request.privacy_gates").presetOf(f)))
                     end,
-                    help_text = _("One tap sets every kind of data below for all books. Default (Ask) puts every value back to the one it ships with: Ask, with reading position and the text around what you tap sent, and Allow for trusted providers. Allow everything sends every kind without a question, book text included (it raises token costs). Block everything sets every kind to Never: only your question, the selected text and the book info go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Allow everything and Block everything leave the trusted providers' own values alone, and every preset keeps the books' own values and Book info. The row names the preset your values match, or Custom."),
+                    help_text = _("One tap sets every kind of data below for all books. Default (Ask) puts every value back to the one it ships with: Ask, with reading position and the text around what you tap sent, and Allow for trusted providers. Allow everything sends every kind without a question, book text included (it raises token costs). Block everything sets every kind to Never: only your question, the selected text and the book information go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Allow everything and Block everything leave the trusted providers' own values alone, and every preset keeps the books' own values and Book information. The row names the preset your values match, or Custom."),
                     callback = "showPrivacyPresetPicker",
                     keep_menu_open = true,
                 },
@@ -2688,7 +2688,7 @@ local SettingsSchema = {
                 {
                     id = "enable_annotations_sharing",
                     type = "dropdown",
-                    text = _("Annotation notes"),
+                    text = _("Notes"),
                     path = "features.enable_annotations_sharing",
                     default = false,
                     options = PRIVACY_VALUE_OPTIONS,
@@ -2734,7 +2734,7 @@ local SettingsSchema = {
                     text = _("Reading position"),
                     path = "features.enable_basic_stats",
                     default = true,
-                    help_text = _("Your reading progress (percentage), the current chapter, chapters read and the time since you last read. A permission, on or off, never asked; on by default, since spoiler protection relies on it. It is sent only where something uses it: an action that asks for it (X-Ray, Recap, Reading Guide and others), the spoiler line of a book chat while spoiler protection is on, and every request when Book info is set to \"Title, author & position\"."),
+                    help_text = _("Your reading progress (percentage), the current chapter, chapters read and the time since you last read. A permission, on or off, never asked; on by default, since spoiler protection relies on it. It is sent only where something uses it: an action that asks for it (X-Ray, Recap, Reading Guide and others), the spoiler line of a book chat while spoiler protection is on, and every request when Book information is set to \"Title, author & position\"."),
                 },
                 {
                     id = "enable_library_scanning",
@@ -2743,12 +2743,12 @@ local SettingsSchema = {
                     path = "features.enable_library_scanning",
                     default = false,
                     options = PRIVACY_VALUE_OPTIONS,
-                    help_text = _("The titles, authors and reading status of the books in your scan folders, for the library actions. A library action lets you pick its folders for that run: your default scan folders (Reading & Library) start ticked, and you can add others. The question offers \"Always allow\", which sets Allow here."),
+                    help_text = _("The titles, authors and reading status of the books in your library folders, for the library actions. A library action lets you pick its folders for that run: your Library Folders (Reading & Library) start ticked, and you can add others. The question offers \"Always allow\", which sets Allow here."),
                 },
                 {
                     id = "enable_advanced_stats",
                     type = "dropdown",
-                    text = _("Reading habits"),
+                    text = _("Reading statistics"),
                     path = "features.enable_advanced_stats",
                     default = false,
                     options = PRIVACY_VALUE_OPTIONS,
@@ -2767,7 +2767,7 @@ local SettingsSchema = {
                 {
                     id = "book_info_in_chat",
                     type = "dropdown",
-                    text = _("Book info"),
+                    text = _("Book information"),
                     path = "features.book_info_in_chat",
                     default = "basic",
                     options = {
@@ -2776,7 +2776,7 @@ local SettingsSchema = {
                         { value = "basic", label = _("Title & author") },
                         { value = "full", label = _("Title, author & position") },
                     },
-                    help_text = _("What the AI is told about the book with every request: the title, the author, and with \"Title, author & position\" your reading progress, chapter and page (when Reading position is on). Never asked, and the presets leave it alone. None sends nothing that names the book: no line with its title, and an action's own prompt says \"this text\" where it would name the title; actions that answer from what the AI knows about the book (About, Find Similar, Reviews…) cannot run then, and say so. Image prompts follow it too. Override per book in Book Settings → Privacy & Data; one chat can switch it with the gear menu's Send book info, one run with the hold menu's Without book info."),
+                    help_text = _("What the AI is told about the book with every request: the title, the author, and with \"Title, author & position\" your reading progress, chapter and page (when Reading position is on). Never asked, and the presets leave it alone. None sends nothing that names the book: no line with its title, and an action's own prompt says \"this text\" where it would name the title; actions that answer from what the AI knows about the book (About, Find Similar, Reviews…) cannot run then, and say so. Image prompts follow it too. Override per book in Book Settings → Privacy & Data; one chat can switch it with the gear menu's Send book information, one run with the hold menu's Without book information."),
                 },
                 -- The book's own text: whether it may go, and how much of it
                 {
@@ -2834,10 +2834,10 @@ local SettingsSchema = {
                         {
                             id = "suppress_truncation_warning",
                             type = "toggle",
-                            text = _("Don't warn about truncated extractions"),
-                            path = "features.suppress_truncation_warning",
+                            text = _("Warn when text is cut off"),
+                            path = "features.suppress_truncation_warning", turned = true,
                             default = false,
-                            help_text = _("When unchecked, a blocking warning is shown before sending requests when Max Text Characters or Max Pages leaves out a part of the text. It says which part would be sent and which limit it is.\n\nBackground runs (Automatic X-Ray, checkpoint builds) never show this warning: a truncated background extraction aborts the run instead of sending dishonest coverage.\n\nCheck this if you don't need the reminder."),
+                            help_text = _("On by default. A warning comes before a request when Max Text Characters or Max Pages leaves out a part of the text. It says which part would be sent and which limit it is, and waits for your yes.\n\nBackground runs (Automatic X-Ray, checkpoint builds) never show this warning: a truncated background extraction aborts the run instead of sending dishonest coverage.\n\nTurn it off if you don't need the reminder."),
                             enabled_func = function(plugin)
                                 -- usable unless book text is Never (the question comes at the run)
                                 return require("koassistant.request.privacy_gates").summary({ features = plugin.settings:readSetting("features") or {} }).book_text.state ~= "never"
@@ -2846,10 +2846,10 @@ local SettingsSchema = {
                         {
                             id = "suppress_large_extraction_warning",
                             type = "toggle",
-                            text = _("Don't warn about large extractions"),
-                            path = "features.suppress_large_extraction_warning",
+                            text = _("Warn before a long text is sent"),
+                            path = "features.suppress_large_extraction_warning", turned = true,
                             default = false,
-                            help_text = _("When unchecked, a warning is shown before a request with a lot of text is sent: over 500K characters (~125K tokens), or less when the model in use takes less. A model refuses a request larger than it can take, and a large one costs more.\n\nBehind the page nothing stops to show it: an X-Ray built in checkpoints pauses before a step this large until you resume it (the checkpoint spacing says how much one step reads). Only the first request of a build you start yourself can show the warning.\n\nCheck this if you know your model's limits and don't need the reminder: a build then does not pause for its size either."),
+                            help_text = _("On by default. A warning is shown before a request with a lot of text is sent: over 500K characters (~125K tokens), or less when the model in use takes less. A model refuses a request larger than it can take, and a large one costs more.\n\nBehind the page nothing stops to show it: an X-Ray built in checkpoints pauses before a step this large until you resume it (the checkpoint spacing says how much one step reads). Only the first request of a build you start yourself can show the warning.\n\nTurn it off if you know your model's limits and don't need the reminder: a build then does not pause for its size either."),
                             enabled_func = function(plugin)
                                 -- usable unless book text is Never (the question comes at the run)
                                 return require("koassistant.request.privacy_gates").summary({ features = plugin.settings:readSetting("features") or {} }).book_text.state ~= "never"
@@ -2866,16 +2866,16 @@ local SettingsSchema = {
             items = {
                 -- Highlight menu
                 -- (No button of this menu has a switch of its own: each is an entry of
-                -- Highlight Menu Actions below. Generate Image's switch went on
+                -- Highlight Menu Buttons below. Generate Image's switch went on
                 -- 2026-08-13, Chat/Action's and Add to Notebook's with v0.27
                 -- (B1037); main.lua's initSettings moved what a reader had set.)
                 {
                     id = "show_quick_actions_in_highlight",
                     type = "toggle",
-                    text = _("Show quick actions"),
+                    text = _("Show Actions"),
                     path = "features.show_quick_actions_in_highlight",
                     default = true,
-                    help_text = _("Show your actions (Explain, Translate and the others) in the highlight menu. With this off, only Chat/Action and Add to Notebook are left in it, as far as they are ticked in Highlight Menu Actions. Takes effect the next time the menu opens."),
+                    help_text = _("Show your actions (Explain, Translate and the others) in the highlight menu. With this off, only Chat/Action and Add to Notebook are left in it, as far as they are ticked in Highlight Menu Buttons. Takes effect the next time the menu opens."),
                 },
                 {
                     id = "show_koa_suffix_in_highlight",
@@ -2889,7 +2889,7 @@ local SettingsSchema = {
                 {
                     id = "highlight_menu_actions",
                     type = "action",
-                    text = _("Highlight Menu Actions"),
+                    text = _("Highlight Menu Buttons"),
                     callback = "showHighlightMenuManager",
                     keep_menu_open = true,
                     help_text = _("Choose which of KOAssistant's buttons appear in the highlight menu, and in which order: your actions, Chat/Action, Add to Notebook, the model button (Switch model), Quick Answer and Select from Page Image. Changes take effect the next time the menu opens (up to 32 shown)."),
@@ -2898,10 +2898,10 @@ local SettingsSchema = {
                 {
                     id = "enable_dictionary_hook",
                     type = "toggle",
-                    text = _("Show AI buttons"),
+                    text = _("Show KOAssistant Buttons"),
                     path = "features.enable_dictionary_hook",
                     default = true,
-                    help_text = _("Add AI buttons to KOReader's dictionary popup."),
+                    help_text = _("Add KOAssistant's buttons to KOReader's dictionary window."),
                 },
                 {
                     id = "show_koa_suffix_in_dictionary",
@@ -2920,17 +2920,17 @@ local SettingsSchema = {
                     path = "features.show_note_in_dictionary",
                     default = true,
                     depends_on = { id = "enable_dictionary_hook", value = true },
-                    help_text = _("Add a +Note button to KOReader's dictionary popup, for a word you looked up in a book: it saves the definition on screen as a note on that word, the way Save to Note saves an AI answer. The word keeps one highlight, the note shows again when you tap the word, and it can be exported for Anki. No AI is used."),
+                    help_text = _("Add a +Note button to KOReader's dictionary window, for a word you looked up in a book: it saves the definition on screen as a note on that word, the way Save to Note saves an AI answer. The word keeps one highlight, the note shows again when you tap the word, and it can be exported for Anki. No AI is used."),
                 },
                 {
                     id = "dictionary_popup_actions",
                     type = "action",
-                    text = _("Dictionary Popup Actions"),
+                    text = _("Dictionary Window Buttons"),
                     callback = "showDictionaryPopupManager",
                     keep_menu_open = true,
-                    help_text = _("Configure which actions appear in the dictionary popup"),
+                    help_text = _("Choose which buttons KOAssistant adds to KOReader's dictionary window, and their order."),
                 },
-                -- Input dialogs (A9 round 2 2026-08-17: the utility buttons
+                -- The Chat/Action window (A9 round 2 2026-08-17: the utility buttons
                 -- were the only input-dialog rows without a settings surface —
                 -- action rows have the managers, chips have Toolbar Buttons)
                 {
@@ -2939,7 +2939,7 @@ local SettingsSchema = {
                     text = _("Show View Artifacts button"),
                     path = "features.show_artifacts_in_input",
                     default = true,
-                    help_text = _("Show the 'View Artifacts' button in book and highlight input dialogs. It only appears for books that have artifacts. Takes effect the next time the dialog opens."),
+                    help_text = _("Show the 'View Artifacts' button in the Chat/Action window of a book or of selected text. It only appears for books that have artifacts. Takes effect the next time the window opens."),
                 },
                 {
                     id = "show_group_in_input",
@@ -2947,15 +2947,15 @@ local SettingsSchema = {
                     text = _("Show Group button"),
                     path = "features.show_group_in_input",
                     default = true,
-                    help_text = _("Show the 'Group' button in input dialogs for books that belong to a group. Takes effect the next time the dialog opens."),
+                    help_text = _("Show the 'Group' button in the Chat/Action window for books that belong to a group. Takes effect the next time the window opens."),
                 },
                 {
                     id = "input_dialog_actions",
                     type = "action",
-                    text = _("Input Dialog Actions"),
+                    text = _("Chat/Action Window Buttons"),
                     callback = "showInputActionsChooser",
                     keep_menu_open = true,
-                    help_text = _("Choose which actions appear in each input dialog (open book, closed book, highlight, X-Ray chat, library, general)."),
+                    help_text = _("Choose which actions the Chat/Action window shows, for each thing it can be about: a book, a book that is not open, selected text, an X-Ray entry, your library, a general chat."),
                 },
                 -- The row under the box where the reader types (B744): the
                 -- session chips and Send (Constants.resolveSessionChips)
@@ -2969,13 +2969,13 @@ local SettingsSchema = {
                     end,
                     callback = "showToolbarButtons",
                     keep_menu_open = true,
-                    help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every input window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Text, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
+                    help_text = _("The row of buttons right under the box where you type a message: Domain, Web search, Text search, Quick controls, Scope & context, Attach, Spoiler protection and Send. Tick the ones you want and move them into your order. Send can move, to the left for one, but always stays. One setup for every Chat/Action window; a window leaves out the ones it has no use for. The Reply box of a chat has its own four (Web, Text, Quick, Attach) in the same order, hidden here or not, and Send on the same side. Also in the gear menu of the input window and of the Reply box (Toolbar Buttons…)."),
                 },
                 -- File browser
                 {
                     id = "show_in_file_browser",
                     type = "toggle",
-                    text = _("Show KOAssistant actions"),
+                    text = _("Show KOAssistant Buttons"),
                     path = "features.show_in_file_browser",
                     default = true,
                     help_text = _("Add KOAssistant buttons to file browser context menus."),
@@ -3067,7 +3067,7 @@ local SettingsSchema = {
                 {
                     id = "file_browser_actions",
                     type = "action",
-                    text = _("File Browser Items"),
+                    text = _("File Browser Buttons"),
                     of = {
                         "show_chat_action_in_file_browser", "show_notebook_in_file_browser", "show_chat_history_in_file_browser",
                         "show_artifacts_in_file_browser", "show_book_hub_in_file_browser", "show_book_settings_in_file_browser",
@@ -3089,7 +3089,7 @@ local SettingsSchema = {
                 {
                     id = "show_in_gesture_menu",
                     type = "toggle",
-                    text = _("Register gesture actions"),
+                    text = _("Show Actions in KOReader's Gesture List"),
                     path = "features.show_in_gesture_menu",
                     default = true,
                     help_text = _("The actions ticked for KOReader's gesture list (on an action's page, In menus) stand there, where its gestures and profiles pick from. One that has a gesture stands there anyway. A change counts after a restart of KOReader."),
@@ -3105,10 +3105,10 @@ local SettingsSchema = {
                 {
                     id = "enhance_text_selection",
                     type = "toggle",
-                    text = _("Enhance text selection"),
+                    text = _("Selection Menu in KOReader's Windows"),
                     path = "features.enhance_text_selection",
                     default = false,
-                    help_text = _("Text you select in KOReader's own windows (its dictionary popup, its text viewers, its footnote popups) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, your quick actions, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open."),
+                    help_text = _("Text you select in KOReader's own windows (its dictionary window, its text viewers, its footnote popups) gets the menu a selection has in KOAssistant's windows: Copy, Dictionary, Wikipedia, Translate, your actions, and Save Selection to Note for a word you looked up in a book. One word is looked up in the dictionary at once; a longer selection, or a very long press, opens the menu. Off: KOReader does its own thing there. A change applies to the next window you open."),
                 },
                 {
                     -- Which actions the selection's menu offers as rows (B824):
@@ -3116,10 +3116,10 @@ local SettingsSchema = {
                     -- KOReader's
                     id = "selection_menu_actions",
                     type = "action",
-                    text = _("Selection Menu Actions"),
+                    text = _("Selection Menu Buttons"),
                     callback = "showSelectionMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Enhance text selection KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as Text Sent Along from a Window says, and its answer opens beside the selection where the Minimal Popup is on for it. Until you add or remove an action it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define, Quick Explain and Simplify by default), or the highlight menu's actions if you tick that row instead; moving rows changes their order alone. A long-press on a row of the menu itself runs the action another way once, or removes it from the menu."),
+                    help_text = _("Choose and order the actions offered in the menu that text selected inside a window gets (a chat, an X-Ray page, and with Selection Menu in KOReader's Windows on, KOReader's dictionary, text viewers and footnote popups). An action runs on the selected text, with as much of the window's own text for context as Surrounding Context below says, and its answer opens beside the selection where the Minimal Popup is on for it. Until you add or remove an action it follows the Minimal Popup's own actions, with Translate first (Translate, Quick Define, Quick Explain and Simplify by default), or the highlight menu's actions if you tick that row instead; moving rows changes their order alone. A long-press on a row of the menu itself runs the action another way once, or removes it from the menu."),
                 },
                 {
                     -- How much of a window's own text goes along with a chat
@@ -3127,7 +3127,7 @@ local SettingsSchema = {
                     -- B846; koassistant/ui/window_chat.lua reads it)
                     id = "window_selection_context",
                     type = "dropdown",
-                    text = _("Text Sent Along from a Window"),
+                    text = _("Surrounding Context"),
                     path = "features.window_selection_context",
                     default = "auto",
                     options = {
@@ -3137,7 +3137,7 @@ local SettingsSchema = {
                         { value = "sentence", label = _("Sentence") },
                         { value = "none", label = _("Nothing") },
                     },
-                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 8,000 characters; up to 2,000 for a footnote, which is the book's own text) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none unless its own Include Surrounding Context is on, and dictionary actions take the words' sentence as their Context Mode says. Change it for one chat with the Ctx chip of the input window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
+                    help_text = _("When you select words in a window (a footnote, a lookup entry, an answer, an X-Ray entry) and start a chat or run an action on them, this much of that window's own text goes along as context: the whole text when it is short (up to 8,000 characters; up to 2,000 for a footnote, which is the book's own text) and the paragraph when it is longer, the whole text whatever its length, the paragraph or the sentence around the words, or nothing. An action takes it where it would take the text around a selection in the book: Translate takes none unless its own Include Surrounding Context is on, and dictionary actions take the words' sentence as Surrounding Context under Dictionary says. Change it for one chat with the Ctx chip of the Chat/Action window, where the row for a long text says how long it is; hold the chip to change it here. Text that needs your yes for the provider (an X-Ray entry built from the book's text, for one) is asked for when it is sent."),
                 },
                 -- The buttons under an answer (B744): which stand on the
                 -- window's row and in which order (window_buttons.lua)
@@ -3414,9 +3414,9 @@ local SettingsSchema = {
                             id = "quick_reset_actions",
                             type = "action",
                             text = _("Quick: Actions only"),
-                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
+                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• Which actions stand where (highlight menu, dictionary window, selection menu, Chat/Action window, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
+                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• Which actions stand where (highlight menu, dictionary window, selection menu, Chat/Action window, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
                             callback = "quickResetActions",
                         },
                         -- Quick: Fresh start
@@ -3461,7 +3461,7 @@ local SettingsSchema = {
         {
             items = {
                 -- Reasoning / Thinking — per-model reasoning system.
-                -- Global Minimal/Default/Maximum stance + optional per-model overrides
+                -- Minimal/Default/Maximum for all models + optional picks by model
                 -- (features.reasoning_prefs), resolved in koassistant/request/model_constraints.lua.
                 {
                     items = {
@@ -3473,7 +3473,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 local stance = (f.reasoning_prefs and f.reasoning_prefs.stance) or "default"
                                 local labels = { minimal = _("Minimal"), default = _("Default"), maximum = _("Maximum") }
-                                return T(_("Global stance: %1"), labels[stance] or stance)
+                                return T(_("All Models: %1"), labels[stance] or stance)
                             end,
                             help_text = _("How much reasoning across all models, as far as each model allows. Override individual models below."),
                             path = "features.reasoning_prefs.stance",
@@ -3490,7 +3490,7 @@ local SettingsSchema = {
                         {
                             id = "reasoning_per_model",
                             type = "submenu",
-                            text = _("Per-model reasoning"),
+                            text = _("By Model"),
                             callback = "buildReasoningModelProviderMenu",
                         },
                         -- The link at an answer's end (display only; More… has Show Reasoning whatever it says)
@@ -3566,7 +3566,7 @@ local SettingsSchema = {
                             id = "enable_web_search",
                             type = "toggle",
                             text = _("Enable Web Search"),
-                            help_text = T(_("Allow AI to search the web for current information.\n\nSupported providers: %1.\n\nSome of them search with some of their models only: Gemini with those that have Google Search grounding, OpenAI with GPT-5 and newer, xAI with Grok 4 and newer, DeepSeek with its Flash model. OpenRouter works for any model via the :online suffix.\n\nPerplexity searches BY DEFAULT (its native behavior); the Web toggle turns it off per chat or per book.\n\nOther providers currently ignore this setting.\n\nThis is a global default: per-request toggles (input dialog, chat viewer) adapt to the active provider.\n\nIncreases token usage/cost."),
+                            help_text = T(_("Allow AI to search the web for current information.\n\nSupported providers: %1.\n\nSome of them search with some of their models only: Gemini with those that have Google Search grounding, OpenAI with GPT-5 and newer, xAI with Grok 4 and newer, DeepSeek with its Flash model. OpenRouter works for any model via the :online suffix.\n\nPerplexity searches BY DEFAULT (its native behavior); the Web toggle turns it off per chat or per book.\n\nOther providers currently ignore this setting.\n\nThis is a global default: the Web button of a chat adapts to the active provider.\n\nIncreases token usage/cost."),
                                 ModelConstraints.getWebSearchProvidersLabel())
                                 -- Appended as its own sentence rather than folded into the
                                 -- string above so the existing translations survive. Field
@@ -3663,19 +3663,14 @@ local SettingsSchema = {
                             type = "radio",
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
-                                local effort = f.tool_lookup_effort or "standard"
-                                local labels = {
-                                    quick = _("Quick"),
-                                    standard = _("Standard"),
-                                    thorough = _("Thorough"),
-                                }
-                                return T(_("Search Depth: %1"), labels[effort] or effort)
+                                return T(_("Search Depth: %1"),
+                                    require("koassistant.books.book_settings").toolEffortLabel(f.tool_lookup_effort))
                             end,
-                            help_text = _("How much the AI may look up for one question.\n\nQuick: up to 4 lookups in 2 rounds; fastest, for simple questions of fact.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with more text passed on; slower and costlier, for questions that need evidence from many places."),
+                            help_text = _("How much the AI may look up for one question.\n\nLight: up to 4 lookups in 2 rounds; fastest, for simple questions of fact.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with more text passed on; slower and costlier, for questions that need evidence from many places."),
                             path = "features.tool_lookup_effort",
                             default = "standard",
                             options = {
-                                { value = "quick", text = _("Quick (up to 4 lookups)") },
+                                { value = "quick", text = _("Light (up to 4 lookups)") },
                                 { value = "standard", text = _("Standard (up to 8 lookups)") },
                                 { value = "thorough", text = _("Thorough (up to 16 lookups)") },
                             },
@@ -4211,7 +4206,7 @@ local SettingsSchema = {
         {
             id = "auto_check_updates",
             type = "toggle",
-            text = _("Auto-check for updates on startup"),
+            text = _("Check for Updates on Startup"),
             path = "features.auto_check_updates",
             default = true,
             help_text = _("KOAssistant looks for a new version when KOReader starts."),

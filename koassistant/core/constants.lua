@@ -325,7 +325,7 @@ function Constants.resolveAutoNoteActions(saved)
 end
 
 --- The action rows of the menu a text selection gets inside a window, in
---- their order (Menus & Buttons: Selection Menu Actions; B824). PURE.
+--- their order (Menus & Buttons: Selection Menu Buttons; B824). PURE.
 --- nil = never customized: the menu FOLLOWS the Minimal Popup's list, as it
 --- is at that moment (the quick answers are what a selection in a window is
 --- for), with Translate first and always there (a selection could always be

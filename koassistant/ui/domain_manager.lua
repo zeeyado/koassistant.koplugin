@@ -490,15 +490,15 @@ function DomainManager:showDomainEditor(domain, template_context, template_name)
     UIManager:show(name_dialog)
 end
 
--- Step 2: Full-screen text editor for domain context
+-- Step 2: Full-screen text editor for what the domain says
 function DomainManager:showDomainContextEditor(domain, name, initial_context)
     local is_new = (domain == nil)
 
     local context_dialog
     context_dialog = InputDialog:new(require("koassistant.ui.window_buttons").longTextBox{
-        title = is_new and _("New Domain - Context") or _("Edit Domain - Context"),
+        title = is_new and _("New Domain - Content") or _("Edit Domain - Content"),
         input = initial_context,
-        input_hint = _("Enter domain knowledge context..."),
+        input_hint = _("What the AI should know about this area…"),
         description = T(_("Name: %1\n\nDescribe the knowledge area, terminology, and how the AI should approach topics in this domain."), name),
         input_type = "text",
         buttons = {
@@ -518,7 +518,7 @@ function DomainManager:showDomainContextEditor(domain, name, initial_context)
                         local context = context_dialog:getInputText()
                         if context == "" then
                             UIManager:show(InfoMessage:new{
-                                text = _("Please enter domain context"),
+                                text = _("Please enter domain content"),
                                 timeout = 2,
                             })
                             return

@@ -269,10 +269,10 @@ S.settle()
 UIManager:forceRePaint()
 local lookup = S.top()
 S.hold({ "^Dictionary %(KOA%)" })
-S.check(S.top().title == "Dictionary" and S.find("Remove from Popup") == S.top(), "a button in KOReader's dictionary window: "
+S.check(S.top().title == "Dictionary" and S.find("Remove from Window") == S.top(), "a button in KOReader's dictionary window: "
     .. tostring(S.top().title) .. ": " .. rows())
 S.shot("held_dictionary")
-S.tap("Remove from Popup")
+S.tap("Remove from Window")
 S.check(S.top() == lookup, "the window is still there (its buttons are KOReader's to make, at the next lookup)")
 service:addToDictionaryPopup("dictionary")
 S.closeAll()

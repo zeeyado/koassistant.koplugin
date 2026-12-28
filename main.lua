@@ -288,7 +288,7 @@ function AskGPT:init()
   -- on every onShowHighlightMenu), so toggle/ordering changes apply the next time
   -- the menu opens — no restart or book reopen needed.
   if self.ui and self.ui.highlight then
-    -- One list holds all of them, the reader's own (Highlight Menu Actions):
+    -- One list holds all of them, the reader's own (Highlight Menu Buttons):
     -- the actions, Generate Image, the model's button, Chat/Action
     self:registerHighlightMenuActions()
     logger.dbg("KOAssistant: highlight-menu buttons registered (visibility resolved per menu open)")
@@ -3038,7 +3038,7 @@ function AskGPT:getProviderDisplayName(provider_id)
   return require("koassistant.request.model_lists").providerName(provider_id)
 end
 
--- Settings action row (Quick Answer → Model override): opens the shared
+-- Settings action row (Quick Answer → Model): opens the shared
 -- mode picker from koassistant_dialogs; refreshes the menu row on close.
 function AskGPT:showQuickPresetModelMode(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetModelMode({
@@ -3064,7 +3064,7 @@ function AskGPT:showQuickPresetBehavior(touchmenu_instance)
   })
 end
 
--- Settings action row (Quick Answer → Brevity nudge): same shape.
+-- Settings action row (Quick Answer → Answer Length): same shape.
 function AskGPT:showQuickPresetNudge(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetNudge({
     plugin = self,
@@ -3932,7 +3932,7 @@ function AskGPT:buildPrimaryLanguageMenu()
         self_ref.settings:flush()
         -- Show toast confirmation
         UIManager:show(Notification:new{
-          text = T(_("Primary: %1"), getLanguageDisplay(lang_copy)),
+          text = T(_("Answer Language: %1"), getLanguageDisplay(lang_copy)),
           timeout = 1.5,
         })
       end,
@@ -3950,9 +3950,9 @@ function AskGPT:buildTranslationLanguageMenu()
 
   local menu_items = {}
 
-  -- Add "Use Primary" option at top
+  -- "Follow Answers" stands at the top
   table.insert(menu_items, {
-    text = T(_("Follow Primary (%1)"), getLanguageDisplay(effective_primary)),
+    text = T(_("Follow Answers (%1)"), getLanguageDisplay(effective_primary)),
     checked_func = function()
       -- the resolver's own rule: this list is the one control now (the
       -- Settings switch beside it is gone), so what it ticks is what a
@@ -4559,7 +4559,7 @@ function AskGPT:buildDictionaryContextModeMenu()
         self_ref.settings:saveSetting("features", f)
         self_ref.settings:flush()
         UIManager:show(Notification:new{
-          text = T(_("Context: %1"), mode.text),
+          text = T(_("Surrounding Context: %1"), mode.text),
           timeout = 1.5,
         })
       end,
@@ -4734,7 +4734,7 @@ end
 --- word looked up from there. The run is told what the window is
 --- (WindowChat.attachToRun, the selection menu's own way), so the dispatch
 --- puts the word's sentence, cut from the WINDOW's text, in the dictionary's
---- place for context, under Dictionary Settings' Context Mode for the
+--- place for context, under Dictionary Settings' Surrounding Context for the
 --- window's book, asks for that text where it needs the reader's yes and
 --- leaves it out where it may not go. Called on the run's own copy, after
 --- its owner is applied; nothing without a description.
@@ -16908,7 +16908,7 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
     -- TouchMenu semantics: separator = true on an ACTIONABLE item means "draw a
     -- line after this item", not "this item is a header" — treating any
     -- separator-flagged item as a header grayed out real options (last language
-    -- in the translate picker, dictionary "Follow Primary"). This popup renders
+    -- in the translate picker, dictionary "Follow Answers"). This popup renders
     -- a flat list: separators are ignored entirely; only non-actionable items
     -- with text render as disabled info rows.
     local is_actionable = item.callback or item.replace_items or item.checked_func
@@ -17662,8 +17662,8 @@ function AskGPT:onKOAssistantDictionaryPopupManager()
 end
 
 -- The switches that take a long-press over ("highlight" = the highlight
--- bypass, "dictionary" = the dictionary bypass, "short" = Short Selections as
--- a Word, "page" = Read Pages as Images) run whatever KOReader's
+-- bypass, "dictionary" = the dictionary bypass, "short" = Look Up Short
+-- Selections, "page" = Read Pages as Images) run whatever KOReader's
 -- Long-press action is, with one exception:
 -- "Do nothing", under which no long-press starts a selection (B792, B799,
 -- koassistant/core/long_press.lua).
@@ -18203,9 +18203,9 @@ function AskGPT:buildDictionaryLanguageMenu()
     end,
   })
 
-  -- Option to follow primary language directly
+  -- Option to follow the answer language directly
   table.insert(items, {
-    text = _("Follow Primary Language"),
+    text = _("Follow Answer Language"),
     checked_func = function()
       local f = self_ref.settings:readSetting("features") or {}
       return f.dictionary_language == "__FOLLOW_PRIMARY__"
@@ -18218,7 +18218,7 @@ function AskGPT:buildDictionaryLanguageMenu()
       self_ref.settings:flush()
       self_ref:updateConfigFromSettings()
       UIManager:show(Notification:new{
-        text = _("Dictionary: Follow Primary"),
+        text = _("Dictionary: Follow Answers"),
         timeout = 1.5,
       })
     end,
@@ -18342,7 +18342,7 @@ function AskGPT:showDictionaryPopupManager()
 end
 
 -- The action rows of the menu that text selected inside a window gets
--- (Menus & Buttons: Selection Menu Actions; B824)
+-- (Menus & Buttons: Selection Menu Buttons; B824)
 function AskGPT:showSelectionMenuManager()
   local prompts_manager = PromptsManager:new(self)
   prompts_manager:showSelectionMenuManager()
@@ -19370,7 +19370,7 @@ function AskGPT:syncHighlightBypass()
     -- A word held in place that KOReader treats as selected text (its
     -- "Dictionary on single word selection" off), with the dictionary bypass
     -- on: KOReader's own lookup of a held word, which the bypass takes (B799).
-    -- Short selections as a word (B791): a selection of up to the reader's
+    -- Look Up Short Selections (B791): a selection of up to the reader's
     -- number of words goes where a held word goes, KOReader's lookup (its
     -- dictionary, or the dictionary bypass's action when that is on), in
     -- place of the menu and of the highlight bypass. KOReader's own function
@@ -20579,7 +20579,7 @@ function AskGPT:resetDictionaryPopupActions(touchmenu_instance)
   self.settings:delSetting("_dismissed_dictionary_popup_actions")
   self.settings:flush()
   UIManager:show(Notification:new{
-    text = _("Dictionary popup actions reset"),
+    text = T(_("%1 reset"), SettingsSchema.nameOf(SettingsSchema:getItemById("dictionary_popup_actions"))),
     timeout = 2,
   })
   if touchmenu_instance then touchmenu_instance:updateItems() end
@@ -20591,7 +20591,7 @@ function AskGPT:resetSelectionMenuActions(touchmenu_instance)
   if self.action_service then self.action_service:setSelectionMenuActions(nil) end
   self:updateConfigFromSettings()
   UIManager:show(Notification:new{
-    text = _("Selection menu actions reset"),
+    text = T(_("%1 reset"), SettingsSchema.nameOf(SettingsSchema:getItemById("selection_menu_actions"))),
     timeout = 2,
   })
   if touchmenu_instance then touchmenu_instance:updateItems() end
@@ -20604,7 +20604,7 @@ function AskGPT:resetHighlightMenuActions(touchmenu_instance)
   self.settings:delSetting("_dismissed_highlight_menu_actions")
   self.settings:flush()
   UIManager:show(Notification:new{
-    text = _("Highlight menu actions reset"),
+    text = T(_("%1 reset"), SettingsSchema.nameOf(SettingsSchema:getItemById("highlight_menu_actions"))),
     timeout = 2,
   })
   if touchmenu_instance then touchmenu_instance:updateItems() end
@@ -20616,7 +20616,7 @@ function AskGPT:resetFileBrowserActions(touchmenu_instance)
   self.settings:delSetting("_dismissed_file_browser_actions")
   self.settings:flush()
   UIManager:show(Notification:new{
-    text = _("File browser actions reset"),
+    text = T(_("%1 reset"), SettingsSchema.nameOf(SettingsSchema:getItemById("file_browser_actions"))),
     timeout = 2,
   })
   if touchmenu_instance then touchmenu_instance:updateItems() end
@@ -20639,7 +20639,7 @@ function AskGPT:resetInputDialogActions()
   end
   self.settings:flush()
   UIManager:show(Notification:new{
-    text = _("Input dialog actions reset"),
+    text = T(_("%1 reset"), SettingsSchema.nameOf(SettingsSchema:getItemById("input_dialog_actions"))),
     timeout = 2,
   })
 end
@@ -20893,7 +20893,7 @@ local function privacyPresetSummary(self, before, after, preset)
   end
   lines[#lines + 1] = _("Books with their own values keep them (Book Settings → Privacy & Data).")
   if preset == "minimal" then
-    lines[#lines + 1] = T(_("Book info is not part of a preset: %1 still goes with every request."),
+    lines[#lines + 1] = T(_("Book information is not part of a preset: %1 still goes with every request."),
       BookSettings.bookInfoLabel(after.book_info_in_chat or "basic"))
     lines[#lines + 1] = _("Reading position is off, so spoiler protection no longer knows where you are.")
   end
@@ -20944,7 +20944,7 @@ function AskGPT:showPrivacyPresetPicker(touchmenu_instance)
     title = T(_("Privacy preset: %1"), DataAccess.presetLabel(current)) .. "\n\n"
       .. _("Default (Ask): each kind of data is asked the first time an action wants it; reading position and the text around what you tap are sent.") .. "\n"
       .. _("Allow everything: every kind goes without a question, book text included.") .. "\n"
-      .. _("Block everything: every kind is Never; only your question, the selected text and the book info go (and the behavior, domain and Background texts, which no preset touches)."),
+      .. _("Block everything: every kind is Never; only your question, the selected text and the book information go (and the behavior, domain and Background texts, which no preset touches)."),
     buttons = buttons,
   }
   UIManager:show(dialog)

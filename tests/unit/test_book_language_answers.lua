@@ -380,7 +380,7 @@ TestRunner:test("translation and dictionary targets follow the global primary, n
         interaction_languages = { "English", "German" }, primary_language = "English",
         answer_in_book_language = true,
     }, fakeDS({}))
-    TestRunner:assertEqual(SystemPrompts.getEffectiveTranslationLanguage(cfg), "English", "Follow Primary")
+    TestRunner:assertEqual(SystemPrompts.getEffectiveTranslationLanguage(cfg), "English", "Follow Answers")
     TestRunner:assertEqual(SystemPrompts.getEffectiveDictionaryLanguage(cfg), "English", "Follow Translation")
 end)
 

@@ -168,8 +168,8 @@ TestRunner:test("a required kind beside an optional one: Allow once, without the
     DataAccess.withAccess(makePlugin({ features = {} }), NEXT_READ,
         { features = f, provider = "anthropic", path = "/b/x.epub" }, function(g) ran = g end)
     TestRunner:assertEqual(lastButtons(),
-        "Allow once | Always allow | Allow once, without your reading habits | More… | Cancel")
-    press("Allow once, without your reading habits")
+        "Allow once | Always allow | Allow once, without your reading statistics | More… | Cancel")
+    press("Allow once, without your reading statistics")
     local ctx = Gates.context(f, "anthropic", { path = "/b/x.epub" })
     TestRunner:assertEqual((Gates.resolve("book_list", ctx)), "allow", "the required list goes, once")
     TestRunner:assertEqual((Gates.resolve("habits", ctx)), "never", "the habits stay out, for this run")
@@ -479,7 +479,7 @@ TestRunner:test("the dispatch: the window asks, its re-entry runs; no folder ref
         function() end), false, "the re-entry finds the pick made: nothing shown")
     local main = source("main.lua")
     TestRunner:assertTrue(not main:find("No scan folders configured", 1, true)
-        and not main:find("No scan folder is ticked", 1, true), "the folder refusals are gone")
+        and not main:find("No folder is ticked", 1, true), "the folder refusals are gone")
     TestRunner:assertTrue(main:find('require("koassistant.ui.data_access").recentFolders(self)', 1, true),
         "the next read: a default folder or one picked before")
     TestRunner:assertTrue(source("koassistant/ui/dialogs.lua"):find(
@@ -509,15 +509,15 @@ TestRunner:test("a library dialog run: its own ticks, no window; nothing ticked 
     local before = #shown
     TestRunner:assertEqual(DataAccess.askForDispatch(empty, analyze, { is_library_context = true, provider = "anthropic" },
         nil, { provider = "anthropic" }, function() error("must not run") end), true)
-    TestRunner:assertTrue(#shown == before + 1 and tostring(shown[#shown].text):find("No scan folder is ticked", 1, true),
+    TestRunner:assertTrue(#shown == before + 1 and tostring(shown[#shown].text):find("No folder is ticked", 1, true),
         "an action that needs the list and slips past the greying is refused")
 end)
 
-TestRunner:test("the question lists the library scan before the reading habits read from it", function()
+TestRunner:test("the question lists the library scan before the reading statistics read from it", function()
     local text = DataAccess.questionText({ action_name = "Next Read", provider_name = "Anthropic",
         asked = { { kind = "habits" }, { kind = "book_list" } },
-        amounts = { book_list = "your library scan: the books in Fiction", habits = "your reading habits for those books" } })
-    local list_at, habits_at = text:find("library scan", 1, true), text:find("reading habits", 1, true)
+        amounts = { book_list = "your library scan: the books in Fiction", habits = "your reading statistics for those books" } })
+    local list_at, habits_at = text:find("library scan", 1, true), text:find("reading statistics", 1, true)
     TestRunner:assertTrue(list_at and habits_at and list_at < habits_at, "the folders' line first")
     -- habits asked alone (the list on Allow): the list is shown beside them
     DataAccess.withAccess(makePlugin({ features = {} }), NEXT_READ, { features = { enable_library_scanning = true },

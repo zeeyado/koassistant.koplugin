@@ -570,7 +570,7 @@ TestRunner:test("the wiring: every HTML widget of the plugin in which text can b
         ["koassistant/storage/update_checker.lua"] = 0,
     }
     -- KOReader's own three windows get it through one helper of the selection
-    -- patch, while Enhance text selection is on (tests/unit/test_window_selection.lua)
+    -- patch, while Selection Menu in KOReader's Windows is on (tests/unit/test_window_selection.lua)
     local _m, in_main = read("main.lua"):gsub('require%("koassistant%.ui%.html_selection"%)%.install%(', "")
     TestRunner:assertEqual(in_main, 1, "main.lua: one place")
     for file, expected in pairs(sites) do

@@ -334,7 +334,7 @@ Each line opens to a short description with pictures.
 <details>
 <summary><b>Privacy, sync and backups</b>: what is sent, and where it is kept</summary>
 
-- [Privacy](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data): highlights, notes, the notebook, the book's text, the library and reading habits are sent only with permission, given once, for a book or for all books.
+- [Privacy](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data): highlights, notes, the notebook, the book's text, the library and reading statistics are sent only with permission, given once, for a book or for all books.
 - [Sync](wiki/Sync-Between-Devices.md) of chats, X-Rays and saved results through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
 - [Backups and updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates): backups by hand or automatic, updates with one tap.
 
@@ -417,15 +417,15 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 KOAssistant sends data to AI providers to generate answers. The threat model is simple: you may include sensitive data (annotations, notes, book content) by accident. Pick providers thoughtfully; local or self-hosted models (Ollama and the local presets) keep everything on your own hardware.
 
 - **Always sent:** your question, and the selected text for highlight actions.
-- **Only if you choose it:** Translate can use Google Translate in place of an AI model (**Settings → Translate → Translate With**, or **Take Over KOReader's Translate** for KOReader's own Translate button). The text you translate then goes to Google, with nothing else.
-- **Sent by default:** the book's title and author (Book info, which None turns off so nothing names the book), the enabled system content (languages, domain, behavior), your reading position (progress, chapter, time since you last read), the text around what you tap (a few sentences or one page), and a per-book Background note if you wrote one.
-- **Asked the first time:** highlights, annotation notes, the notebook, the book's text (for X-Ray, Recap and the like), the library scan, reading habits (curated groups with rounded hours and days; the raw statistics stay on the device). The question names the action, the provider and the amount; **Allow once** covers that run, **Allow for this book** keeps your answer.
+- **Only if you choose it:** Translate can use Google Translate in place of an AI model (**Settings → Translate → Translate With**, or **Show KOReader's Translate in KOAssistant** for KOReader's own Translate button). The text you translate then goes to Google, with nothing else.
+- **Sent by default:** the book's title and author (Book information, which None turns off so nothing names the book), the enabled system content (languages, domain, behavior), your reading position (progress, chapter, time since you last read), the text around what you tap (a few sentences or one page), and a per-book Background note if you wrote one.
+- **Asked the first time:** highlights, notes, the notebook, the book's text (for X-Ray, Recap and the like), the library scan, reading statistics (curated groups with rounded hours and days; the raw statistics stay on the device). The question names the action, the provider and the amount; **Allow once** covers that run, **Allow for this book** keeps your answer.
 
 | Preset | What it does |
 |---|---|
 | **Default (Ask)** | Every value as it ships: the kinds above are asked for the first time an action wants them. |
 | **Allow everything** | Every kind goes without a question, book text included. |
-| **Block everything** | Every kind set to Never: only your question, the selected text and the book info go (and the behavior, domain and Background texts). |
+| **Block everything** | Every kind set to Never: only your question, the selected text and the book information go (and the behavior, domain and Background texts). |
 
 Book text raises token costs, so its question says how much would go; trusted providers (a local Ollama, say) have their own values; a book's own Never beats everything.
 

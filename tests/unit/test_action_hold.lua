@@ -465,7 +465,7 @@ TestRunner:test("every place says what is taken off in few words", function()
     local plugin, _svc = fakePlugin()
     local win = { leave = function(run) run() end }
     for surface, words in pairs({ highlight = "Remove from Menu", selection = "Remove from Menu", file_browser = "Remove from Menu",
-            dictionary = "Remove from Popup" }) do
+            dictionary = "Remove from Window" }) do
         ActionHold.toggle(plugin, surface, nil, "explain")
         local row = ActionHold.place(plugin, win, { surface = surface, id = "explain" })
         same(row[1].text .. " + " .. row[2].text, "Move + " .. words, surface)

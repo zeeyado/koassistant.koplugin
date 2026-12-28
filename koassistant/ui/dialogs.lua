@@ -1067,7 +1067,7 @@ local DISPATCH_TRANSIENTS = {
 }
 
 -- What a chat window adds to a run started from it: its chips, the model, the
--- reasoning, the language and the Send book info picked for this chat, and
+-- reasoning, the language and the Send book information picked for this chat, and
 -- whether something is attached. Read off the window at the tap (from_window,
 -- with the words typed beside the action) and put on the configuration a
 -- request is made from, for that one dispatch: the window's own when it runs
@@ -1804,7 +1804,7 @@ showQuickPresetNudge = function(opts)
         return {{ text = (cur == id and "● " or "○ ") .. label, callback = cb }}
     end
     dialog = ButtonDialog:new{
-        title = _("Quick Answer preset · brevity nudge"),
+        title = _("Quick Answer preset · answer length"),
         tap_close_callback = function() if opts.on_close then opts.on_close() end end,
         buttons = {
             row(_("Standard (a few short sentences)"), "standard", function() set(true, nil) end),
@@ -1941,7 +1941,10 @@ showQuickPresetEditor = function(opts)
     local f = plugin.settings:readSetting("features") or {}
     -- opt_in = keys whose schema default is FALSE (== true check pattern);
     -- default rows keep the ~= false opt-out shape.
-    local function toggleRow(label, key, opt_in)
+    -- (a switch is called what its row on the Settings page is, whose id is the key)
+    local function toggleRow(key, opt_in)
+        local SettingsSchema = require("koassistant.ui.settings_schema")
+        local label = SettingsSchema.nameOf(SettingsSchema:getItemById(key))
         local on
         if opt_in then on = f[key] == true else on = f[key] ~= false end
         return {{
@@ -1981,7 +1984,7 @@ showQuickPresetEditor = function(opts)
         end,
         buttons = {
             {{
-                text = T(_("Brevity nudge: %1"), quickPresetNudgeLabel(f)),
+                text = T(_("Answer Length: %1"), quickPresetNudgeLabel(f)),
                 callback = function()
                     UIManager:close(dialog)
                     showQuickPresetNudge({
@@ -1990,11 +1993,11 @@ showQuickPresetEditor = function(opts)
                     })
                 end,
             }},
-            toggleRow(_("Reasoning off"), "quick_preset_reasoning_off"),
-            toggleRow(_("Web search off"), "quick_preset_web_off"),
-            toggleRow(_("Text search off"), "quick_preset_tools_off"),
-            toggleRow(_("Skip domain lens"), "quick_preset_skip_domain", true),
-            toggleRow(_("Skip book background"), "quick_preset_skip_background", true),
+            toggleRow("quick_preset_reasoning_off"),
+            toggleRow("quick_preset_web_off"),
+            toggleRow("quick_preset_tools_off"),
+            toggleRow("quick_preset_skip_domain", true),
+            toggleRow("quick_preset_skip_background", true),
             {{
                 text = T(_("Behavior: %1"), quickPresetBehaviorLabel(f)),
                 callback = function()
@@ -6303,7 +6306,7 @@ if prune_book_text then
     -- consumed it, the retry puts it back
     retry_args.data_once = temp_config.features and temp_config.features._data_once
     -- So are its chat window's chips and picks: a book kept out of the first
-    -- request (Send book info off) was named in the second (B1003)
+    -- request (Send book information off) was named in the second (B1003)
     retry_args.from_window = from_window
     -- The model a run option applied (B345): the unusable-X-Ray retry runs on it
     -- again (X-Ray takes a run option's model only; the bake consumed the pick)
@@ -8960,7 +8963,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             _session_book_info = cf._session_book_info,
             _session_language = cf._session_language,
         } }
-        -- The window's Send book info switch and its language end with it, as at
+        -- The window's Send book information switch and its language end with it, as at
         -- its two closers. Left on the shared table by a popup closed with no
         -- run, or by a run a popup starts on its own copy, they were the next
         -- window's, a saved result's chat's, a word lookup's (B1003)
@@ -9712,7 +9715,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
 
         local effective = getEffectiveScanFolders()
         library_folder_dialog = ButtonDialog:new{
-            title = T(_("Scan Folders (%1 active)"), #effective),
+            title = T(_("Library Folders (%1 active)"), #effective),
             buttons = menu_buttons,
         }
         UIManager:show(library_folder_dialog)
@@ -10186,7 +10189,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local has_domain = (book_domain_id or selected_domain) and book_domain_id ~= "_none"
                 local research_on = doc_settings ~= nil and chips_book_or_highlight
                     and require("koassistant.books.book_settings").resolveResearch(doc_settings, configuration.features)
-                -- (one the Quick preset leaves out, Skip domain lens, reads as
+                -- (one the Quick preset leaves out, Turn Domain Off, reads as
                 -- none, with the asterisk: B1052)
                 local QuickPreset = require("koassistant.request.quick_preset")
                 local _kept, left_out = QuickPreset.shown("domain", has_domain and true or false,
@@ -10765,7 +10768,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 closeAndRefresh()
                             end }})
                         dialog = ButtonDialog:new{
-                            title = _("Context around the selection (for this chat)"),
+                            title = _("Surrounding Context (for this chat)"),
                             buttons = rows,
                             tap_close_callback = closeAndRefresh,
                         }
@@ -11461,7 +11464,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         configuration = copy
                         -- The chat's allowance rides the private copy for the
                         -- replies; the shared table drops it so no later request
-                        -- inherits it (B395). The dialog's Send book info switch
+                        -- inherits it (B395). The dialog's Send book information switch
                         -- likewise: the chat's own actions keep it on the copy,
                         -- the next dialog starts on the setting
                         shared_features._data_once = nil
@@ -12249,7 +12252,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         elseif library_toggle_on then
             -- Toggle on but no folders configured yet
             dialog_title = _("Library Chat/Action")
-            input_hint_text = _("Add library scan folders or items to run any action...")
+            input_hint_text = _("Add library folders or items to run any action...")
         else
             -- Toggle off
             dialog_title = _("Library Chat/Action")
@@ -12405,7 +12408,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     })
                 end }})
             end
-            -- Send book info (2026-10-19): a check mark when the Book info in
+            -- Send book information (2026-10-19): a check mark when the Book info in
             -- effect goes with this chat's messages and actions; a tap switches
             -- it for this chat alone (_session_book_info, which lives on the
             -- config through the dialog's life like _session_quick_answer:
@@ -12418,7 +12421,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local bi_ds = require("koassistant.storage.doc_settings").resolve(document_path, ui_instance)
                 local bi_on = BookSettings.resolveBookInfoLevel(bi_ds, configuration.features) ~= "none"
                 table.insert(gear_buttons, {{
-                    text = (bi_on and "\u{2713} " or "") .. _("Send book info"),
+                    text = (bi_on and "\u{2713} " or "") .. _("Send book information"),
                     callback = function()
                         UIManager:close(gear_menu)
                         configuration.features._session_book_info = not bi_on
@@ -12477,7 +12480,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         if configuration and configuration.features then
             configuration.features._session_library = nil
-            -- The dialog's Send book info switch ends with it, its AI response
+            -- The dialog's Send book information switch ends with it, its AI response
             -- language pick (B893), and the chat's allowance (B395)
             configuration.features._session_book_info = nil
             configuration.features._session_language = nil
@@ -12511,7 +12514,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         if configuration and configuration.features then
             configuration.features._session_library = nil
-            -- The dialog's Send book info switch ends with it, its AI response
+            -- The dialog's Send book information switch ends with it, its AI response
             -- language pick (B893), and the chat's allowance (B395)
             configuration.features._session_book_info = nil
             configuration.features._session_language = nil

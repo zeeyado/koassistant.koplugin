@@ -2270,7 +2270,7 @@ end
 --- saved an answer in (HighlightNote.popupParts decides; its caller is the
 --- tap on the passage). The popup a new answer comes in, drawn by a chat
 --- window of the note's kind (a translate window keeps a translation's lines
---- apart, a dictionary window follows Text Mode for Dictionary and the
+--- apart, a dictionary window follows Dictionary Settings' Plain Text and the
 --- dictionary language), built for this and never shown, so a word or a
 --- passage held in the text is that window's too. The note is shown as it
 --- is now, what the reader has written in it since included, as tall as it

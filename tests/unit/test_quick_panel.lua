@@ -479,7 +479,7 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     TestRunner:assertEqual(texts[1], "● AI model + ○ Google Translate", "who translates first, its choices side by side")
     TestRunner:assertTrue(texts[2]:find("^Translation Language: ") ~= nil and texts[2]:find(" ▾$") ~= nil, "then the language (" .. texts[2] .. ")")
     TestRunner:assertEqual(texts[3], "==", "a double line between the groups")
-    TestRunner:assertEqual(texts[4], "Take Over KOReader's Translate: Off", "the switches: KOReader's own Translate first")
+    TestRunner:assertEqual(texts[4], "Show KOReader's Translate in KOAssistant: Off", "the switches: KOReader's own Translate first")
     TestRunner:assertEqual(texts[5], "Include Surrounding Context: Off")
     TestRunner:assertTrue(texts[6]:find("^Auto%-save Translations as Notes") ~= nil, texts[6])
     TestRunner:assertEqual(texts[7], "==", "and one above the foot")
@@ -584,11 +584,11 @@ TestRunner:test("a tap on a choice picks it, a tap on a switch flips it, and the
     reset()
     p, store = plugin()
     dialog = QuickPanel.show(p, "dictionary_settings")
-    local short = find(dialog, "^Short Selections as a Word: ")
+    local short = find(dialog, "^Look Up Short Selections: ")
     TestRunner:assertTrue(short ~= nil and short.text:find(" ▾$") ~= nil, "a list reads its value")
     short.callback()
     local list = p.lists[1]
-    TestRunner:assertEqual(list.title, "Short Selections as a Word")
+    TestRunner:assertEqual(list.title, "Look Up Short Selections")
     -- a row that words its own label is listed under its name, without the value
     find(dialog, "^Dictionary Language: ").callback()
     TestRunner:assertEqual(p.lists[2].title, "Dictionary Language", "the list's title is the row's name")
@@ -724,7 +724,7 @@ TestRunner:test("the switch a tile stands for: On and Off side by side, the one 
     TestRunner:assertEqual(shown[1].text, Schema:getItemById("highlight_bypass_enabled").help_text)
 end)
 
-TestRunner:test("a long press on Hide Quote asks what Settings asks: one question of three choices, for the chats to come", function()
+TestRunner:test("a long press on Hide Highlighted Text asks what Settings asks: one question of three choices, for the chats to come", function()
     reset()
     local Viewer = require("koassistant.ui.chatgptviewer")
     local p, store = plugin()
@@ -740,7 +740,7 @@ TestRunner:test("a long press on Hide Quote asks what Settings asks: one questio
         return table.concat(words, " | "), by, list
     end
     local words, rows, list = ask()
-    TestRunner:assertEqual(list.title, "Show Quote (new chats)")
+    TestRunner:assertEqual(list.title, "Show Highlighted Text (new chats)")
     TestRunner:assertEqual(words, "Always | Only when short* | Never | Long Highlight Threshold: 280")
     rows["Never"].callback()
     TestRunner:assertEqual(tostring(store.features.hide_highlighted_text), "true")

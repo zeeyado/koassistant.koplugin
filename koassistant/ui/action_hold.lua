@@ -47,7 +47,7 @@ ActionHold.SURFACES = {
 -- What takes a button off the place it stands in (short: it shares its row with Move)
 local REMOVE = {
     highlight = _("Remove from Menu"), file_browser = _("Remove from Menu"), selection = _("Remove from Menu"),
-    panel = _("Remove from Panel"), input = _("Remove from Window"), dictionary = _("Remove from Popup"),
+    panel = _("Remove from Panel"), input = _("Remove from Window"), dictionary = _("Remove from Window"),
     toolbar = _("Remove from Toolbar"),
 }
 
@@ -66,10 +66,10 @@ local SETTINGS = {
 
 function ActionHold.surfaceLabel(surface, ctx)
     if surface == "highlight" then return _("the highlight menu")
-    elseif surface == "dictionary" then return _("the dictionary popup")
+    elseif surface == "dictionary" then return _("the dictionary window")
     elseif surface == "panel" then return ctx.name
     elseif surface == "file_browser" then return _("the file browser menu")
-    elseif surface == "input" then return _("this input dialog")
+    elseif surface == "input" then return _("this window")
     elseif surface == "selection" then return _("the selection menu")
     elseif surface == "toolbar" then return _("the toolbar")
     end

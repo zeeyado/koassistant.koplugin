@@ -58,7 +58,7 @@ SettingsOrder.SETTINGS = {
     page("model_and_keys", { text = _("Model & Keys"), emoji = "🤖" }, {
         "provider_model", "api_keys", "global_tier_pins", "use_action_tiers", "gemini_safety", "test_connection",
     }),
-    page("how_the_ai_answers", { text = _("How the AI Answers"), emoji = "\u{1F9E0}" }, {
+    page("how_the_ai_answers", { text = _("AI Answers"), emoji = "\u{1F9E0}" }, {
         "default_behavior", "default_domain", "default_type",
         page("quick_answer_preset", { text = _("Quick Answer") }, {
             "quick_answer_default", "quick_preset_nudge_mode", "quick_preset_model_mode", "quick_preset_behavior",

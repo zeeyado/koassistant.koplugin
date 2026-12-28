@@ -225,7 +225,7 @@ function SetupWizard.probeMarksF(features)
 end
 
 --- KOAssistant's selection menu in KOReader's own windows (B795; Menus &
---- Buttons, Enhance text selection, off unless turned on). Decided once the
+--- Buttons, Selection Menu in KOReader's Windows, off unless turned on). Decided once the
 --- reader answered the wizard's question or turned it on by hand: a stamp,
 --- since a settings reset writes the schema's default into the file and a
 --- stored off is no sign of a choice. The detail says where the menu opens.
@@ -1236,7 +1236,7 @@ function SetupWizard.stepPrivacy(plugin, ctx, next_step)
         ask(ctx, {
             title = _("Everything is blocked"),
             text = {
-                T(_("Your question, the text you select and the book info (%1) still go with a request."),
+                T(_("Your question, the text you select and the book information (%1) still go with a request."),
                     require("koassistant.books.book_settings").bookInfoLabel(feats(plugin).book_info_in_chat or "basic")),
                 _("Reading position is off too: spoiler protection does not know where you are in a book."),
             },
@@ -1250,10 +1250,10 @@ function SetupWizard.stepPrivacy(plugin, ctx, next_step)
     ask(ctx, {
         title = _("Privacy"),
         text = ctx.update and {
-            _("New: KOAssistant asks you the first time an action needs your highlights, notes, notebook, the book's text, your library or reading habits."),
+            _("New: KOAssistant asks you the first time an action needs your highlights, notes, notebook, the book's text, your library or reading statistics."),
             _("Your books' own settings and your trusted providers are as they were."),
         } or {
-            _("Some actions use more than the words you select: your highlights, notes, notebook, the book's text, your library or reading habits. May they go to your AI provider?"),
+            _("Some actions use more than the words you select: your highlights, notes, notebook, the book's text, your library or reading statistics. May they go to your AI provider?"),
             _("Default (Ask) asks you the first time an action needs one of them."),
         },
         rows = {
@@ -1415,7 +1415,7 @@ function SetupWizard.stepMarks(plugin, ctx, next_step)
     ask(ctx, {
         title = _("Button marks"),
         text = {
-            _("KOAssistant adds buttons to KOReader's highlight menu, dictionary popup and file menu. A (KOA) at the end of a name tells them from KOReader's own."),
+            _("KOAssistant adds buttons to KOReader's highlight menu, dictionary window and file menu. A (KOA) at the end of a name tells them from KOReader's own."),
             _("On every button, it also tells them from other plugins' buttons."),
         },
         rows = {
@@ -1452,8 +1452,8 @@ function SetupWizard.stepSelection(plugin, ctx, next_step)
     ask(ctx, {
         title = topicLabel("selection"),
         text = {
-            _("Text you select in a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your quick actions."),
-            _("KOReader's dictionary popup, text viewers and footnotes can have it too, for a few words at a time. One held word is still looked up."),
+            _("Text you select in a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your actions."),
+            _("KOReader's dictionary window, text viewers and footnotes can have it too, for a few words at a time. One held word is still looked up."),
         },
         rows = {
             choice(_("In KOReader's windows too (recommended)"), true),

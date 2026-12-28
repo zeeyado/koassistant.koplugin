@@ -494,7 +494,7 @@ local function window(features, opts)
         def("export_chat", "Export"),
         def("show_reasoning", "Reasoning", { menu_when = function() return opts.reasoning == true end }),
         def("show_sources", "Sources", { menu_when = function() return opts.sources == true end }),
-        def("toggle_markdown", "MD ON"), def("toggle_highlight", "Hide Quote"),
+        def("toggle_markdown", "MD ON"), def("toggle_highlight", "Hide Highlighted Text"),
         def("top", "<<", { hold_callback = w.default_hold_callback, koa_sign = true }), def("bottom", ">>", { koa_sign = true }),
         def("close", "Close", { hold_callback = w.default_hold_callback }),
     }
@@ -671,7 +671,7 @@ TestRunner:test("the gear: how the window shows its text, on the row or not, and
         for i, row in ipairs(look) do out[i] = row[1].text end
         return table.concat(out, " / ") .. (door and " / = / " .. door[1].text or "")
     end
-    TestRunner:assertEqual(words(w), "View: Markdown / Hide Quote / = / Chat Window Buttons…",
+    TestRunner:assertEqual(words(w), "View: Markdown / Hide Highlighted Text / = / Chat Window Buttons…",
         "the list goes by the name it has in the settings")
     w.render_markdown = false
     local look = WindowButtons.gearRows(w, close)
@@ -686,9 +686,9 @@ TestRunner:test("the gear: how the window shows its text, on the row or not, and
     TestRunner:assertEqual(look[1][1].hold_callback, nil, "no long press where its button has none")
     -- on the row as buttons they are still there: a setting has one place
     TestRunner:assertEqual(words((window({ chat_window_buttons = { "toggle_markdown", "more" } }))),
-        "View: Markdown / Hide Quote / = / Chat Window Buttons…")
+        "View: Markdown / Hide Highlighted Text / = / Chat Window Buttons…")
     -- a window that knows no settings has no list to open; one of another kind has none of it
-    TestRunner:assertEqual(words((window({}, { no_plugin = true }))), "View: Markdown / Hide Quote")
+    TestRunner:assertEqual(words((window({}, { no_plugin = true }))), "View: Markdown / Hide Highlighted Text")
     TestRunner:assertEqual(words({}), "")
     -- every such button is one of a list, and no list has another that belongs there
     for name in pairs(WindowButtons.LISTS) do
@@ -781,7 +781,7 @@ TestRunner:test("Button Icons: the row shows icons, More… and the list the ico
     TestRunner:assertTrue(ui:has(ICONS.export_chat .. "  Export"), table.concat(ui:texts(), " | "))
     ui:tapOutside()
     local look = WindowButtons.gearRows(w, function() end)
-    TestRunner:assertEqual(look[1][1].text .. " | " .. look[2][1].text, "View: Markdown | Hide Quote",
+    TestRunner:assertEqual(look[1][1].text .. " | " .. look[2][1].text, "View: Markdown | Hide Highlighted Text",
         "the gear's menu, whose other rows have none, stays words")
     -- every icon is a letter of the private range, where KOReader's symbols font has its glyphs
     -- (that this font has each one of them: tests/scenarios/s51_window_rows.lua)
@@ -948,7 +948,7 @@ TestRunner:test("the list: the row's buttons ticked and numbered, then the other
     TestRunner:assertEqual(listRows(pm), "✓ [1] Reply / ✓ [2] Copy / ✓ [3] Save to Note / ✓ [4] Notebook / ✓ [5] ⇱ / ✓ [6] ⇲"
         .. " / ✓ [7] More… / ✓ [8] Close"
         .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Image /   Show Reasoning /   Show Sources"
-        .. " /   → Popup /   MD ON / TXT ON /   Hide Quote")
+        .. " /   → Popup /   MD ON / TXT ON /   Hide Highlighted Text")
     TestRunner:assertEqual(listRow(pm, "close").mandatory, "the X at the top closes too")
     TestRunner:assertEqual(listRow(pm, "top").mandatory, "first page")
     TestRunner:assertEqual(dial(pm).text, "Button Rows: One")
@@ -1262,9 +1262,9 @@ end
 TestRunner:test("the ☰ of a window's buttons, the toolbar's and the X-Ray entry page's: every list, the open one greyed", function()
     noWindowYet()
     local pm = world()
-    local EVERY = "Manage Actions → / = / Highlight Menu → / Dictionary Popup → / Selection Menu → / = / Input Dialog Actions →"
+    local EVERY = "Manage Actions → / = / Highlight Menu Buttons → / Dictionary Window Buttons → / Selection Menu Buttons → / = / Chat/Action Window Buttons →"
         .. " / Toolbar Buttons → / Window Buttons → / = / Panels → / ="
-        .. " / File Browser Items → / = / Reset to defaults"
+        .. " / File Browser Buttons → / = / Reset to defaults"
     pm:showWindowButtonsManager("chat")
     pm.window_buttons_menu.onLeftButtonTap()
     TestRunner:assertEqual(menuRows(), EVERY)
@@ -1337,7 +1337,7 @@ TestRunner:test("a window that opened a list hears of it once, when the reader l
         PromptsManager[show] = real
         return handed
     end
-    local handed = goOn("window_buttons_menu", "showHighlightMenuManager", "Highlight Menu →")
+    local handed = goOn("window_buttons_menu", "showHighlightMenuManager", "Highlight Menu Buttons →")
     TestRunner:assertEqual(told, 1, "not yet")
     handed()
     TestRunner:assertEqual(told, 2, "that list's to tell")

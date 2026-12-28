@@ -414,12 +414,12 @@ TestRunner:test("a pick each time with a place for the text alone: the popup's o
 end)
 
 -- ------------------------------------------------------------------ the rows beside it
-TestRunner:test("Text around the selection: the setting, always or never, and what the setting comes to for this action", function()
+TestRunner:test("Surrounding Context: the setting, always or never, and what the setting comes to for this action", function()
     local w = world()
     w:open("explain")
     says(w, "around", "Your setting", "in grey")
     w:act("row:around")
-    same(ui:top().title, "Text around the selection for Explain\n"
+    same(ui:top().title, "Surrounding Context for Explain\n"
         .. "Your setting: the button in the window, then this book's, then the one for all books.")
     same(w:rows(), "● Your setting (Sentence) | ○ Always | ○ Never | Cancel")
     w:act("tap:Never")
@@ -451,10 +451,10 @@ TestRunner:test("Text around the selection: the setting, always or never, and wh
     -- a Never of theirs gives way to a place they write
     w:go("row:around", "tap:Never", "row:prompt", "type:Hm {surrounding_context_section}", "tap:Save")
     says(w, "around", "Always", "in black")
-    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Text around the selection.", 1, true) ~= nil, w.said[#w.said])
+    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Surrounding Context.", 1, true) ~= nil, w.said[#w.said])
 end)
 
-TestRunner:test("Text around the selection: a translation and a looked-up word have their own setting, and the row leads there", function()
+TestRunner:test("Surrounding Context: a translation and a looked-up word have their own setting, and the row leads there", function()
     local w = world()
     for _idx, case in ipairs({ { "translate", "Translate", "translate_settings" }, { "dictionary", "Dictionary", "dictionary_settings" } }) do
         w:open(case[1], "hold")
@@ -570,8 +570,8 @@ end)
 TestRunner:test("a dictionary action's own words around it: Dictionary Settings', or always, or never", function()
     local w = world()
     w:open("explain"):go("row:dictionary", "row:around")
-    same(ui:top().title, "Text around the selection for Explain\n"
-        .. "Dictionary Settings: as much as Context Mode says there, with the word marked in it.")
+    same(ui:top().title, "Surrounding Context for Explain\n"
+        .. "Dictionary Settings: as much as Surrounding Context says there, with the word marked in it.")
     same(w:rows(), "● As Dictionary Settings say (Sentence) | ○ Always | ○ Never | Dictionary Settings… | Cancel")
     w:act("tap:Dictionary Settings…")
     same(w.said[#w.said], "the panel of dictionary_settings opens")
@@ -622,12 +622,12 @@ TestRunner:test("In menus: a tick counts at once, in the menu's own list; the ro
     w:open("explain", "list")
     same(w:value("menus"), "Highlight menu, Chat/Action, X-Ray Chat")
     w:act("row:menus")
-    same(w:rows(), "☑ Highlight menu | ☐ Dictionary popup | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close")
-    w:go("tap:Highlight menu", "tap:Dictionary popup")
-    same(w:rows(), "☐ Highlight menu | ☑ Dictionary popup | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close", "the ticks turn in place")
+    same(w:rows(), "☑ Highlight menu | ☐ Dictionary window | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close")
+    w:go("tap:Highlight menu", "tap:Dictionary window")
+    same(w:rows(), "☐ Highlight menu | ☑ Dictionary window | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close", "the ticks turn in place")
     TestRunner:assertTrue(not w.service:isInHighlightMenu("explain") and w.service:isInDictionaryPopup("explain"))
     w:act("tap:Close")
-    same(w:value("menus"), "Dictionary popup, Chat/Action, X-Ray Chat")
+    same(w:value("menus"), "Dictionary window, Chat/Action, X-Ray Chat")
     w:act("close")
     same(w.said[#w.said], "the list is drawn again")
     -- each kind of action has its own; a book's gesture waits for a restart
@@ -641,8 +641,8 @@ TestRunner:test("In menus: a tick counts at once, in the menu's own list; the ro
         .. "KOReader's gesture list (after a restart) | Close")
     same(menus("compare_books"), "Library Chat/Action | Close")
     same(menus("news_update"), "General Chat/Action | Quick Settings | Quick Actions | KOReader's gesture list (after a restart) | Close")
-    same(menus("explain_in_context"), "Highlight menu | Dictionary popup | Selection menu | Chat/Action | Close", "no X-Ray entry has a text to search")
-    same(menus("xray_lookup"), "Highlight menu | Dictionary popup | Chat/Action | X-Ray Chat | Close", "no request, so none of the selection menu")
+    same(menus("explain_in_context"), "Highlight menu | Dictionary window | Selection menu | Chat/Action | Close", "no X-Ray entry has a text to search")
+    same(menus("xray_lookup"), "Highlight menu | Dictionary window | Chat/Action | X-Ray Chat | Close", "no request, so none of the selection menu")
 end)
 
 TestRunner:test("turned off, an action stands in no menu, and its page says so; turned on again it is where it was", function()
@@ -1029,7 +1029,7 @@ TestRunner:test("New Action… from a menu's own list: it works on what that men
     end
     for _idx, case in ipairs({
         { "highlight", "highlight", "Highlight menu" }, { "selection", "highlight", "Selection menu" },
-        { "dictionary", "highlight", "Dictionary popup" }, { "input_highlight", "highlight", "Chat/Action" },
+        { "dictionary", "highlight", "Dictionary window" }, { "input_highlight", "highlight", "Chat/Action" },
         { "input_xray_chat", "highlight", "X-Ray Chat" }, { "input_book", "book", "Book Chat/Action" },
         { "input_book_filebrowser", "book", "Book Chat/Action, book not open" }, { "file_browser", "book", "File browser" },
         { "input_library", "library", "Library Chat/Action" }, { "general", "general", "General Chat/Action" },
@@ -1051,7 +1051,7 @@ TestRunner:test("New Action… stands in the ☰ of every list of actions, and t
     for _idx, case in ipairs({
         { "highlight_menu_manager", function() w.pm:showHighlightMenuManager() end, "Highlight menu" },
         { "selection_menu_manager", function() w.pm:showSelectionMenuManager() end, "Selection menu" },
-        { "dictionary_popup_menu", function() w.pm:showDictionaryPopupManager() end, "Dictionary popup" },
+        { "dictionary_popup_menu", function() w.pm:showDictionaryPopupManager() end, "Dictionary window" },
         { "file_browser_menu", function() w.pm:showFileBrowserActionsManager() end, "File browser" },
         { "input_actions_menu", function() w.pm:showInputActionsManager("highlight") end, "Chat/Action" },
         { "input_actions_menu", function() w.pm:showInputActionsManager("xray_chat") end, "X-Ray Chat" },
@@ -1101,7 +1101,7 @@ end)
 
 TestRunner:test("☰: Reset takes the page's changes back and leaves the menus alone", function()
     local w = world()
-    w:open("explain"):go("row:web", "tap:Always", "row:menus", "tap:Dictionary popup", "tap:Close", "menu", "tap:Reset to shipped…")
+    w:open("explain"):go("row:web", "tap:Always", "row:menus", "tap:Dictionary window", "tap:Close", "menu", "tap:Reset to shipped…")
     TestRunner:assertTrue(ui:top().text:find("The menus it stands in, and whether it is turned on, stay.", 1, true) ~= nil)
     w:act("tap:Cancel")
     same(w:value("web"), "Always")
@@ -1160,7 +1160,7 @@ TestRunner:test("an action from custom_actions.lua: its page shows it, changes w
             w:act("tap:Cancel")
         end
         -- where it stands and whether the popup comes first are the reader's settings, not the file's
-        w:go("row:menus", "tap:Dictionary popup", "tap:Close", "row:window")
+        w:go("row:menus", "tap:Dictionary window", "tap:Close", "row:window")
         same(w:rows(), "☐ Minimal Popup first | Close")
         w:go("tap:Minimal Popup first", "tap:Close", "row:web", "tap:Duplicate")
         same(w:page().subtitle, "Your own, for selected text")

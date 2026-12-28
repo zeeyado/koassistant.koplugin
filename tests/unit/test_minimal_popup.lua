@@ -1728,7 +1728,7 @@ end)
 TestRunner:test("a kept definition is a dictionary window's; answers of several kinds are a chat's, a translation's lines told apart", function()
     withNoteWindow(100, function(made)
         MinimalPopup.showForNote({ parts = { { kind = "dictionary", text = "**lantern** (n.)" } }, features = {} })
-        TestRunner:assertEqual(made[1].compact_view, true, "Text Mode for Dictionary and the dictionary language are that window's")
+        TestRunner:assertEqual(made[1].compact_view, true, "Dictionary Settings' Plain Text and the dictionary language are that window's")
         TestRunner:assertEqual(made[1].translate_view, nil)
         -- a translation and an explanation kept on one passage
         local parts = {

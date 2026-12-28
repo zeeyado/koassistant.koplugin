@@ -190,7 +190,7 @@ TestRunner:test("B606: every install schedules the ask through _scheduleDedupAsk
     TestRunner:assertTrue(src:find("if not (self.ui and self.ui.document and self.ui.document.file == bp_file) then return end", 1, true) ~= nil, "the Book Hub reopen")
 end)
 
-TestRunner:test("B608: thirty-two highlight-menu slots, as Highlight Menu Actions says", function()
+TestRunner:test("B608: thirty-two highlight-menu slots, as Highlight Menu Buttons says", function()
     -- (thirty until Chat/Action and Add to Notebook joined the list, B1037)
     TestRunner:assertTrue(read("main.lua"):find("local MAX_SLOTS = 32", 1, true) ~= nil)
     TestRunner:assertTrue(read("koassistant/ui/settings_schema.lua"):find("(up to 32 shown)", 1, true) ~= nil)

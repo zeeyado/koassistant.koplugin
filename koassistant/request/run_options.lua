@@ -233,9 +233,9 @@ local function labelFor(v, st)
     elseif v.quick == false then
         return withIcon("\u{26A1}", _("Without Quick"), st)
     elseif v.book_info == "none" then
-        return withIcon("\u{1F512}", _("Without book info"), st)
+        return withIcon("\u{1F512}", _("Without book information"), st)
     elseif v.book_info == "on" then
-        return withIcon("\u{1F512}", _("With book info"), st)
+        return withIcon("\u{1F512}", _("With book information"), st)
     elseif v.domain then
         return withIcon("\u{1F3DB}\u{FE0F}", _("With your domain"), st)
     elseif v.reasoning == "off" then

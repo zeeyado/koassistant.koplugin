@@ -32,7 +32,7 @@ end
 local SKIP = {
     ["Test Model"] = true,
 }
-local SKIP_PATTERNS = { "Plugin UI Language", "^Language", "Check for [Uu]pdate", "Restart", "^All Models at ", "Refresh" ,
+local SKIP_PATTERNS = { "Menu Language", "^Language", "Check for [Uu]pdate", "Restart", "^All Models at ", "Refresh" ,
     "Sign in", "Sign out", "Install", "Uninstall", "Download" }
 
 local function skipped(t)

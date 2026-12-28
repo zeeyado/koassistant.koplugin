@@ -808,7 +808,7 @@ TestRunner:test("a tile the reader adds has the sign of its kind: a setting its 
     local p, store = plugin{ book = BOOK, features = arranged(QS, { "setting:show_quote", "setting:auto_save", "setting:gemini_safety",
         entry, "action:recap", "translate_page" }) }
     Panels.show(p, QS)
-    TestRunner:assertTrue(words():find("^Show Quote: ") ~= nil, "none while the panels show no signs: " .. words())
+    TestRunner:assertTrue(words():find("^Show Highlighted Text: ") ~= nil, "none while the panels show no signs: " .. words())
     store.features.enable_emoji_panel_icons = true
     Panels.show(p, QS)
     local menu = {}
@@ -817,7 +817,7 @@ TestRunner:test("a tile the reader adds has the sign of its kind: a setting its 
         local text = button(pattern).text
         TestRunner:assertEqual(text:sub(1, #Constants.getEmojiText(sign, "", true)), Constants.getEmojiText(sign, "", true), text)
     end
-    begins("Show Quote: ", menu.answer_windows)
+    begins("Show Highlighted Text: ", menu.answer_windows)
     begins("Auto%-save Chats: ", menu.saving_and_exporting)
     begins("Content Filter: ", menu.model_and_keys)
     begins(functions[1].name, Constants.SIGNS.koreader)
@@ -838,7 +838,7 @@ local TAP_FOOT = " / == / All Settings… + Close"
 -- The window of Text Selection as shipped, up to its foot
 local SELECTION = "Dictionary Bypass: Off + Quick Define ▾ / Highlight Bypass: Off + Translate ▾"
     .. " / Long-press on text: Ask with popup dialog ▾"
-    .. " / Read Pages as Images: Off ▾ / Short Selections as a Word: Off ▾"
+    .. " / Read Pages as Images: Off ▾ / Look Up Short Selections: Off ▾"
 local SHIPPED_SELECTION = "Default: KOReader's dictionary for a single word, its highlight menu for more."
     .. " A bypass that is on runs its action instead."
 

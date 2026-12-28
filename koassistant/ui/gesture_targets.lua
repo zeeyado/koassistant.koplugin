@@ -166,7 +166,7 @@ function GestureTargets.forget(plugin, target)
 end
 
 -- The actions that are targets now: the ticked ones, unless the reader wants none
--- in KOReader's list (Register gesture actions), and each that has a gesture,
+-- in KOReader's list (Show Actions in KOReader's Gesture List), and each that has a gesture,
 -- which would do nothing otherwise
 local function actionTargets(plugin, data)
     local service, targets, have = plugin.action_service, {}, {}

@@ -352,7 +352,7 @@ TestRunner:test("no plain-text switch for right-to-left text is left; the window
     TestRunner:assertTrue(a ~= nil, "the dictionary block")
     local block = src:sub(a, src:find("  end\n", src:find("translate_view and Languages.isRTL", a, true), true))
     local _, forced = block:gsub("self%.render_markdown = false", "")
-    TestRunner:assertEqual(forced, 1, "Plain Text only on the reader's own Text Mode for Dictionary")
+    TestRunner:assertEqual(forced, 1, "Plain Text only on the reader's own Dictionary Settings' Plain Text")
     -- the schema and the quick settings carry no such row
     local schema = read("koassistant/ui/settings_schema.lua")
     TestRunner:assertTrue(schema:find("rtl_chat_text_mode", 1, true) == nil and schema:find("rtl_translate_text_mode", 1, true) == nil

@@ -239,7 +239,7 @@ function BackgroundChat.failed(history, err, typed)
     local message = err or _("Unknown error")
     if typed then
         message = message .. "\n\n"
-            .. _("What you typed is kept. To get it back, open a chat's input window, tap the gear ⚙, then \"Restore last input\".")
+            .. _("What you typed is kept. To get it back, open the Chat/Action window, tap the gear ⚙, then \"Restore last input\".")
     end
     return offer:finish({ message = message })
 end

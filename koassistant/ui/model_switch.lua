@@ -3,7 +3,7 @@ koassistant/ui/model_switch.lua - the model button in the highlight menu and the
 dictionary popup (issue #86; B345 step 4, docs/run_options_plan.md 3.6 and Q5).
 
 The button is the `model_switch` pseudo-action (koassistant/prompts/actions.lua), placed and
-ordered in the Highlight Menu Actions and Dictionary Popup Actions editors like
+ordered in the lists Highlight Menu Buttons and Dictionary Window Buttons like
 any action; main.lua draws it. It shows your model. A tap lists your favorites
 and recent picks, then "More models…"; a pick switches your model for good
 (AskGPT:switchModel, as on the page Model) and the button relabels in

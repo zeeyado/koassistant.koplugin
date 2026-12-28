@@ -67,7 +67,7 @@ By default KOAssistant checks for updates at most once a day, about 20 seconds a
 
 The check compares your installed version with GitHub's releases, pre-releases included, by semantic version (it strips `v` and `v.` prefixes and picks the highest version, not the newest entry). A failed check (Wi-Fi on, but GitHub unreachable) is tried again at the next KOReader start, or when you next open or close a book once 30 minutes have passed, never sooner; the 24-hour timestamp is recorded only on success, and a manual check is never held back.
 
-To turn the automatic check off: **Settings → About & Updates → Auto-check for updates on startup** (About & Updates is the last page of the settings). Or set `auto_check_updates = false` in the `features` table of `configuration.lua` and restart KOReader; a choice made in the menu wins over the file ([Advanced Configuration and Development](Advanced-Configuration-and-Development#configurationlua)).
+To turn the automatic check off: **Settings → About & Updates → Check for Updates on Startup** (About & Updates is the last page of the settings). Or set `auto_check_updates = false` in the `features` table of `configuration.lua` and restart KOReader; a choice made in the menu wins over the file ([Advanced Configuration and Development](Advanced-Configuration-and-Development#configurationlua)).
 
 ### Manual check
 
@@ -229,7 +229,7 @@ The global browsers (artifacts, chats, notebooks, pinned items) run on small dev
 
 - **Settings → Backup, Sync & Reset → Data Indexes → Validate Data Indexes** checks the four indexes for stale entries (books moved or deleted outside KOReader), repairs count mismatches and removes entries whose book file no longer exists.
 - **Settings → Backup, Sync & Reset → Data Indexes → Rebuild Data Indexes** does the reverse: it finds books whose KOAssistant data is on disk but not in this device's browsers (after a sync, a restore or a migration), from your reading history, KOReader's central sidecar locations and the scan folders below; heals their entries; then prunes stale ones. It never wipes an index. Books on unmounted storage get pruned; run it again with the storage mounted. On a large library it takes a while, and it ends with a report: books checked, books with data, per-index totals, stale entries removed, synced sidecars that matched no local book.
-- **Settings → Backup, Sync & Reset → Data Indexes → Index Scan Folders** points the rebuild at your synced book folders. A rebuild, and a backup gathering the data of your books, scan only these folders; folders absent on this device are skipped. A local scan, nothing leaves the device, kept separate from the privacy-gated library scan folders. A settings reset clears the list.
+- **Settings → Backup, Sync & Reset → Data Indexes → Index Scan Folders** points the rebuild at your synced book folders. A rebuild, and a backup gathering the data of your books, scan only these folders; folders absent on this device are skipped. A local scan, nothing leaves the device, kept separate from the library folders, which follow Privacy & Data. A settings reset clears the list.
 - **Settings → Backup, Sync & Reset → Data Indexes → Auto-Rebuild on Startup** (off by default) runs the rebuild after KOReader starts, at most once a day, in the background, and only when scan folders are configured.
 
 ## Reset settings
@@ -237,7 +237,7 @@ The global browsers (artifacts, chats, notebooks, pinned items) run on small dev
 **Settings → Backup, Sync & Reset → Reset Settings...** holds the resets. A long press on a row shows what it resets and what it keeps.
 
 - **Quick: Settings only**: resets the menu's settings (provider, model, temperature, streaming, display, export, dictionary, translation, reasoning, debug) and keeps API keys, your languages (the translation and dictionary languages included), your selections (behavior, domain, trusted providers, the X-Ray defaults, favorite models, toolbar buttons, the export folder, the actions ticked for **Gestures**), all actions, custom behaviors and domains, custom providers and models, KOReader's gesture assignments and chat history.
-- **Quick: Actions only**: resets everything about actions (custom actions, edits to built-in actions, disabled actions, and every action menu: highlight, dictionary, selection, general, file browser and each input dialog's, plus the tiles of the Quick Settings and Quick Actions panels) and keeps the rest, the panels you made included.
+- **Quick: Actions only**: resets everything about actions (custom actions, edits to built-in actions, disabled actions, and every action menu: highlight, dictionary, selection, general, file browser and the Chat/Action window's lists, plus the tiles of the Quick Settings and Quick Actions panels) and keeps the rest, the panels you made included.
 - **Quick: Fresh start**: resets all settings (your selections included), all actions, custom behaviors and domains, custom providers and models, and deletes the panels you made; keeps API keys and your subscription sign-in, your languages, KOReader's gesture assignments, chats, notebooks and saved results, and the settings of single books, folders and groups; removes the cloud folder from this device, so that nothing is synced or uploaded any more until you [choose one again](Sync-Between-Devices#setting-it-up) (the files in it stay); then offers the Setup Wizard, every topic of it (**Later** leaves it to **Run everything** in **Settings → Setup Wizard**), and deletes `koassistant_chats.backup` (the copy of chats an old version's chat import kept), if there is one.
 - **Custom reset...**: a checklist of what to reset: settings, custom actions, action edits, action menus, custom providers and models, behaviors and domains, API keys (marked ⚠ when set to Reset). Tap each item to switch between Keep and Reset, then Reset Selected.
 - **Clear all chat history**: deletes every saved conversation: book, general and library chats. This cannot be undone. With a [sync between devices](Sync-Between-Devices) set up, the sync is turned off here first, so your other devices keep their chats.
@@ -245,12 +245,12 @@ The global browsers (artifacts, chats, notebooks, pinned items) run on small dev
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/reset-settings-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/reset-settings-menu.png" width="360" alt="The Reset Settings menu"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-The action manager (**Settings → Actions & Prompts → Manage Actions**) has a ☰ menu with the action-related resets, and every ordering manager (Manage Actions, Highlight Menu, Dictionary Popup, Selection Menu, File Browser Items, Input Dialog Actions, the page of all panels and each panel's list) has a ☰ menu with links to the others. When to reset, and which option fits which problem: [Troubleshooting](Troubleshooting#settings-reset).
+The action manager (**Settings → Actions & Prompts → Manage Actions**) has a ☰ menu with the action-related resets, and every ordering manager (Manage Actions, Highlight Menu Buttons, Dictionary Window Buttons, Selection Menu Buttons, File Browser Buttons, Chat/Action Window Buttons, the page of all panels and each panel's list) has a ☰ menu with links to the others. When to reset, and which option fits which problem: [Troubleshooting](Troubleshooting#settings-reset).
 
 ## Related
 
 - [Sync Between Devices](Sync-Between-Devices): the same chats and saved results on all your devices.
 - [Troubleshooting](Troubleshooting): which reset fits which problem.
 - [Getting Started](Getting-Started): the first, manual installation.
-- [Privacy and Data](Privacy-and-Data): the library scan folders, which are not the index scan folders.
+- [Privacy and Data](Privacy-and-Data): the library folders, which are not the index scan folders.
 - [Advanced Configuration and Development](Advanced-Configuration-and-Development): `configuration.lua`, which the updater preserves.

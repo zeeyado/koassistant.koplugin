@@ -146,7 +146,7 @@ end
 --- pure. The word rule first: a word goes where a word goes.
 -- @param touch table { held_word = a word held in place (KOReader's
 --   is_word_selection), as_word = the selection counts as a word by the
---   reader's Short Selections as a Word }
+--   reader's Look Up Short Selections }
 -- @param on table LongPress.switches' result
 -- @return string|nil "word" = KOReader's lookup of a held word, which the
 --   dictionary bypass takes; "lookup" = KOReader's lookup of a selection (its
@@ -206,7 +206,7 @@ end
 local HEADS = {
     highlight = function() return _("The highlight bypass is on, but it cannot run yet.") end,
     dictionary = function() return _("The dictionary bypass is on, but it cannot run yet.") end,
-    short = function() return _("Short Selections as a Word is on, but it cannot run yet.") end,
+    short = function() return _("Look Up Short Selections is on, but it cannot run yet.") end,
     page = function() return _("Read Pages as Images is on, but a long-press cannot use it yet.") end,
 }
 

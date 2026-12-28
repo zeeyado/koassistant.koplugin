@@ -361,7 +361,7 @@ TestRunner:test("the Quick preset has no say over the book info (its switch was 
           _session_quick_answer = true }), "full", "a stale switch value and a Quick chat change nothing")
 end)
 
-TestRunner:test("the hold menu's Without / With book info for one run (B345, 2026-10-19)", function()
+TestRunner:test("the hold menu's Without / With book information for one run (B345, 2026-10-19)", function()
     local ds = makeDocSettings({ koassistant_book_info_level = "full" })
     TestRunner:assertEqual(BookSettings.resolveBookInfoLevel(ds,
         { book_info_in_chat = "basic", _run_book_info = "none" }), "none", "Without, after the bake")
@@ -372,7 +372,7 @@ TestRunner:test("the hold menu's Without / With book info for one run (B345, 202
         { book_info_in_chat = "basic", _run_book_info = "on" }), "basic", "With where the book says None: Title & author")
     TestRunner:assertEqual(BookSettings.resolveBookInfoLevel(ds,
         { book_info_in_chat = "basic", _run_variant = { quick = true } }), "full", "a variant without the facet changes nothing")
-    -- the dialog's Send book info switch: under a run option, over Quick and the standing level
+    -- the dialog's Send book information switch: under a run option, over Quick and the standing level
     TestRunner:assertEqual(BookSettings.resolveBookInfoLevel(ds,
         { book_info_in_chat = "basic", _session_book_info = false }), "none", "switched off for this chat")
     TestRunner:assertEqual(BookSettings.resolveBookInfoLevel(none_ds,
@@ -856,7 +856,7 @@ TestRunner:test("resolveWebEffort: per-book override > global > standard", funct
 end)
 
 TestRunner:test("effort labels map values (standard is the fallback)", function()
-    TestRunner:assertEqual(BookSettings.toolEffortLabel("quick"), "Quick", "tool quick")
+    TestRunner:assertEqual(BookSettings.toolEffortLabel("quick"), "Light", "tool quick")
     TestRunner:assertEqual(BookSettings.toolEffortLabel("thorough"), "Thorough", "tool thorough")
     TestRunner:assertEqual(BookSettings.toolEffortLabel(nil), "Standard", "tool nil → Standard")
     TestRunner:assertEqual(BookSettings.webEffortLabel("light"), "Light", "web light")

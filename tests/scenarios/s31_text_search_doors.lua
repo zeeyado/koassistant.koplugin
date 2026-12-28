@@ -83,11 +83,11 @@ local ROWS = "Enable Text Search | Source for Each Action… | Send with Every R
     .. " | Read Short Texts Whole: Medium"
 
 -- ── The settings ────────────────────────────────────────────────────────────
-S.menuPath({ "KOAssistant", "How the AI Answers" })
+S.menuPath({ "KOAssistant", "AI Answers" })
 local page = S.menuRows()
 local at
 for i, row in ipairs(page) do if row == "Text Search" then at = i end end
-S.check(at ~= nil and page[at - 1] == "Web Search", "Settings, How the AI Answers: Text Search stands under Web Search")
+S.check(at ~= nil and page[at - 1] == "Web Search", "Settings, AI Answers: Text Search stands under Web Search")
 S.shot("how_the_ai_answers")
 S.menuTap("Text Search")
 local rows = table.concat(S.menuRows(), " | ")

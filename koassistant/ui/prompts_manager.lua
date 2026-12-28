@@ -32,6 +32,26 @@ local function actionEditor()
     return require("koassistant.ui.action_editor")
 end
 
+-- What a list of buttons is called: its row in the Settings menu, by the row's id. The
+-- list's title, every list's corner menu and what a reset says have the name from here
+local function listName(id)
+    local SettingsSchema = require("koassistant.ui.settings_schema")
+    return SettingsSchema.nameOf(SettingsSchema:getItemById(id))
+end
+
+local function listTitle(id, shown) return T(_("%1 (%2 shown)"), listName(id), shown) end
+
+-- What a reset of one of these lists asks (`note` = what that one does besides)
+local function listResetText(id, note)
+    return T(_("Reset %1 to defaults?"), listName(id)) .. (note and "\n\n" .. note or "")
+        .. "\n\n" .. _("Your actions (custom and built-in) are preserved.")
+end
+
+-- (the fixed buttons of that list are switches of their own)
+local function fileBrowserNote()
+    return _("Only the actions: Chat/Action, Notebook and the other fixed buttons stay as they are.")
+end
+
 function PromptsManager:new(plugin)
     local o = {
         plugin = plugin,
@@ -152,11 +172,11 @@ function PromptsManager:_buildActionManagerItems()
     -- Group prompts by context. An action of two places stands under the first
     -- of them ("both" has a heading of its own)
     local contexts = {
-        { id = "highlight", text = _("Highlight Context") },
-        { id = "book", text = _("Book Context") },
-        { id = "library", text = _("Library Context") },
-        { id = "general", text = _("General Context") },
-        { id = "both", text = _("Highlight & Book") },
+        { id = "highlight", text = _("Selected text") },
+        { id = "book", text = _("A book") },
+        { id = "library", text = _("Library (several books)") },
+        { id = "general", text = _("General chat") },
+        { id = "both", text = _("Selected text or a book") },
     }
     local function headingOf(prompt)
         return prompt.context == "both" and "both" or Constants.expandContext(prompt.context)[1]
@@ -354,70 +374,35 @@ end
 function PromptsManager:showResetMenusDialog()
     local self_ref = self
     local dialog
-    local function panelRow(id, text)
-        return {{ text = text, callback = function()
+    local function row(name, question, reset)
+        return {{ text = T(_("Reset %1"), name), callback = function()
             UIManager:close(dialog)
-            UIManager:show(ConfirmBox:new{
-                text = require("koassistant.ui.panel_editor").resetText(id),
-                ok_callback = function() self_ref.plugin:resetPanel(id) end,
-            })
+            UIManager:show(ConfirmBox:new{ text = question(), ok_callback = reset })
         end }}
+    end
+    local function listRow(id, reset, note)
+        return row(listName(id), function() return listResetText(id, note) end, function()
+            self_ref.plugin[reset](self_ref.plugin)
+            self_ref:refreshMenu()
+        end)
+    end
+    local function panelRow(id)
+        return row(require("koassistant.ui.panel_store").name({}, id),
+            function() return require("koassistant.ui.panel_editor").resetText(id) end,
+            function() self_ref.plugin:resetPanel(id) end)
     end
     dialog = ButtonDialog:new{
         title = _("Reset Action Menus"),
         buttons = {
-            {{ text = _("Reset Highlight Menu"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset highlight menu actions to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetHighlightMenuActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
-            {{ text = _("Reset Dictionary Popup"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset dictionary popup actions to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetDictionaryPopupActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
-            {{ text = _("Reset Selection Menu"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset the selection menu's actions to defaults?\n\nThe menu then follows the Minimal Popup's actions again, with Translate first."),
-                    ok_callback = function()
-                        self_ref.plugin:resetSelectionMenuActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
-            {{ text = _("Reset File Browser Actions"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset file browser actions to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetFileBrowserActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
-            panelRow("quick_settings", _("Reset Quick Settings")),
-            panelRow("quick_actions", _("Reset Quick Actions")),
-            {{ text = _("Reset Input Dialog Actions"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset input dialog actions to defaults for every input dialog but the general one?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetInputDialogActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
+            listRow("highlight_menu_actions", "resetHighlightMenuActions"),
+            listRow("dictionary_popup_actions", "resetDictionaryPopupActions"),
+            listRow("selection_menu_actions", "resetSelectionMenuActions",
+                _("The menu then follows the Minimal Popup's actions again, with Translate first.")),
+            listRow("file_browser_actions", "resetFileBrowserActions", fileBrowserNote()),
+            panelRow("quick_settings"),
+            panelRow("quick_actions"),
+            listRow("input_dialog_actions", "resetInputDialogActions",
+                _("For all that the window can be about, but not for a general chat.")),
             {{ text = _("Reset All Menus"), callback = function()
                 UIManager:close(dialog)
                 UIManager:show(ConfirmBox:new{
@@ -581,9 +566,9 @@ function PromptsManager:_makeNavButton(text, from_field, show_fn)
 end
 
 -- Full nav loop for the ordering managers' hamburgers (A7b): every manager
--- lists ALL the others, skipping itself via from_field. The row Input Dialog
--- Actions opens a small context chooser since the managers themselves need a
--- context argument.
+-- lists ALL the others, skipping itself via from_field. The row Chat/Action
+-- Window Buttons opens a small chooser since that window has a list for each
+-- thing it can be about.
 function PromptsManager:_managerNavButtons(from)
     local self_ref = self
     -- Grouped by surface family (maintainer picks 2026-08-13): the action
@@ -598,14 +583,14 @@ function PromptsManager:_managerNavButtons(from)
     -- call site appends.
     local destinations = {
         { group = 1, field = "prompts_menu", label = _("Manage Actions"), show = function(leave) self_ref:showPromptsMenu(leave) end },
-        { group = 2, field = "highlight_menu_manager", label = _("Highlight Menu"), show = function(leave) self_ref:showHighlightMenuManager(leave) end },
-        { group = 2, field = "dictionary_popup_menu", label = _("Dictionary Popup"), show = function(leave) self_ref:showDictionaryPopupManager(leave) end },
-        { group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },
-        { group = 3, label = _("Input Dialog Actions"), choose = function() self_ref:showInputActionsChooser({ anchor_field = from }) end },
+        { group = 2, field = "highlight_menu_manager", label = listName("highlight_menu_actions"), show = function(leave) self_ref:showHighlightMenuManager(leave) end },
+        { group = 2, field = "dictionary_popup_menu", label = listName("dictionary_popup_actions"), show = function(leave) self_ref:showDictionaryPopupManager(leave) end },
+        { group = 2, field = "selection_menu_manager", label = listName("selection_menu_actions"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },
+        { group = 3, label = listName("input_dialog_actions"), choose = function() self_ref:showInputActionsChooser({ anchor_field = from }) end },
         { group = 3, field = "toolbar_buttons_menu", label = _("Toolbar Buttons"), show = function(leave) self_ref:showToolbarButtonsManager(leave) end },
         { group = 3, label = _("Window Buttons"), choose = function() self_ref:showWindowButtonsChooser({ anchor_field = from }) end },
         { group = 4, field = "panels_page", label = _("Panels"), show = function(leave) require("koassistant.ui.panel_editor").showPanels(self_ref.plugin, leave) end },
-        { group = 5, field = "file_browser_menu", label = _("File Browser Items"), show = function(leave) self_ref:showFileBrowserActionsManager(leave) end },
+        { group = 5, field = "file_browser_menu", label = listName("file_browser_actions"), show = function(leave) self_ref:showFileBrowserActionsManager(leave) end },
     }
     local buttons = {}
     local last_group
@@ -615,7 +600,7 @@ function PromptsManager:_managerNavButtons(from)
         end
         last_group = dest.group
         if dest.choose then
-            -- Input Dialog Actions and Window Buttons are FAMILIES, not one
+            -- Chat/Action Window Buttons and Window Buttons are FAMILIES, not one
             -- manager (rounds 2+3 2026-08-17): from EVERY carousel — their own
             -- managers' included — the row opens the family's chooser as a
             -- submenu anchored at the current manager's hamburger, and
@@ -669,7 +654,7 @@ function PromptsManager:_confirmAndReset(confirm_text, reset_fn, menu_field, res
 end
 
 -- ============================================================
--- Highlight Menu Actions Manager
+-- Highlight Menu Buttons
 -- ============================================================
 
 function PromptsManager:_buildHighlightMenuItems(bold_id)
@@ -713,7 +698,7 @@ function PromptsManager:_refreshHighlightMenu(bold_id)
     if not self.highlight_menu_manager then return end
     local menu_items, menu_count = self:_buildHighlightMenuItems(bold_id)
     self.highlight_menu_manager:switchItemTable(
-        T(_("Highlight Menu (%1 enabled)"), menu_count), menu_items, -1)
+        listTitle("highlight_menu_actions", menu_count), menu_items, -1)
 end
 
 --- @param on_close function|nil  the screen it was opened from comes back
@@ -732,7 +717,7 @@ function PromptsManager:showHighlightMenuManager(on_close)
     local menu_items, menu_count = self:_buildHighlightMenuItems()
     local self_ref = self
     self.highlight_menu_manager = Menu:new{
-        title = T(_("Highlight Menu (%1 enabled)"), menu_count),
+        title = listTitle("highlight_menu_actions", menu_count),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local from = "highlight_menu_manager"
@@ -741,7 +726,7 @@ function PromptsManager:showHighlightMenuManager(on_close)
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
-                        _("Reset highlight menu actions to defaults?\n\nThis restores the default ordering and selection.\n\nYour actions (custom and built-in) are preserved."),
+                        listResetText("highlight_menu_actions"),
                         function() self_ref.plugin:resetHighlightMenuActions() end,
                         from, function(leave) self_ref:showHighlightMenuManager(leave) end)
                 end }})
@@ -916,7 +901,7 @@ function PromptsManager:_refreshSelectionMenu(bold_id)
     if not self.selection_menu_manager then return end
     local menu_items, menu_count = self:_buildSelectionMenuItems(bold_id)
     self.selection_menu_manager:switchItemTable(
-        T(_("Selection Menu (%1 enabled)"), menu_count), menu_items, -1)
+        listTitle("selection_menu_actions", menu_count), menu_items, -1)
 end
 
 --- @param on_close function|nil  the screen it was opened from comes back
@@ -929,7 +914,7 @@ function PromptsManager:showSelectionMenuManager(on_close)
     local menu_items, menu_count = self:_buildSelectionMenuItems()
     local self_ref = self
     self.selection_menu_manager = Menu:new{
-        title = T(_("Selection Menu (%1 enabled)"), menu_count),
+        title = listTitle("selection_menu_actions", menu_count),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local from = "selection_menu_manager"
@@ -993,7 +978,7 @@ function PromptsManager:showSelectionMenuManager(on_close)
             else
                 if menu_item.action.menu_row then
                     UIManager:show(InfoMessage:new{
-                        text = _("Chat/Action\n\nOpens the input window on the selected text: type a question or pick an action. The chat is saved with the book the window belongs to.\n\nTap to add it to the selection menu."),
+                        text = _("Chat/Action\n\nOpens a window on the selected text: type a question or pick an action. The chat is saved with the book the window belongs to.\n\nTap to add it to the selection menu."),
                         timeout = 5,
                     })
                     return
@@ -1705,10 +1690,10 @@ function PromptsManager:showToolbarButtonsManager(on_close_callback, not_here)
 end
 
 -- ============================================================
--- File Browser Actions Manager
+-- File Browser Buttons
 -- ============================================================
 
--- The long-press popup's utility buttons (File Browser Items round,
+-- The long-press popup's utility buttons (File Browser Buttons,
 -- 2026-08-13), in POPUP ORDER — the manager mirrors what the reader sees.
 -- Each row toggles its features.* boolean (default true, read `~= false`) —
 -- the SAME keys the Menus & Buttons ▸ File browser toggles write, so both
@@ -1746,6 +1731,7 @@ function PromptsManager:_buildFileBrowserItems(bold_id)
     -- Utility buttons first — popup order (they precede the actions there too)
     for _idx, u in ipairs(FB_UTILITY_ITEMS) do
         local enabled_now = features[u.key] ~= false
+        if enabled_now then fb_count = fb_count + 1 end
         local text = (enabled_now and "✓ " or "  ") .. u.label()
         if u.dynamic and u.dynamic(features) then
             text = text .. " " .. _("(dynamic)")
@@ -1799,7 +1785,7 @@ function PromptsManager:_refreshFileBrowserMenu(bold_id)
     if not self.file_browser_menu then return end
     local menu_items, fb_count = self:_buildFileBrowserItems(bold_id)
     self.file_browser_menu:switchItemTable(
-        T(_("File Browser Items (%1 actions pinned)"), fb_count), menu_items, -1)
+        listTitle("file_browser_actions", fb_count), menu_items, -1)
 end
 
 --- @param on_close function|nil  the screen it was opened from comes back
@@ -1818,7 +1804,7 @@ function PromptsManager:showFileBrowserActionsManager(on_close)
     local menu_items, fb_count = self:_buildFileBrowserItems()
     local self_ref = self
     self.file_browser_menu = Menu:new{
-        title = T(_("File Browser Items (%1 actions pinned)"), fb_count),
+        title = listTitle("file_browser_actions", fb_count),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local from = "file_browser_menu"
@@ -1827,7 +1813,7 @@ function PromptsManager:showFileBrowserActionsManager(on_close)
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
-                        _("Reset file browser actions to defaults?\n\nThis restores the default actions pinned to the file browser.\n\nYour actions (custom and built-in) are preserved."),
+                        listResetText("file_browser_actions", fileBrowserNote()),
                         function() self_ref.plugin:resetFileBrowserActions() end,
                         from, function(leave) self_ref:showFileBrowserActionsManager(leave) end)
                 end }})
@@ -1886,7 +1872,7 @@ function PromptsManager:showFileBrowserActionsManager(on_close)
 end
 
 -- ============================================================
--- Dictionary Popup Actions Manager
+-- Dictionary Window Buttons
 -- ============================================================
 
 function PromptsManager:_buildDictionaryPopupItems(bold_id)
@@ -1897,7 +1883,7 @@ function PromptsManager:_buildDictionaryPopupItems(bold_id)
     local menu_items = {}
 
     table.insert(menu_items, {
-        text = _("✓ = in popup | Tap = toggle | Hold = move | ☰ = navigate"),
+        text = _("✓ = shown | Tap = toggle | Hold = move | ☰ = navigate"),
         dim = true,
         callback = function() end,
     })
@@ -1930,7 +1916,7 @@ function PromptsManager:_refreshDictionaryPopupMenu(bold_id)
     if not self.dictionary_popup_menu then return end
     local menu_items, popup_count = self:_buildDictionaryPopupItems(bold_id)
     self.dictionary_popup_menu:switchItemTable(
-        T(_("Dictionary Popup (%1 enabled)"), popup_count), menu_items, -1)
+        listTitle("dictionary_popup_actions", popup_count), menu_items, -1)
 end
 
 --- @param on_close function|nil  the screen it was opened from comes back
@@ -1949,7 +1935,7 @@ function PromptsManager:showDictionaryPopupManager(on_close)
     local menu_items, popup_count = self:_buildDictionaryPopupItems()
     local self_ref = self
     self.dictionary_popup_menu = Menu:new{
-        title = T(_("Dictionary Popup (%1 enabled)"), popup_count),
+        title = listTitle("dictionary_popup_actions", popup_count),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local from = "dictionary_popup_menu"
@@ -1958,7 +1944,7 @@ function PromptsManager:showDictionaryPopupManager(on_close)
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
-                        _("Reset dictionary popup actions to defaults?\n\nThis restores the default ordering and selection.\n\nYour actions (custom and built-in) are preserved."),
+                        listResetText("dictionary_popup_actions"),
                         function() self_ref.plugin:resetDictionaryPopupActions() end,
                         from, function(leave) self_ref:showDictionaryPopupManager(leave) end)
                 end }})
@@ -2003,7 +1989,7 @@ function PromptsManager:showDictionaryPopupManager(on_close)
                     end
                 else
                     UIManager:show(InfoMessage:new{
-                        text = string.format("%s\n\nSource: %s\n\nTap to add to dictionary popup.",
+                        text = string.format("%s\n\nSource: %s\n\nTap to add to the dictionary window.",
                             menu_item.action.text or menu_item.action.id,
                             menu_item.action.source or "builtin"),
                         timeout = 3,
@@ -2017,26 +2003,21 @@ function PromptsManager:showDictionaryPopupManager(on_close)
 end
 
 -- ============================================================
--- Input Dialog Actions Manager (Generic for all 4 input contexts)
+-- Chat/Action Window Buttons: one list for each thing the window can be about
 -- ============================================================
 
-local INPUT_CONTEXT_TITLES = {
-    general = _("General Input Actions"),
-    book = _("Book Input Actions"),
-    -- "Closed Book" over "File Browser" (round 4 2026-08-17): names the
-    -- SITUATION (book not open) rather than the surface, and stops colliding
-    -- with the File Browser Items manager (the long-press menu)
-    book_filebrowser = _("Closed Book Input Actions"),
-    highlight = _("Highlight Input Actions"),
-    xray_chat = _("X-Ray Chat Actions"),
-    library = _("Library Input Actions"),
-}
+-- What the window is about, in the words an action's page has for what it works on
+local function inputPlace(ctx_name)
+    if ctx_name == "book_filebrowser" then return _("A book that is not open") end
+    if ctx_name == "xray_chat" then return _("An X-Ray entry") end
+    return actionEditor().worksOn(ctx_name)
+end
 
 -- Display order for the context chooser. Keep in sync with action_service's
 -- INPUT_CONTEXTS (+ the special-cased general): the library context has now
 -- been forgotten TWICE by hand-listed context enumerations (see the
 -- forEachInputContext comment there) — when adding a context, this list and
--- the titles table above are the only two spots here.
+-- inputPlace above are the only two spots here.
 local INPUT_CONTEXT_ORDER = { "book", "book_filebrowser", "highlight", "xray_chat", "library", "general" }
 
 -- Context chooser for the manager carousel (A9 follow-up 2026-08-17): the
@@ -2062,13 +2043,13 @@ function PromptsManager:showInputActionsChooser(opts)
     for _idx, ctx_name in ipairs(INPUT_CONTEXT_ORDER) do
         if ctx_name == current_ctx then
             table.insert(rows, {{
-                text = INPUT_CONTEXT_TITLES[ctx_name],
+                text = inputPlace(ctx_name),
                 align = "left", enabled = false,
                 callback = function() end,
             }})
         else
             table.insert(rows, {{
-                text = INPUT_CONTEXT_TITLES[ctx_name],
+                text = inputPlace(ctx_name),
                 align = "left",
                 callback = function()
                     UIManager:close(self_ref._input_ctx_chooser)
@@ -2085,7 +2066,7 @@ function PromptsManager:showInputActionsChooser(opts)
         end
     end
     local dialog_spec = {
-        title = _("Input dialog actions for..."),
+        title = T(_("%1 for…"), listName("input_dialog_actions")),
         buttons = rows,
     }
     if host_menu and host_menu.title_bar and host_menu.title_bar.left_button then
@@ -2158,9 +2139,8 @@ end
 function PromptsManager:_refreshInputActionsMenu(ctx_name, bold_id)
     if not self.input_actions_menu then return end
     local menu_items, input_count = self:_buildInputActionsItems(ctx_name, bold_id)
-    local title = INPUT_CONTEXT_TITLES[ctx_name] or _("Input Actions")
     self.input_actions_menu:switchItemTable(
-        T(_("%1 (%2 shown)"), title, input_count), menu_items, -1)
+        listTitle("input_dialog_actions", input_count), menu_items, -1)
 end
 
 function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
@@ -2178,7 +2158,6 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
     self._input_actions_ctx = ctx_name
     local menu_items, input_count = self:_buildInputActionsItems(ctx_name)
     local self_ref = self
-    local title = INPUT_CONTEXT_TITLES[ctx_name] or _("Input Actions")
     local as = self.plugin.action_service
 
     -- Reset handler differs for general (clears dismissed list) vs other (resetInputActions)
@@ -2194,7 +2173,8 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
     end
 
     self.input_actions_menu = Menu:new{
-        title = T(_("%1 (%2 shown)"), title, input_count),
+        title = listTitle("input_dialog_actions", input_count),
+        subtitle = inputPlace(ctx_name),
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local buttons = self_ref:_managerNavButtons("input_actions_menu")
@@ -2204,7 +2184,7 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     if self_ref._anchored_menu then UIManager:close(self_ref._anchored_menu) end
                     UIManager:show(ConfirmBox:new{
-                        text = _("Reset input actions to defaults?\n\nThis restores the default ordering and selection."),
+                        text = listResetText("input_dialog_actions", T(_("Only for: %1."), inputPlace(ctx_name))),
                         ok_callback = reset_callback,
                     })
                 end }})

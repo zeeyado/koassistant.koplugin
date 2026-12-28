@@ -1154,7 +1154,7 @@ end)
 -- maintainer, 2026-12-05: "what about a chat about this for the whole entry
 -- ... we have no way to chat about the whole entry as it shows", and of a
 -- button for it: "yes, probably. Chat maybe? I think on by default").
-TestRunner:test("the lookup window's Chat button: a member of the Dictionary Popup list, about the whole entry", function()
+TestRunner:test("the lookup window's Chat button: a member of the list Dictionary Window Buttons, about the whole entry", function()
     local Actions = require("koassistant.prompts.actions")
     local chat = Actions.getById("lookup_chat")
     TestRunner:assertTrue(chat ~= nil, "the member")

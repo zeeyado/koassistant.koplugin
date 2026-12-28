@@ -62,7 +62,7 @@ local CASES = {
         "book_info", true, { quick_preset_book_info_off = true }, nil, false },
     { "domain survives: the preset leaves it alone as shipped",
         "domain", true, {}, nil, false },
-    { "domain left out: Skip domain lens on",
+    { "domain left out: Turn Domain Off on",
         "domain", true, { quick_preset_skip_domain = true }, nil, true },
     { "domain survives: the action's own",
         "domain", true, { quick_preset_skip_domain = true }, { domain = "philosophy" }, false },

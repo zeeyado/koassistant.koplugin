@@ -171,7 +171,7 @@ end)
 
 -- Where the input window's pick lives: on the shared config through the
 -- dialog's life, taken by the dispatch, gone at a fresh open, the close and
--- every other entry (as Send book info)
+-- every other entry (as Send book information)
 TestRunner:test("the input window's pick ends where the dialog's other switches end", function()
     local function read(rel)
         local f = assert(io.open(PLUGIN_DIR .. "/" .. rel, "r"))

@@ -55,7 +55,7 @@ local menu = S.menu()
 S.check(menu.page_num == 3, "KOAssistant in KOReader's menu has three pages (" .. menu.page_num .. ")")
 S.check(shown(menu, 1) == "Quick Settings | Quick Actions | Book Chat/Action | Book Hub | General Chat/Action | Library Chat/Action"
     .. " | Chat History | Browse Notebooks | Browse Artifacts | Groups", "the first: what a tap opens: " .. shown(menu, 1))
-S.check(shown(menu, 2) == "Search Settings | Model & Keys | How the AI Answers | Answer Windows | Text Selection | Dictionary | Translate"
+S.check(shown(menu, 2) == "Search Settings | Model & Keys | AI Answers | Answer Windows | Text Selection | Dictionary | Translate"
     .. " | Minimal Popup | X-Ray | Images", "the second: the AI and what it does: " .. shown(menu, 2))
 S.check(shown(menu, 3) == "Reading & Library | Saving & Exporting | Language | Privacy & Data | Actions & Prompts | Menus & Buttons"
     .. " | Setup Wizard | Backup, Sync & Reset | Advanced | About & Updates", "the third: the reader's things and the plugin's own: " .. shown(menu, 3))

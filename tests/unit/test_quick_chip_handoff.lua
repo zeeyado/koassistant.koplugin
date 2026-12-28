@@ -51,7 +51,7 @@ end
 -- The input window's tap on an action: its part of the run read off the window,
 -- then put on the configuration the request is made from
 local windowPart = cut("local from_window = { typed = additional_input, state = {",
-    "-- The window's Send book info switch and its language end with it", "cf, additional_input, session_web_search",
+    "-- The window's Send book information switch and its language end with it", "cf, additional_input, session_web_search",
     "the tap", "\nreturn from_window")
 local function tapLines(configuration)
     Dialogs.putWindowState(configuration.features, windowPart(configuration.features, "", false))

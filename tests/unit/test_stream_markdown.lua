@@ -714,9 +714,9 @@ TestRunner:test("which answers stream as Markdown: on by default, prose only, a 
     TestRunner:assertTrue(not applies({ render_markdown = false }), "Plain Text is the View Mode")
     TestRunner:assertTrue(applies({ render_markdown = false, _chat_view_mode = true }), "this chat was switched to Markdown")
     TestRunner:assertTrue(not applies({ _chat_view_mode = false }), "this chat was switched to Plain Text")
-    -- a dictionary window with Text Mode for Dictionary shows Plain Text whatever else says
+    -- a dictionary window with Dictionary Settings' Plain Text shows Plain Text whatever else says
     TestRunner:assertTrue(applies({ compact_view = true }), "a dictionary popup shows Markdown by default")
-    TestRunner:assertTrue(not applies({ compact_view = true, dictionary_text_mode = true }), "Text Mode for Dictionary, the popup")
+    TestRunner:assertTrue(not applies({ compact_view = true, dictionary_text_mode = true }), "Dictionary Settings' Plain Text, the popup")
     TestRunner:assertTrue(not applies({ dictionary_view = true, dictionary_text_mode = true, _chat_view_mode = true }),
         "and the full-size dictionary window, whatever the chat's own mode")
     TestRunner:assertTrue(applies({ dictionary_text_mode = true }), "the setting alone does not touch a chat")

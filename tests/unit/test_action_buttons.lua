@@ -6,7 +6,7 @@ highlight module that builds its menu as KOReader does.
 
 - one list holds every button: the actions, the model's and Quick Answer's,
   Select from Page Image, Add to Notebook, Chat/Action (B1037)
-- Show quick actions off leaves the two that are no quick actions
+- Show Actions off leaves the two that are no quick actions
 - the settings are read once per menu; the model's and Quick Answer's buttons keep
   the menu open and every button then says what a tap does now
 - a long press opens the window every button has, and the menu comes back as it is
@@ -199,7 +199,7 @@ TestRunner:test("the reader's own order: Chat/Action first, Add to Notebook in t
     TestRunner:assertEqual(r.open(), "Explain (KOA) | Add to Notebook (KOA) | Translate (KOA)", "the mark on every button")
 end)
 
-TestRunner:test("Show quick actions off leaves Chat/Action, and Add to Notebook where it is ticked", function()
+TestRunner:test("Show Actions off leaves Chat/Action, and Add to Notebook where it is ticked", function()
     local r = reader({ features = { show_quick_actions_in_highlight = false } })
     TestRunner:assertEqual(r.open(), "Chat/Action")
     r.service:addToHighlightMenu("add_to_notebook")

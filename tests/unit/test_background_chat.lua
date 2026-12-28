@@ -407,7 +407,7 @@ TestRunner:test("a first question that failed behind the page: one message that 
     TestRunner:assertTrue(BackgroundChat.failed(c.history, "HTTP 500: overloaded", "Who is Orsolya?"))
     TestRunner:assertEqual(last("message").text,
         "The answer made in the background (Who is Orsolya?) could not be finished.\n\nHTTP 500: overloaded\n\n"
-        .. "What you typed is kept. To get it back, open a chat's input window, tap the gear ⚙, then \"Restore last input\".")
+        .. "What you typed is kept. To get it back, open the Chat/Action window, tap the gear ⚙, then \"Restore last input\".")
     TestRunner:assertEqual(live._last_input, "Who is Orsolya?", "in the plugin that is there now")
     TestRunner:assertEqual(#BackgroundTasks.rows(), 0, "its row leaves")
     -- the words are the input window's own

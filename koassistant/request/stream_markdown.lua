@@ -122,7 +122,7 @@ StreamMarkdown.REFRESH = "ui"
 --- prose (features.plain_streaming marks one that is data, an X-Ray build's
 --- JSON, which this view would flow into one paragraph); and a window that
 --- will show the answer as Markdown: Plain Text in a dictionary window when
---- Text Mode for Dictionary says so (the viewer's own rule), else the chat's
+--- Dictionary Settings' Plain Text says so (the viewer's own rule), else the chat's
 --- own MD/TXT tap, else the View Mode.
 function StreamMarkdown.applies(features)
     if type(features) ~= "table" or features.stream_markdown == false or features.plain_streaming then

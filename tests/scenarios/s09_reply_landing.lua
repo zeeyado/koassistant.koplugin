@@ -10,7 +10,7 @@ What a reader must see (B561, and the audit of 2026-11-12):
 - the landed page is never empty, whatever the question's length (the break
   used to ride an empty spacer block that spilled onto a page of its own when
   the label was a page's last line);
-- a window that opens at the top (Open Chats at Latest Exchange off, the Chat
+- a window that opens at the top (Open Chats at Latest Reply off, the Chat
   button of a dictionary or translate window) keeps the released layout: the
   reply under a short question on the first page, and after a long one the
   label and its reply together at the top of a page;
@@ -94,7 +94,7 @@ S.check(r.pages[1] and r.pages[1]:find("capital of France%?") ~= nil and r.pages
 S.shot("landed")
 close(r)
 
--- 2. The same chat opened at the top (Open Chats at Latest Exchange off; the
+-- 2. The same chat opened at the top (Open Chats at Latest Reply off; the
 --    Chat button of a dictionary or translate window)
 r = show(history{ context = "ctx", question = "What is the capital of France?", answer = ANSWER }, { land = false })
 S.check(r.page == 1, "a window that does not land opens on its first page")

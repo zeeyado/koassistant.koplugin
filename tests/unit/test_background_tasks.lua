@@ -1090,7 +1090,7 @@ TestRunner:test("the hand-off runs: an update a sleep stopped is sent again as t
     TestRunner:assertTrue(sent[1].manual == true, "as the reader's own run")
     TestRunner:assertEqual(sent[1].run_variant.provider, "other", "with the run option it had")
     TestRunner:assertEqual(sent[1].data_once[1], "book_text", "and with what the reader allowed this run once")
-    TestRunner:assertEqual(sent[1].book_info, false, "and with its chat window's Send book info off (B1003)")
+    TestRunner:assertEqual(sent[1].book_info, false, "and with its chat window's Send book information off (B1003)")
     TestRunner:assertTrue(sent[1].data_asked == nil,
         "not marked as asked: were the allowance no longer enough, the send asks")
     TestRunner:assertTrue(AskGPT._xray_update_after_sleep == nil and AskGPT._xray_update_after_sleep_variant == nil,

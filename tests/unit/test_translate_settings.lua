@@ -87,7 +87,7 @@ end
 -- old switch alone, or never.
 local STATES = {
     { name = "nothing stored",                           f = {},                                                                       follows = true },
-    { name = "the list's Follow Primary row",            f = { translation_use_primary = true, translation_language = "__PRIMARY__" }, follows = true },
+    { name = "the list's Follow Answers row",            f = { translation_use_primary = true, translation_language = "__PRIMARY__" }, follows = true },
     { name = "a language picked in the list",            f = { translation_use_primary = false, translation_language = "French" },     follows = false },
     { name = "the old switch unticked, nothing picked",  f = { translation_use_primary = false, translation_language = "__PRIMARY__" }, follows = true },
     { name = "a language stored, the switch never",      f = { translation_language = "French" },                                      follows = true },
@@ -119,7 +119,7 @@ end)
 TestRunner:test("the row names the language a translation uses, under one name", function()
     local list = row("translation_language")
     for _idx, state in ipairs(STATES) do
-        local expected = state.follows and "Translation Language: Follow Primary (English)" or "Translation Language: French"
+        local expected = state.follows and "Translation Language: Follow Answers (English)" or "Translation Language: French"
         TestRunner:assertEqual(list.text_func(plugin(state.f)), expected, state.name)
     end
 end)
@@ -132,7 +132,7 @@ TestRunner:test("the dictionary's row has the same name everywhere and says what
     TestRunner:assertEqual(dict.text_func(plugin({ dictionary_language = "__FOLLOW_TRANSLATION__", translation_language = "French" })),
         "Dictionary Language: Follow Translation (English)", "a stored language whose switch was never written is not used")
     TestRunner:assertEqual(dict.text_func(plugin({ dictionary_language = "__FOLLOW_PRIMARY__", translation_use_primary = false,
-        translation_language = "French" })), "Dictionary Language: Follow Primary (English)")
+        translation_language = "French" })), "Dictionary Language: Follow Answers (English)")
     TestRunner:assertEqual(dict.text_func(plugin({ dictionary_language = "German" })), "Dictionary Language: German")
     local schema_src = source("koassistant/ui/settings_schema.lua")
     TestRunner:assertEqual(schema_src:find('_("Response Language', 1, true), nil, "the old name")
@@ -222,7 +222,7 @@ TestRunner:test("the list ticks what a translation uses, in every stored state",
         for k, v in pairs(state.f) do features[k] = v end
         local p = plugin(features, { buildTranslationLanguageMenu = AskGPT.buildTranslationLanguageMenu })
         local items = p:buildTranslationLanguageMenu()
-        TestRunner:assertEqual(ticked(items), state.follows and "Follow Primary (English)" or "French", state.name)
+        TestRunner:assertEqual(ticked(items), state.follows and "Follow Answers (English)" or "French", state.name)
     end
 end)
 
@@ -235,10 +235,10 @@ TestRunner:test("a pick in the list is the whole change: the language, then back
     TestRunner:assertEqual(ticked(items), "French", "one row ticked")
     TestRunner:assertEqual(SystemPrompts.getEffectiveTranslationLanguage(store.features), "French")
     TestRunner:assertEqual(row("translation_language").text_func(p), "Translation Language: French", "and the row says it")
-    tap(items, "Follow Primary (English)")
+    tap(items, "Follow Answers (English)")
     TestRunner:assertEqual(store.features.translation_language, "__PRIMARY__")
     TestRunner:assertEqual(store.features.translation_use_primary, true)
-    TestRunner:assertEqual(ticked(items), "Follow Primary (English)")
+    TestRunner:assertEqual(ticked(items), "Follow Answers (English)")
     TestRunner:assertEqual(SystemPrompts.translationFollowsPrimary(store.features), true)
 end)
 

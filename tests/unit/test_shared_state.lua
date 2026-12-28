@@ -1021,7 +1021,7 @@ end)
 
 -- ── A chat window's run on part of the book, then another run ──────────────
 -- The popup such a run comes from starts it on a scrubbed copy (B1003): the
--- window's part (its chips, the picks for this chat, Send book info) goes back
+-- window's part (its chips, the picks for this chat, Send book information) goes back
 -- on after the scrub, and nothing of it is the next run's.
 TestRunner:test("a chat window's run on part of the book, then a run from the panel: the first is the window's, the second nobody's", function()
     local KEYS, putWindowState = windowStateOf(read("koassistant/ui/dialogs.lua"))
@@ -1073,7 +1073,7 @@ TestRunner:test("a chat window's run on part of the book, then a run from the pa
     TestRunner:assertEqual(f.kept, 1, "a run with no window: nothing is touched")
 end)
 
-TestRunner:test("Send book info off and a language picked in a chat window, its popup closed with no run: the next window starts on the settings", function()
+TestRunner:test("Send book information off and a language picked in a chat window, its popup closed with no run: the next window starts on the settings", function()
     -- the tap's own lines, cut from the source: what the window adds is read,
     -- then the window's switch and language end with it
     local src = read("koassistant/ui/dialogs.lua")
@@ -1100,7 +1100,7 @@ TestRunner:test("Send book info off and a language picked in a chat window, its 
     TestRunner:assertTrue(spec:find("configuration.features._session_book_info = from_window.state._session_book_info", 1, true) ~= nil)
 end)
 
-TestRunner:test("an X-Ray built behind the page takes its window's Send book info, never what a later window left", function()
+TestRunner:test("an X-Ray built behind the page takes its window's Send book information, never what a later window left", function()
     local main = read("main.lua")
     for name, from in pairs({ _fireXrayLadderRung = "build.book_info", _fireXrayAutoUpdate = "opts.book_info" }) do
         local body = methodSource(main, name)

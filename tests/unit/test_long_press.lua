@@ -2,7 +2,7 @@
 --
 -- KOReader's settings decide which of its own functions a long-press ends in.
 -- Three switches of the plugin's take a long-press over: the dictionary
--- bypass (a held word), Short Selections as a Word and the highlight bypass
+-- bypass (a held word), Look Up Short Selections and the highlight bypass
 -- (selected text). A switch that is ON takes its touch whatever KOReader's
 -- Long-press action is, and turned off it gives the touch back: KOReader's
 -- own settings are never changed for it. Here: main.lua's wrappers, cut from
@@ -410,7 +410,7 @@ TestRunner:test("the notice: what is on, KOReader's setting by its own names, th
         TestRunner:assertTrue(said:find("%%%d") == nil, "every value filled in: " .. said)
     end
     TestRunner:assertTrue(LongPress.notice("dictionary", { action = "nothing" }):find("The dictionary bypass is on", 1, true) ~= nil)
-    TestRunner:assertTrue(LongPress.notice("short", { action = "nothing" }):find("Short Selections as a Word is on", 1, true) ~= nil)
+    TestRunner:assertTrue(LongPress.notice("short", { action = "nothing" }):find("Look Up Short Selections is on", 1, true) ~= nil)
     TestRunner:assertTrue(LongPress.notice("page", { action = "nothing" }):find("Read Pages as Images is on", 1, true) ~= nil)
 end)
 

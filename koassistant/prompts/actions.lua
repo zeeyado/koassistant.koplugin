@@ -129,7 +129,7 @@ local Constants = require("koassistant.core.constants")
 --   after_actions    - It stands at the end of the highlight menu's list, after the
 --                      actions: what is added later goes before it, and of two the one
 --                      with the higher number is last (add_to_notebook 1,
---                      selection_chat 2). Show quick actions off leaves it in the menu
+--                      selection_chat 2). Show Actions off leaves it in the menu
 --   dictionary_action - An action about one word ("Dictionary action" on its page, B687).
 --                      It alone decides that the word's sentence goes along as Dictionary
 --                      Settings say (Actions.takesWordContext), that its answer is kept as
@@ -331,7 +331,7 @@ function Actions.effectiveSurroundingContextMode(action, features, ambient_mode)
 end
 
 --- Whether an action gets the text a word stands in, as a lookup does: as much of
---- it as Dictionary Settings say (Context Mode), with the word marked in it. Its
+--- it as Dictionary Settings say (Surrounding Context), with the word marked in it. Its
 --- prompt has the place for it, or it is a dictionary action whose prompt names no
 --- text around the word at all: then it goes after the prompt (MessageBuilder). A
 --- pick of the reader's own for the text around the selection stands above that.
@@ -874,7 +874,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         context = "highlight",
         local_handler = "model_switch",
         in_highlight_menu = 1,
-        local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model & Keys → Model does. The highlight menu and the dictionary popup can show it."),
+        local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model & Keys → Model does. The highlight menu and the dictionary window can show it."),
         menu_button = true,
         goes_first = true,
         exclude_from_compact = true,
@@ -933,7 +933,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         id = "selection_chat",
         text = _("Chat/Action"),
         about = _("Asks a question about what you selected, or runs another action on it."),
-        description = _("Opens the input window on what you selected: type a question about it, or pick any of your highlight actions."),
+        description = _("Opens the Chat/Action window on what you selected: type a question about it, or pick any of your highlight actions."),
         context = "highlight",
         local_handler = "selection_chat",
         in_highlight_menu = 99,  -- last
@@ -974,7 +974,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         id = "lookup_chat",
         text = _("Chat"),
         about = _("Asks a question about the entry this window shows."),
-        description = _("Opens the input window on the entry this window shows (a dictionary entry, a commentary, a Wikipedia article): type a question about it or pick an action."),
+        description = _("Opens the Chat/Action window on the entry this window shows (a dictionary entry, a commentary, a Wikipedia article): type a question about it or pick an action."),
         context = "highlight",
         local_handler = "lookup_chat",
         in_dictionary_popup = 7,

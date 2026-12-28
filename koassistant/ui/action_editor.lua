@@ -282,7 +282,7 @@ local MAY_USE = {
         place = "{notebook_section}" },
     use_library = { id = "library", kind = "book_list", name = function() return _("Your library") end,
         place = "{library_section}" },
-    use_advanced_stats = { id = "habits", kind = "habits", name = function() return _("Your reading habits") end,
+    use_advanced_stats = { id = "habits", kind = "habits", name = function() return _("Your reading statistics") end,
         place = "{deep_reads_section}\n{recently_finished_section}\n{stalled_section}\n{briefly_started_section}" },
 }
 local MAY_USE_ORDER = { "use_book_text", "use_highlights", "use_annotations", "use_notebook", "use_library", "use_advanced_stats" }
@@ -300,7 +300,7 @@ local function namesOf(fields)
     local names, listed = {}, {}
     for _idx, field in ipairs(fields) do
         local name = MAY_USE[field] and MAY_USE[field].name()
-            or field == "use_surrounding_context" and _("Text around the selection") or nil
+            or field == "use_surrounding_context" and _("Surrounding Context") or nil
         for _j, saved in ipairs(SAVED) do
             if saved.field == field then name = _("Saved results") end
         end
@@ -522,7 +522,7 @@ function ActionEditor:_places()
             list("highlight", _("Highlight menu"), "isInHighlightMenu", "toggleHighlightMenuAction")
         end
         if not typed and not action.menu_only then
-            list("dictionary", _("Dictionary popup"), "isInDictionaryPopup", "toggleDictionaryPopupAction")
+            list("dictionary", _("Dictionary window"), "isInDictionaryPopup", "toggleDictionaryPopupAction")
         end
         if ActionService.fitsSelectionMenu(action) and (not typed or service:isInSelectionMenu(id)) then
             list("selection", _("Selection menu"), "isInSelectionMenu", "toggleSelectionMenuAction")
@@ -732,7 +732,7 @@ function ActionEditor:_addMayUse(add, run, tick)
             end
         end
     end
-    add({ id = "may_use", name = _("WHAT IT MAY USE"), heading = true, value = _("as Privacy & Data allows"),
+    add({ id = "may_use", name = _("WHAT IT USES"), heading = true, value = _("as Privacy & Data allows"),
         follows = true, run = function()
             UIManager:show(InfoMessage:new{
                 text = _("With a tick the action may ask for it. Whether it is sent is decided in Settings → Privacy & Data: each of these is on Ask, Allow or Never there, for all books or for one."),
@@ -755,7 +755,7 @@ end
 -- Actions.effectiveSurroundingContextMode's and Actions.takesWordContext's
 function ActionEditor:_aroundRow(never, run)
     local prompt, value = self:_promptText() or "", self.state.use_surrounding_context
-    local row = { id = "around", name = _("Text around the selection"), run = run(self.showAround) }
+    local row = { id = "around", name = _("Surrounding Context"), run = run(self.showAround) }
     local as_word, after_prompt = Actions.takesWordContext(self.action)
     local screen
     if self.action.id == "translate" then
@@ -1195,14 +1195,14 @@ function ActionEditor:showAround()
         { text = _("Always"), is = is(true), set = set(always) },
         { text = _("Never"), is = is(false), set = set(false) },
     }
-    local title = _("Text around the selection for %1\nYour setting: the button in the window, then this book's, then the one for all books.")
+    local title = _("Surrounding Context for %1\nYour setting: the button in the window, then this book's, then the one for all books.")
     if not asked then
         -- What the setting comes to for this action: none where the book's text goes along
         local plain = {}
         for k, v in pairs(self.action) do plain[k] = v end
         plain.use_surrounding_context = nil
         if Actions.takesWordContext(plain) then
-            title = _("Text around the selection for %1\nDictionary Settings: as much as Context Mode says there, with the word marked in it.")
+            title = _("Surrounding Context for %1\nDictionary Settings: as much as Surrounding Context says there, with the word marked in it.")
             table.insert(choices, 1, { text = _("As Dictionary Settings say"), is = is(nil), set = set(nil),
                 note = BookSettings.contextModeLabel(BookSettings.resolveDictionaryContext(self:_bookSettings(), features)) })
             choices[#choices + 1] = {}

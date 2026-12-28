@@ -18,8 +18,8 @@ The wizard has two faces, chosen the first time you open KOAssistant (its menu, 
 
 When there is a KOAssistant backup on the device, the first window offers **Restore the backup…** or **Set up fresh**. The last window lists what each question is set to now and says what to try first. **Open Quick Settings** there opens the panel where the provider, the model and the switches are changed later, and **More choices…** opens every topic, also the two the welcome leaves out because they are about buttons and windows you have not met yet:
 
-- **Selection menu**: text you select inside a KOAssistant window opens a small menu (Copy, Dictionary, Wikipedia, Translate and your quick actions). **In KOReader's windows too (recommended)** gives the same menu to KOReader's own dictionary popup, text viewers and footnote popups, so you can translate or explain a few words of a definition or a footnote right there; KOReader otherwise looks a selection up or copies it at once. **Only in KOAssistant's windows** keeps KOReader's own, and is how it is until you say otherwise (**Settings → Text Selection → Text Selection in Windows → Enhance text selection** for later).
-- **Button marks**: KOAssistant's buttons sit beside KOReader's own in the highlight menu, the dictionary popup and the file browser's long-press menu. A (KOA) mark at the end of a name tells them apart; as shipped it is only on the buttons whose name KOReader has too, such as Translate and Dictionary, or could have, such as Book Settings. **Only names KOReader has too**, **Every button** (which helps when several plugins add buttons there) or **No mark** sets all three places at once (for later: **(KOA) Mark** on the page of each menu under **Settings → Menus & Buttons**).
+- **Selection menu**: text you select inside a KOAssistant window opens a small menu (Copy, Dictionary, Wikipedia, Translate and your quick actions). **In KOReader's windows too (recommended)** gives the same menu to KOReader's own dictionary window, text viewers and footnote popups, so you can translate or explain a few words of a definition or a footnote right there; KOReader otherwise looks a selection up or copies it at once. **Only in KOAssistant's windows** keeps KOReader's own, and is how it is until you say otherwise (**Settings → Text Selection → Text Selection in Windows → Selection Menu in KOReader's Windows** for later).
+- **Button marks**: KOAssistant's buttons sit beside KOReader's own in the highlight menu, the dictionary window and the file browser's long-press menu. A (KOA) mark at the end of a name tells them apart; as shipped it is only on the buttons whose name KOReader has too, such as Translate and Dictionary, or could have, such as Book Settings. **Only names KOReader has too**, **Every button** (which helps when several plugins add buttons there) or **No mark** sets all three places at once (for later: **(KOA) Mark** on the page of each menu under **Settings → Menus & Buttons**).
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-word.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard-word.png" width="360" alt="A question of the Setup Wizard: what a long press on a word should bring up, with three answers, the one in use now marked"></a><br>
 <sub>KOAssistant 0.27.0</sub>
@@ -35,13 +35,13 @@ When there is a KOAssistant backup on the device, the first window offers **Rest
 
 After the wizard, complete these steps for the best experience:
 
-- [ ] **Decide what you share:** your highlights, notes, notebook, book text, library scan and reading habits are on Ask by default, so you can simply answer when an action asks; **Settings → Privacy & Data** sets a kind to Allow or Never for all books. See [Privacy and Data](Privacy-and-Data).
+- [ ] **Decide what you share:** your highlights, notes, notebook, book text, library scan and reading statistics are on Ask by default, so you can simply answer when an action asks; **Settings → Privacy & Data** sets a kind to Allow or Never for all books. See [Privacy and Data](Privacy-and-Data).
 - [ ] **Set up gestures** (if you skipped the wizard). See [Gestures](#gestures).
-- [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **In menus → Highlight menu**), or in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions**. See [Actions and Menus](Actions-and-Menus).
+- [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **In menus → Highlight menu**), or in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Buttons**. See [Actions and Menus](Actions-and-Menus).
 - [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**D.Bypass** on [Quick Settings](#quick-settings)). See [Bypass Modes](#bypass-modes).
 - [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**H.Bypass** on Quick Settings).
 - [ ] **Make Quick Settings your own:** it comes with more tiles than you may need. Hold one, then **Move** or **Remove from Panel**. See [Arranging a panel](#arranging-a-panel).
-- [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → Language**. See [Languages](Languages).
+- [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your answer language in **Settings → Language**. See [Languages](Languages).
 - [ ] **Give what you use most a gesture:** any tile of a panel, an action or a setting (hold it, then **Gesture…**). See [Gestures for actions](#gestures-for-actions) and [A gesture for a tile](#a-gesture-for-a-tile).
 - [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
 - [ ] **Long-press any button:** an action in a menu, a tile of a panel, a chip under the box where you type. A small window says what it does and has what you can change there. An action's has buttons that run it once another way (Quick answer, another model, no reasoning, with or without web search), its settings, **Move**, **Remove** and **Edit…**. See [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
@@ -78,7 +78,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Model:** the model that answers you, by its name. The list it opens begins with **Provider: … ▾**, for the models of another provider.
 - **Reasoning:** how long the model thinks before it answers. A tap opens two tabs: **Global** has Minimal, Default and Maximum, which every model follows as far as it can, and **For this model** has the choices of the model you use. It opens on the one that counts now ([Reasoning](Reasoning-Web-Search-and-Text-Search#reasoning)).
 - **Behavior and Domain:** the style of the answers, and the field the AI answers from. The Domain tile lists your domains, for this book or for all books; a long press on it also has the book's [Type](Types-of-Text) and its Background.
-- **Web Search:** turn AI web search on or off. For one chat alone there is the input dialog's Web chip. Marked "N/A" when the active provider can't search.
+- **Web Search:** turn AI web search on or off. For one chat alone there is the Chat/Action window's Web chip. Marked "N/A" when the active provider can't search.
 - **Text Search:** whether the AI can search the text you are reading and read what it needs (on as shipped). Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
 - **Spoiler Protection:** whether the AI keeps back what comes after your page ([Spoiler Protection](Spoiler-Protection)).
@@ -121,7 +121,7 @@ Tap a panel's **gear icon**, at the top left:
 
 - **Add a Tile…** asks what the tile should be, then opens a list. A tap puts a tile on the panel, as its last one, and ticks it; another tap takes it off again. The list stays open, so you can pick several.
   - **Setting…**: the settings people change most. The last row, **Any Other Setting…**, leads through the pages of the Settings menu: every switch, list and number there can be a tile. On the panel, a tap flips a switch and opens a list or a number.
-  - **Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#highlight-menu-actions), those on several books behind **Library Chat/Action**.
+  - **Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#the-highlight-menus-buttons), those on several books behind **Library Chat/Action**.
   - **KOAssistant Function…**: what else KOAssistant can open or do: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page, Sync Now and the others.
   - **KOReader Function…**: night mode, the table of contents, a bookmark, the font size, and what your other plugins can do ([below](#koreaders-own-functions-on-a-panel)).
   - **Another Panel…**: a tile that opens another panel.
@@ -188,7 +188,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Text Selection** | Dictionary Bypass and Highlight Bypass, each with its action; KOReader's own Long-press on text; Read Pages as Images, short selections as a word |
 | **H.Bypass, D.Bypass** | On or Off, and the action it runs |
 | **Language** | The languages of the answers, the translations and the dictionary, **Answer in the Book's Language**, this book's own languages |
-| **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Take Over KOReader's Translate, the text around the selection, saving translations as notes |
+| **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Show KOReader's Translate in KOAssistant, the text around the selection, saving translations as notes |
 | **Dictionary** | The language, this book's own languages, the bypass and its action, short selections as a word, KOReader's dictionary in the Minimal Popup, the context, saving answers as notes |
 | **Privacy & Data** | The preset, and the providers you trust |
 | **Browse** | The five lists. Long-press one for its own window, with **Add to Quick Settings** (or the panel you are on) and **Gesture…** |
@@ -329,7 +329,7 @@ Actions in KOReader's list show a `[gesture]` indicator in the Manage Actions li
 
 **Why only book and general actions?** Highlight actions need selected text, so a gesture cannot start them.
 
-**Note:** the tick needs a restart because KOReader's list is filled when it starts. To keep the ticked actions out of that list, turn off **Settings → Advanced → Register gesture actions** (also needs a restart). An action that has a gesture stays in it, or its gesture would do nothing. The panels, chats and pages listed above are not affected by this switch.
+**Note:** the tick needs a restart because KOReader's list is filled when it starts. To keep the ticked actions out of that list, turn off **Settings → Advanced → Show Actions in KOReader's Gesture List** (also needs a restart). An action that has a gesture stays in it, or its gesture would do nothing. The panels, chats and pages listed above are not affected by this switch.
 
 ## Bypass Modes
 
@@ -343,7 +343,7 @@ The **Text Selection…** tile of [Quick Settings](#quick-settings) opens one wi
 - **Highlight Bypass:** the same for a longer selection ([Highlight Bypass](#highlight-bypass)).
 - **Long-press on text:** KOReader's own setting, with KOReader's own choices: what it does with the text you select while no bypass is on. **Ask with popup dialog**, the default, opens its highlight menu; with **Translate** or **Highlight**, KOReader does that at once. A pick here is the pick in KOReader's menu too (its gear menu → Taps and gestures → Long-press on text).
 - **Read Pages as Images:** whether a long press picks from the image of a page, for one that has no text, and Translate Page sends it ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)).
-- **Short Selections as a Word:** up to how many selected words are still looked up like one.
+- **Look Up Short Selections:** up to how many selected words are still looked up like one.
 
 An action you pick stays picked while its bypass is off. The window has no settings of its own: it shows the same ones as **Settings → Text Selection** and **Settings → Dictionary**. If you gave KOReader's long-press another action, the sentence at the top names it.
 
@@ -368,13 +368,13 @@ It takes over whatever KOReader does with selected text: its highlight menu unde
 The bypass steps aside in four cases:
 
 - the book has an X-Ray and your selection exactly matches an entry's name or alias: that entry opens instead (**Settings → X-Ray → Marks & Cards → X-Ray Entry for Matching Selections**; see [Using X-Ray](Using-X-Ray));
-- the selection is short and **Settings → Text Selection → Short Selections as a Word** counts it as a word (off by default): it is looked up like a single word, in KOReader's dictionary or by the dictionary bypass's action ([Dictionary and Translation](Dictionary-and-Translation#dictionary-bypass));
+- the selection is short and **Settings → Text Selection → Look Up Short Selections** counts it as a word (off by default): it is looked up like a single word, in KOReader's dictionary or by the dictionary bypass's action ([Dictionary and Translation](Dictionary-and-Translation#dictionary-bypass));
 - a very long press at the end of the selection: KOReader's normal highlight menu opens;
 - the bypass action is Look up in X-Ray and the book has no X-Ray: the normal highlight menu opens.
 
 ### Dictionary Bypass
 
-Selecting a word skips KOReader's dictionary popup and runs your chosen AI action instead. Turn it on with **D.Bypass** on [Quick Settings](#quick-settings), or in **Settings → Dictionary → Dictionary Bypass**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
+Selecting a word skips KOReader's dictionary window and runs your chosen AI action instead. Turn it on with **D.Bypass** on [Quick Settings](#quick-settings), or in **Settings → Dictionary → Dictionary Bypass**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Choosing the Bypass Action
 
@@ -385,7 +385,7 @@ Both bypass modes let you choose which action runs:
 | Dictionary | Quick Define | **Settings → Dictionary → Dictionary Bypass** |
 | Highlight | Translate | **Settings → Text Selection → Highlight Bypass** |
 
-The row shows the current pick (for example "Dictionary Bypass: Quick Define"), and the box before the name whether the bypass is on: tap the box to turn it on or off, the name to pick another action. You can select any highlight-context action, built-in or custom, as a bypass action. **Chat/Action**, at the top of the list, runs none by itself: it opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on what you selected, to type a question or pick an action there. The [Text Selection](#text-selection) window picks it too, and so does holding an **H.Bypass** or **D.Bypass** tile. **Recommended:** set the dictionary bypass to Quick Define or a custom lightweight action for faster responses.
+The row shows the current pick (for example "Dictionary Bypass: Quick Define"), and the box before the name whether the bypass is on: tap the box to turn it on or off, the name to pick another action. You can select any highlight-context action, built-in or custom, as a bypass action. **Chat/Action**, at the top of the list, runs none by itself: it opens the [Chat/Action window](Contexts-and-Chat#the-chataction-window) on what you selected, to type a question or pick an action there. The [Text Selection](#text-selection) window picks it too, and so does holding an **H.Bypass** or **D.Bypass** tile. **Recommended:** set the dictionary bypass to Quick Define or a custom lightweight action for faster responses.
 
 ### Gesture Toggles
 

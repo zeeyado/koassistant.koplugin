@@ -20,7 +20,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 | **Manual** | manual | people, concepts and the argument | off |
 | a word of your own | your word, as you typed it | the AI decides | as you set it |
 
-**The word** stands in front of the title in every request that names the text (`Paper: "…"`). With [Book info](Privacy-and-Data) set to None nothing names the text, and the word stays out too. An action you write yourself can use it with `{type}` ([Template Variables](Template-Variables)).
+**The word** stands in front of the title in every request that names the text (`Paper: "…"`). With [Book information](Privacy-and-Data) set to None nothing names the text, and the word stays out too. An action you write yourself can use it with `{type}` ([Template Variables](Template-Variables)).
 
 **The X-Ray.** The Type counts when an X-Ray is created or rebuilt; one you have keeps the kind it was built as. When you pick a Type for the open book and its X-Ray is of another kind, you are offered a rebuild (**Rebuild…** or **Not now**). See [Using X-Ray](Using-X-Ray#type).
 
@@ -35,7 +35,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 - **For the open text:** a long press on the **Domain** button under the text box of a chat about it, or on the **Domain** tile in Quick Settings → **Type: … ▾**. Or Book Settings → **Type**, or the **Type** row of its [Book Hub](Book-Settings-and-Book-Hub#the-book-hub). Or, when you are about to build an X-Ray, the **Type** button of that window. All of them open the same picker.
 - **For a group:** Group Settings → **Type**. For books of one kind in a project, or a series.
 - **For a folder:** Folder Settings → **Type**. The quick way for a folder of papers or manuals: it counts for what you add later too.
-- **For everything:** **Settings → How the AI Answers → Type**.
+- **For everything:** **Settings → AI Answers → Type**.
 
 The nearest one decides: the text's own, then its group's (when it follows the group), then its folder's, then the default. **Automatic** can be picked too: a text with Automatic of its own goes by its file, whatever its folder or the default says.
 

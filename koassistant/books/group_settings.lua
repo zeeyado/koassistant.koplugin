@@ -106,7 +106,7 @@ function GroupSettings.keyLabel(key, host)
         [BS.KEY_TEXT_LANG] = _("Book text language"),
         [BS.KEY_TEXT_EXTRACTION] = _("Book text"),
         [BS.KEY_HIGHLIGHTS_SHARING] = _("Highlights"),
-        [BS.KEY_ANNOTATIONS_SHARING] = _("Annotation notes"),
+        [BS.KEY_ANNOTATIONS_SHARING] = _("Notes"),
         [BS.KEY_NOTEBOOK_SHARING] = _("Notebook"),
         [BS.KEY_NEARBY_TEXT] = _("Text around what you tap"),
         [BS.KEY_SYNC] = _("Sync between devices"),

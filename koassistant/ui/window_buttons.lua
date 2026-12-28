@@ -307,7 +307,7 @@ function WindowButtons.words(id)
     if id == "show_sources" then return _("Show Sources"), _("web sources, lookups in the text") end
     if id == "to_popup" then return _("→ Popup"), _("back to the Minimal Popup it came from") end
     if id == "toggle_markdown" then return "MD ON / TXT ON", _("Markdown or plain, also in the gear") end
-    if id == "toggle_highlight" then return _("Hide Quote"), _("the selected words, also in the gear") end
+    if id == "toggle_highlight" then return _("Hide Highlighted Text"), _("also in the gear") end
     if id == "top" then return "\u{21F1}", _("first page") end
     if id == "bottom" then return "\u{21F2}", _("last page") end
     if id == "launch_chat" then return _("→ Chat"), _("ask about this result") end
@@ -356,7 +356,7 @@ end
 local STATES = {
     save_chat = function() return { _("Save"), _("Saved"), _("Autosaved") } end,
     toggle_markdown = function() return { "MD ON", "TXT ON" } end,
-    toggle_highlight = function() return { _("Show Quote"), _("Hide Quote") } end,
+    toggle_highlight = function() return { _("Show Highlighted Text"), _("Hide Highlighted Text") } end,
     toggle_quote = function() return { _("Show Original"), _("Hide Original") } end,
     image_size = function() return { _("Original size"), _("Fit to screen") } end,
     image_rotate = function() return { _("Rotate"), _("Rotate back") } end,

@@ -9,19 +9,19 @@ If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your readi
 | Feature not working | What to check |
 |---|---|
 | Analyze Notes or Connect (With Notes) is refused ("needs highlights, which is set to Never") | Highlights set to Never for the book or for all books; set it to Ask or Allow |
-| Connect (With Notes) ignores your notes | Annotation notes and Notebook: answer Allow when it asks, or set them to Allow |
-| Recap misses your highlights | Highlights: answer Allow when it asks (allowing Annotation notes allows them too), or check for a Never. X-Ray does not use highlights: it reads the book's text only |
+| Connect (With Notes) ignores your notes | Notes and Notebook: answer Allow when it asks, or set them to Allow |
+| Recap misses your highlights | Highlights: answer Allow when it asks (allowing Notes allows them too), or check for a Never. X-Ray does not use highlights: it reads the book's text only |
 | X-Ray is refused ("needs book text, which is set to Never") | Book text set to Never for the book or for all books (**Settings → Privacy & Data → Book text**); set it to Ask or Allow, or use X-Ray (Simple) instead |
 | Document Analysis or Document Summary is refused | Book text set to Never |
 | Recap uses only the book's title | Book text: answer Allow when it asks, or check for a Never |
 | Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never. If no popup opens, hold the action: **Source** says what a tap takes |
-| Analyze in Context ignores your highlights or notes | Highlights; Annotation notes add your notes, Notebook your notebook: answer Allow when it asks |
-| A custom action with `{highlights}` stays empty | Highlights (or Annotation notes) allowed, and **Your highlights** ticked on the action's page |
+| Analyze in Context ignores your highlights or notes | Highlights; Notes adds your notes, Notebook your notebook: answer Allow when it asks |
+| A custom action with `{highlights}` stays empty | Highlights (or Notes) allowed, and **Your highlights** ticked on the action's page |
 | A custom action with `{notebook}` stays empty | Notebook allowed, and **Your notebook** ticked on the action's page |
 | A custom action with `{book_text}` stays empty | Book text allowed, and **The book's text** on Yes on the action's page |
 | A custom action with `{summary_cache}`, `{analyze_cache}` or `{xray_cache}` stays empty | The book has that result, Book text is allowed, and **Saved results** is ticked on the action's page |
 
-**Why:** personal data (highlights, annotation notes, notebook, book text) is not shared with AI providers unasked: each kind is on Ask, the first action that wants it asks, and "Not for this book" in that question sets the book's value to Never. Book text, highlights, annotation notes, the notebook and the text around what you tap can each be set for one book in **Book Settings → Privacy & Data** (and for a whole folder in its [Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and a book's Never wins over the value here, even for a trusted provider. The whole model is on [Privacy and Data](Privacy-and-Data).
+**Why:** personal data (highlights, notes, notebook, book text) is not shared with AI providers unasked: each kind is on Ask, the first action that wants it asks, and "Not for this book" in that question sets the book's value to Never. Book text, highlights, notes, the notebook and the text around what you tap can each be set for one book in **Book Settings → Privacy & Data** (and for a whole folder in its [Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and a book's Never wins over the value here, even for a trusted provider. The whole model is on [Privacy and Data](Privacy-and-Data).
 
 Actions that use document text still work without it: they do not fail, the AI is told to use its training knowledge and to be honest about what it does not recognize. For well-known books that often gives reasonable results; for obscure works or papers, allow the book's text. With book text allowed and a provider and model that can use tools, Explain in Context and Analyze in Context can look up the passages they need (**Search the text** in their source popup) instead of sending all of it; see [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 
@@ -81,7 +81,7 @@ The Markdown view draws Arabic, Persian and Urdu in Noto Naskh Arabic, Hebrew in
 
 The plugin keeps a copy of each of those font files in `koassistant_fonts/` under KOReader's data folder, made the first time an answer needs the face, because KOReader's renderer reads a window's fonts from a folder the window hands it (since MuPDF 1.28, in KOReader's builds from November 2026, it reads them from nowhere else). The folder is safe to delete; a missing file is copied again when an answer needs it.
 
-Every window stays in your view mode whatever the language; plain text is your choice (the button, View Mode, or **Text Mode for Dictionary** for the dictionary windows), never automatic ([Languages](Languages#right-to-left-scripts)). Direction itself is not a font question: in the Markdown view every paragraph is laid out in its own direction ([Chat Windows](Chat-Windows#markdown-and-plain-text)).
+Every window stays in your view mode whatever the language; plain text is your choice (the button, View Mode, or **Plain Text** for the dictionary windows), never automatic ([Languages](Languages#right-to-left-scripts)). Direction itself is not a font question: in the Markdown view every paragraph is laid out in its own direction ([Chat Windows](Chat-Windows#markdown-and-plain-text)).
 
 ## "No API key found"
 
@@ -133,7 +133,7 @@ Check **Settings → Answer Windows → Streaming**; some providers differ in wh
 
 ## The wrong model is used
 
-Check the **Settings → Model & Keys → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own **Model** (on its page), a speed instead of a model there (**Settings → Model & Keys → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Model & Keys → Tier Models (Global)**), the Quick Answer preset's **Model override**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
+Check the **Settings → Model & Keys → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own **Model** (on its page), a speed instead of a model there (**Settings → Model & Keys → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Model & Keys → Tier Models (Global)**), the Quick Answer preset's own **Model**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
 
 ## Chats not saving
 
@@ -147,7 +147,7 @@ KOReader's own text selection settings decide what a long-press does while no by
 - **Dictionary on single word selection**, turned off, treats a single word like any other selection, so it gets the long-press action too.
 - **Do nothing** turns long-presses on text off altogether.
 
-A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Short Selections as a Word** or **Read Pages as Images** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. A bypass changes none of KOReader's settings. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's own tile on the Quick Settings panel says **On (not running)**, and the window behind **Text Selection…** says why.
+A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Look Up Short Selections** or **Read Pages as Images** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. A bypass changes none of KOReader's settings. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's own tile on the Quick Settings panel says **On (not running)**, and the window behind **Text Selection…** says why.
 
 **In a PDF another menu opens, with an image of the word on top:** [Read Pages as Images](Select-from-Page-Image#a-long-press-on-the-page) is on for the book. **Open KOReader's menu** in it leads to KOReader's own. To turn it off, hold **Select from Page Image** in Quick Actions, tap **Read pages as images** and pick **Off** (Book Settings has the same row).
 

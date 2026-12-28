@@ -46,7 +46,7 @@ function DataAccess.kindLabel(kind)
     if kind == "annotations" then return _("your notes on highlights") end
     if kind == "notebook" then return _("your notebook") end
     if kind == "position" then return _("your reading position") end
-    if kind == "habits" then return _("your reading habits") end
+    if kind == "habits" then return _("your reading statistics") end
     if kind == "book_list" then return _("your library scan") end
     if kind == "nearby_text" then return _("the text around what you tapped") end
     return tostring(kind)
@@ -56,10 +56,10 @@ end
 function DataAccess.kindName(kind)
     if kind == "book_text" then return _("Book text") end
     if kind == "highlights" then return _("Highlights") end
-    if kind == "annotations" then return _("Annotation notes") end
+    if kind == "annotations" then return _("Notes") end
     if kind == "notebook" then return _("Notebook") end
     if kind == "position" then return _("Reading position") end
-    if kind == "habits" then return _("Reading habits") end
+    if kind == "habits" then return _("Reading statistics") end
     if kind == "book_list" then return _("Library Scan") end
     if kind == "nearby_text" then return _("Text around what you tap") end
     return tostring(kind)
@@ -427,18 +427,18 @@ function DataAccess.folderNames(folders)
     return table.concat(names, ", ")
 end
 
---- The question's lines for the library scan and the reading habits, naming
+--- The question's lines for the library scan and the reading statistics, naming
 --- the folders they come from (nil without a folder: nothing would go).
 function DataAccess.libraryAmounts(folders)
     if type(folders) ~= "table" or #folders == 0 then return nil, nil end
     return T(_("your library scan: the books in %1 (titles, authors, reading status)"), DataAccess.folderNames(folders)),
-        _("your reading habits for those books (read a lot, stalled, barely started)")
+        _("your reading statistics for those books (read a lot, stalled, barely started)")
 end
 
 --- The same lines in the folder window, whose folders are listed below them.
 function DataAccess.windowAmounts()
     return _("your library scan: the books in the folders ticked below (titles, authors, reading status)"),
-        _("your reading habits for those books (read a lot, stalled, barely started)")
+        _("your reading statistics for those books (read a lot, stalled, barely started)")
 end
 
 -- Whether a path is a folder now (a remembered one may be gone); without the
@@ -1054,7 +1054,7 @@ function DataAccess.chatAmounts(messages)
         annotations = _("the notes this chat was given"),
         notebook = _("the notebook this chat was given"),
         book_list = _("the library scan this chat was given"),
-        habits = _("the reading habits this chat was given"),
+        habits = _("the reading statistics this chat was given"),
         nearby_text = picture and _("the image of the page this chat was given")
             or _("the text around the selection this chat was given"),
     }
@@ -1364,19 +1364,19 @@ function DataAccess.needsTitle(action, source)
     return true
 end
 
---- The refusal for an action that needs the title while Book info is None.
+--- The refusal for an action that needs the title while Book information is None.
 --- spec: action_name, layer ("chat" | "book" | "global"), path, ui.
 function DataAccess.refuseNoTitle(plugin, spec)
     logger.dbg("KOAssistant data access: refused, no title, layer", spec.layer, "for", spec.action_name or "?")
     local where
     if spec.layer == "chat" then
-        where = _("for this chat (the gear menu's Send book info is off); turn it on there to run it")
+        where = _("for this chat (the gear menu's Send book information is off); turn it on there to run it")
     elseif spec.layer == "book" then
         where = _("for this book (Book Settings → Privacy & Data)")
     else
         where = _("for all books (Settings → Privacy & Data)")
     end
-    local text = T(_("%1 answers from what the AI knows about the book, which it cannot do without the title, and Book info is set to None %2."),
+    local text = T(_("%1 answers from what the AI knows about the book, which it cannot do without the title, and Book information is set to None %2."),
         spec.action_name or _("This action"), where)
     local dialog
     local rows = {}
@@ -1761,7 +1761,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
         for _idx, n in ipairs(library_run and needs or {}) do
             if n.kind == "book_list" and n.required and n.state ~= "never" then
                 UIManager:show(InfoMessage:new{
-                    text = _("No scan folder is ticked in this library dialog.\n\nTick one under Library Scan."),
+                    text = _("No folder is ticked in this library dialog.\n\nTick one under Library Scan."),
                 })
                 drop()
                 return true
@@ -2010,7 +2010,7 @@ function DataAccess.maybeShowUpgradeNotice(plugin)
     plugin.settings:flush()
     UIManager:show(InfoMessage:new{
         text = _("Privacy has been redone.") .. "\n\n"
-            .. _("KOAssistant now asks before it sends your highlights, notes, notebook, book text, library scan or reading habits for the first time, and remembers your answer for the book. Every sharing switch in Settings → Privacy & Data is set to Ask; your per-book settings and trusted providers are kept.")
+            .. _("KOAssistant now asks before it sends your highlights, notes, notebook, book text, library scan or reading statistics for the first time, and remembers your answer for the book. Every sharing switch in Settings → Privacy & Data is set to Ask; your per-book settings and trusted providers are kept.")
             .. "\n\n" .. _("Each switch can also be set to Allow (sent without asking) or Never."),
     })
     return true

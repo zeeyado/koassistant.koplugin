@@ -129,7 +129,7 @@ A group can hold values for many of the settings a book can, so a series is set 
 - **Source for each action ▸**: what a tap on Explain in Context, Analyze in Context or Thematic Connection takes of the text ([Contexts and Chat](Contexts-and-Chat#always-run-like-this));
 - **Read pages as images**: for scans, a long-press on a page of these books picks from its image ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page));
 - under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Carried entries**;
-- under **Privacy & Data ▸**: **Book text**, **Highlights**, **Annotation notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values)). Once this device syncs, also **Sync between devices**: whether the chats and saved results of its books go to your cloud folder ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs));
+- under **Privacy & Data ▸**: **Book text**, **Highlights**, **Notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values)). Once this device syncs, also **Sync between devices**: whether the chats and saved results of its books go to your cloud folder ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs));
 - under **Language ▸**: the AI response language, translation language, dictionary language and book text language.
 
 Open the screen with the hub's **Group Settings…** row, or **Group settings…** in the Groups list's hold popup. Each row opens the same picker Book Settings uses, with **For this group** in place of **For this book**.
@@ -295,7 +295,7 @@ A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. 
 
 In the X-Ray browser, **→ Group** (in the ☰ menu, and under an entry page's **More…**) opens the group's member list: its books in order. A book opens its X-Ray at the same entry, or at the same category when it has no such entry. From an entry page the other book's entry opens read-only over the page, with **Open in *Title*'s X-Ray** to switch; that X-Ray's up-arrow at its top level brings you back. A book is marked "(this book)", "(no X-Ray)", "(not in its X-Ray)" or "(later in the series)". Below the books: **AI merge X-Rays…** (a series or a project), **Group hub…** and **Manage groups…**.
 
-The input dialog of a grouped book has a **Group** button that lists the group's books and opens their X-Rays (Settings → Menus & Buttons → Chat/Action Window → Show Group button). In a series, a later volume is marked (later in the series) and asks before it opens.
+The Chat/Action window of a grouped book has a **Group** button that lists the group's books and opens their X-Rays (Settings → Menus & Buttons → Chat/Action Window → Show Group button). In a series, a later volume is marked (later in the series) and asks before it opens.
 
 ## Where groups are kept
 

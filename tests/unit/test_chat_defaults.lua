@@ -285,7 +285,7 @@ TestRunner:test("a depth, an effort, a size: handed to the chat, its button left
     TestRunner:assertEqual(line(handed), "web_search_effort=thorough")
     on, handed = visit("text", {}, function(ui)
         ui:tap("Search Depth: Standard ▾")
-        ui:tap("○ Quick (up to 4 lookups)")
+        ui:tap("○ Light (up to 4 lookups)")
     end)
     TestRunner:assertEqual(on, nil)
     TestRunner:assertEqual(line(handed), "tool_lookup_effort=quick")
@@ -400,7 +400,7 @@ TestRunner:test("the button's name, what it is for, what a tap on it does, its d
     TestRunner:assertEqual(rows, "For this book + [Global] / ● Nothing + ○ Current chapter / ○ Up to current position + ○ Full document"
         .. " / == / Move + Remove from Toolbar / All Settings… + Close")
     rows, title = look("context", { features = { spoiler_free_chat = false } })
-    TestRunner:assertEqual(title, "Context\nHow much text around the passage goes along.\nA tap on the button picks it for this chat.")
+    TestRunner:assertEqual(title, "Surrounding Context\nHow much text around the passage goes along.\nA tap on the button picks it for this chat.")
     TestRunner:assertEqual(rows, "For this book + [Global] / ○ None + ● Sentence / ○ Paragraph(s) + ○ Characters"
         .. " / Send with Every Request: Nothing ▾ / == / Move + Remove from Toolbar / All Settings… + Close")
     rows, title = look("web")
@@ -461,7 +461,7 @@ TestRunner:test("Context in a chat about words of a window: how much of that win
     local rows, title
     local wc = { mode = "auto" }
     local stored, told = held({}, wc, function(ui) rows, title = window(ui) end)
-    TestRunner:assertEqual(title, "Context\nHow much of a window's text goes along with the words you select in it."
+    TestRunner:assertEqual(title, "Surrounding Context\nHow much of a window's text goes along with the words you select in it."
         .. "\nA tap on the button picks it for this chat.")
     TestRunner:assertEqual(rows, "● Whole text when short, else the paragraph / ○ Whole text + ○ Paragraph / ○ Sentence + ○ Nothing"
         .. " / == / Move + Remove from Toolbar / All Settings… + Close")

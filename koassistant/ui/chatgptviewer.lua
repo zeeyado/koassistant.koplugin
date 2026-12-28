@@ -587,7 +587,7 @@ local function applyExchangePageBreaks(html_body, configuration, carry_anchor, c
   -- (tests/scenarios/s09_reply_landing.lua):
   -- 1. The label goes to the page before only where the window lands on the
   --    reply. A window that opens at the top (`lands` false: Open Chats at
-  --    Latest Exchange off, the Chat button of a dictionary or translate
+  --    Latest Reply off, the Chat button of a dictionary or translate
   --    window, a saved chat of one exchange) showed a first page holding the
   --    question and the label, the reply a page turn away: it keeps the rule
   --    of every release up to v0.24.1 (the break BEFORE the label, so the
@@ -2220,7 +2220,7 @@ function ChatGPTViewer:init()
       },
       {
         text_func = function()
-          return self.hide_highlighted_text and _("Show Quote") or _("Hide Quote")
+          return self.hide_highlighted_text and _("Show Highlighted Text") or _("Hide Highlighted Text")
         end,
         id = "toggle_highlight",
         enabled_func = function()
@@ -2326,7 +2326,7 @@ function ChatGPTViewer:init()
   end
 
   -- Initialize hide_highlighted_text based on settings and text length
-  -- This determines initial button state (Show Quote vs Hide Quote)
+  -- This determines initial button state (Show or Hide Highlighted Text)
   -- Must happen BEFORE button table creation so text_func sees correct value
   -- Simple view has its own info header that should always be visible (no quote toggle)
   -- (a page of the plugin's own is none of these kinds of window)
@@ -4471,7 +4471,7 @@ end
 --- Where a chat window that opens now starts: true = on its newest reply (the
 --- only one of a chat with one answer included), false = at the top. A reply
 --- that just came in is always landed on; a chat that is opened, new or from
---- the history, while Open Chats at Latest Exchange is on. For the window's
+--- the history, while Open Chats at Latest Reply is on. For the window's
 --- `scroll_to_last_question`.
 -- @param history the chat's messages (MessageHistory)
 -- @param features table|nil the settings the window is shown with
@@ -4884,7 +4884,7 @@ end
 
 --- Whether a selection is looked up as a word (the dictionary flow) and not
 --- handled as a passage: one word, or up to the number of words the reader
---- set (features.short_selection_words: Short Selections as a Word;
+--- set (features.short_selection_words: Look Up Short Selections;
 --- off = one). THE rule for a selection in the book (the highlight
 --- menu's wrapper in main.lua), a selection inside a KOAssistant window or
 --- one of KOReader's viewers, and the rows that open KOReader's dictionary.
@@ -7220,11 +7220,11 @@ function ChatGPTViewer:toggleHighlightVisibility()
     self:update(new_text, false)  -- false = don't scroll to bottom
   end
 
-  self:_relabelButton("toggle_highlight", self.hide_highlighted_text and _("Show Quote") or _("Hide Quote"))
+  self:_relabelButton("toggle_highlight", self.hide_highlighted_text and _("Show Highlighted Text") or _("Hide Highlighted Text"))
 
   -- Show notification
   UIManager:show(Notification:new{
-    text = self.hide_highlighted_text and _("Quote hidden") or _("Quote shown"),
+    text = self.hide_highlighted_text and _("Highlighted text hidden") or _("Highlighted text shown"),
     timeout = 2,
   })
 
@@ -8310,13 +8310,13 @@ function ChatGPTViewer:_relabelButton(button_id, text)
   WindowButtons.relabel(self.button_table, button_id, text)
 end
 
--- A long press on Hide / Show Quote: the Settings' own row, for the chats to come (the
+-- A long press on Show / Hide Highlighted Text: the Settings' own row, for the chats to come (the
 -- tap is this chat's alone, as with the view switch)
 function ChatGPTViewer:showQuoteQuickSettings()
   local QuickPanel = require("koassistant.ui.quick_panel")
   local entry = self._plugin and QuickPanel.entry(self._plugin, "show_quote")
   if not entry then return end
-  QuickPanel.list(self._plugin, _("Show Quote (new chats)"),
+  QuickPanel.list(self._plugin, _("Show Highlighted Text (new chats)"),
     entry.menu_item.sub_item_table or entry.menu_item.sub_item_table_func(), nil, self:_anchorToButton("toggle_highlight"))
 end
 
@@ -8546,7 +8546,7 @@ end
 ChatGPTViewer.extractCarryAnchor = extractCarryAnchor
 
 --- Whether a dictionary window (compact or full-size) shows Plain Text
---- whatever the View Mode: the reader's Text Mode for Dictionary. One rule
+--- whatever the View Mode: Dictionary Settings' Plain Text. One rule
 --- for the window (`window` = the viewer, whose caller may have set its kind
 --- on it) and for the stream that fills it (the request's features alone:
 --- StreamMarkdown.applies).

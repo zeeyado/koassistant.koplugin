@@ -1,15 +1,15 @@
 --[[
 A run on part of the book keeps what it was started with (B1003).
 
-The Chat/Action window's chips, the words typed beside an action, its Send book info switch, and a
-long press on the action ("Without book info", another model) belong to the run the tap starts. A
+The Chat/Action window's chips, the words typed beside an action, its Send book information switch, and a
+long press on the action ("Without book information", another model) belong to the run the tap starts. A
 run on the whole book took them; one on part of it (the scope popup's "Up to current position",
 which spoiler protection picks by itself, or a section) started from a clean copy and lost them
 all: no web search, the typed words gone, the usual model, and the book named after the reader had
 said not to name it. The popup's question before a run names the company of the model picked at a
 long press, and the X-Ray's own Try again repeats the run as it was started. The window's switches
 end with it, whatever was started from it, or nothing; an X-Ray built in checkpoints keeps its
-window's Send book info for every step.
+window's Send book information for every step.
 
 Every case is walked with the reader's taps, on the whole book first (the control) and then on a
 part, and read off the request as it goes out: BookToolRunner.queryWith is the last function
@@ -79,19 +79,19 @@ local function gear(row)
     S.settle()
     S.tap(row)
 end
--- Send book info off for this window (left alone where an earlier window's was still off)
+-- Send book information off for this window (left alone where an earlier window's was still off)
 local function bookInfoOff()
     inputWindow().title_bar_left_icon_tap_callback()
     S.settle()
-    if S.find("✓ Send book info") then S.tap("✓ Send book info") else UIManager:close(S.top()) end
+    if S.find("✓ Send book information") then S.tap("✓ Send book information") else UIManager:close(S.top()) end
 end
--- What the next window's gear says of Send book info (a check mark: on)
+-- What the next window's gear says of Send book information (a check mark: on)
 local function nextWindowSwitch()
     openWindow()
     inputWindow().title_bar_left_icon_tap_callback()
     S.settle()
     local said
-    for _i, t in ipairs(S.texts()) do if t:find("Send book info", 1, true) then said = t end end
+    for _i, t in ipairs(S.texts()) do if t:find("Send book information", 1, true) then said = t end end
     S.closeAll()
     return said
 end
@@ -145,8 +145,8 @@ local function each(what, start, check)
     end
 end
 
--- 1. The window: Web on, words typed, Send book info off
-each("Web on, words typed, Send book info off", function()
+-- 1. The window: Web on, words typed, Send book information off
+each("Web on, words typed, Send book information off", function()
     openWindow()
     S.tap("🌐 OFF")
     bookInfoOff()
@@ -156,7 +156,7 @@ end, function(r, what)
     S.check(r.web == "searches" and r.typed == "typed words" and r.book == "not named",
         what .. ": " .. r.web .. ", " .. tostring(r.typed) .. ", the book " .. tostring(r.book))
     local row = nextWindowSwitch()
-    S.check(row == "✓ Send book info", "and the next window starts with it on again: " .. tostring(row))
+    S.check(row == "✓ Send book information", "and the next window starts with it on again: " .. tostring(row))
 end)
 -- (so it does when the popup is closed and nothing ran)
 openWindow()
@@ -165,7 +165,7 @@ S.tap({ "^Counterarguments" })
 S.closeAll()
 do
     local row = nextWindowSwitch()
-    S.check(row == "✓ Send book info", "the popup closed with no run, the next window: " .. tostring(row))
+    S.check(row == "✓ Send book information", "the popup closed with no run, the next window: " .. tostring(row))
 end
 
 -- 2. What an answer kept with the book never takes, on a part of it either: something attached,
@@ -185,10 +185,10 @@ end)
 
 -- 3. A long press on the action in the window: one run without the book's name, one on another
 --    company's model
-each("long press, Without book info", function()
+each("long press, Without book information", function()
     openWindow()
     S.hold({ "^Counterarguments" })
-    S.tap({ "Without book info$" })
+    S.tap({ "Without book information$" })
 end, function(r, what)
     S.check(r.book == "not named", what .. ": the book " .. tostring(r.book))
 end)
@@ -225,7 +225,7 @@ W.features({ enable_book_text_extraction = true })
 -- 5. The summary made on the way to an answer: the book stays out of that request too
 openWindow()
 S.hold({ "^Counterarguments" })
-S.tap({ "Without book info$" })
+S.tap({ "Without book information$" })
 S.tap("Pick section…")
 do
     local toc = menuIn(S.top())
@@ -234,7 +234,7 @@ do
 end
 S.tap({ "^Generate section summary" })
 local first = run()
-S.check(first.book == "not named", "a summary made on the way, Without book info: the book "
+S.check(first.book == "not named", "a summary made on the way, Without book information: the book "
     .. tostring(first.book))
 
 -- 6. Nothing of all this stays for the next run: one started from the panel, with no window
@@ -264,7 +264,7 @@ do
     if not sent[1] and S.find("Continue") then S.tap("Continue") end
     S.settle(4)
     S.check(#sent == 1 and sent[1].book == "not named",
-        "an X-Ray with Send book info off: the book " .. tostring(sent[1] and sent[1].book))
+        "an X-Ray with Send book information off: the book " .. tostring(sent[1] and sent[1].book))
     S.tap("Try again")
     S.settle(4)
     S.check(#sent == 2 and sent[2].book == "not named",
@@ -272,7 +272,7 @@ do
     S.closeAll()
 end
 
--- 8. An X-Ray in checkpoints, started from a window with Send book info off: every step keeps it,
+-- 8. An X-Ray in checkpoints, started from a window with Send book information off: every step keeps it,
 --    whatever window the reader opens and closes meanwhile, and so does its Resume; a build
 --    started from the panel names the book
 local XRAY = '{"type":"fiction","characters":[{"name":"Mara","role":"lead","description":"A person in '
@@ -294,7 +294,7 @@ do
     S.tap({ "^X%-Ray 📄" })
     build()
     S.check(#sent == 1 and sent[1].book == "not named",
-        "in checkpoints with Send book info off, the first step: the book " .. tostring(sent[1] and sent[1].book))
+        "in checkpoints with Send book information off, the first step: the book " .. tostring(sent[1] and sent[1].book))
     openWindow()
     inputWindow().onCloseDialog()
     waiting(true, XRAY, nil, nil, {})

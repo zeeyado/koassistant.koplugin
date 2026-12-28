@@ -135,7 +135,7 @@ TestRunner:test("the list as shipped: it follows the Minimal Popup's actions, Tr
     local pm = world()
     pm:showSelectionMenuManager()
     local menu = pm.selection_menu_manager
-    TestRunner:assertEqual(menu.title, "Selection Menu (5 enabled)")
+    TestRunner:assertEqual(menu.title, "Selection Menu Buttons (5 shown)")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].action == nil, "the help line is no action")
     TestRunner:assertEqual(rows(pm),
         "✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Simplify / ✓ [5] Chat/Action /   Dictionary /   Explain",
@@ -152,7 +152,7 @@ TestRunner:test("a tap ticks an action in and out; the first change makes the li
     pm:showSelectionMenuManager()
     row(pm, "explain").callback()
     TestRunner:assertEqual(stored(data), "translate quick_define quick_explain simplify explain", "it starts from what the menu showed")
-    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (6 enabled)")
+    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu Buttons (6 shown)")
     TestRunner:assertTrue(rows(pm):find("  Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate", 1, true) ~= nil, rows(pm))
     TestRunner:assertTrue(rows(pm):find("✓ [5] Explain / ✓ [6] Chat/Action", 1, true) ~= nil,
         "an action added goes before the chat row, which stays last: " .. rows(pm))
@@ -348,11 +348,11 @@ TestRunner:test("Chat about this: a switch of its own, last until it is moved, a
     TestRunner:assertEqual(data.features.selection_menu_chat, false, "its own switch")
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list still follows the Minimal Popup's")
     TestRunner:assertTrue(rows(pm):find("✓ Follow the Minimal Popup's actions /   Follow the highlight menu's actions / ✓ [1] Translate / ✓ [2] Quick Define / ✓ [3] Quick Explain / ✓ [4] Simplify /   Chat/Action", 1, true) ~= nil, rows(pm))
-    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu (4 enabled)")
+    TestRunner:assertEqual(pm.selection_menu_manager.title, "Selection Menu Buttons (4 shown)")
     -- a hold on it while it is off says what it is
     hold(pm, "chat_about")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
-    TestRunner:assertTrue(ui:top().text:find("Opens the input window on the selected text", 1, true) ~= nil)
+    TestRunner:assertTrue(ui:top().text:find("Opens a window on the selected text", 1, true) ~= nil)
     ui:tapOutside()
     -- on again: the key is cleared, the list still follows
     row(pm, "chat_about").callback()
@@ -392,7 +392,7 @@ TestRunner:test("the menu icon: every manager and this one's place, then Reset t
     pm:showSelectionMenuManager()
     pm.selection_menu_manager.onLeftButtonTap()
     local texts = table.concat(ui:texts(), " | ")
-    TestRunner:assertTrue(texts:find("Dictionary Popup → | Selection Menu | Input Dialog Actions →", 1, true) ~= nil, texts)
+    TestRunner:assertTrue(texts:find("Dictionary Window Buttons → | Selection Menu Buttons | Chat/Action Window Buttons →", 1, true) ~= nil, texts)
     TestRunner:assertTrue(texts:find("Reset to defaults", 1, true) ~= nil, texts)
     ui:tap("Reset to defaults")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
@@ -400,7 +400,7 @@ TestRunner:test("the menu icon: every manager and this one's place, then Reset t
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list as shipped follows the Minimal Popup's")
     -- every other manager's menu leads here
     local src = source("koassistant/ui/prompts_manager.lua")
-    TestRunner:assertTrue(src:find('{ group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },',
+    TestRunner:assertTrue(src:find('{ group = 2, field = "selection_menu_manager", label = listName("selection_menu_actions"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },',
         1, true) ~= nil, "one of the reader popups' managers, in the loop every manager's menu shows")
 end)
 
@@ -411,8 +411,8 @@ TestRunner:test("the resets know this menu: its own row among the menus' resets,
     pm.refreshMenu = function() end
     pm:showResetMenusDialog()
     local texts = table.concat(ui:texts(), " | ")
-    TestRunner:assertTrue(texts:find("Reset Dictionary Popup | Reset Selection Menu | Reset File Browser Actions | Reset Quick Settings | Reset Quick Actions | ", 1, true) ~= nil, texts)
-    ui:tap("Reset Selection Menu")
+    TestRunner:assertTrue(texts:find("Reset Dictionary Window Buttons | Reset Selection Menu Buttons | Reset File Browser Buttons | Reset Quick Settings | Reset Quick Actions | ", 1, true) ~= nil, texts)
+    ui:tap("Reset Selection Menu Buttons")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
     TestRunner:assertTrue(ui:top().text:find("follows the Minimal Popup's actions again", 1, true) ~= nil)
     TestRunner:assertEqual(resets, 0, "nothing before the answer")

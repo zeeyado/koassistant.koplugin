@@ -2,7 +2,7 @@
 -- schema has one home, a page is one screen, a door leads to a row that stands elsewhere,
 -- and whatever in the code names a page or a path names one there is.
 --
--- And the rows that stand for more than one stored setting ("Show Quote" for two switches,
+-- And the rows that stand for more than one stored setting ("Show Highlighted Text" for two switches,
 -- "Image Model" for six lists): on one of their choices whatever is stored, and a pick
 -- writes what the older rows wrote. No stored key and no default changed with the order.
 --
@@ -180,7 +180,7 @@ TestRunner:test("a path is made of the menu's own words; a row that is changed o
     eq(Schema.pathOf("dictionary_answer"), "Settings → Dictionary → Answer Display")
     eq(Schema.pathOf("dictionary_text_mode"), "Settings → Dictionary → Answer Display → " .. Schema:getItemById("dictionary_text_mode").text)
     eq(Schema.pathOf("dictionary_bypass_action"), "Settings → Text Selection → Dictionary Bypass", "a part of a joined row")
-    eq(Schema.pathOf("long_highlight_threshold"), "Settings → Answer Windows → Show Quote → Long Highlight Threshold", "a row at the end of a list")
+    eq(Schema.pathOf("long_highlight_threshold"), "Settings → Answer Windows → Show Highlighted Text → Long Highlight Threshold", "a row at the end of a list")
     eq(Schema.pathOf("gestures_screen"), "Settings → Menus & Buttons → Gestures", "without the dots of a row that opens something")
     eq(Schema.pathOf("setup_wizard"), "Settings → Setup Wizard")
     eq(Schema.pathOf("api_keys", "Groq"), "Settings → Model & Keys → Providers & Keys → Groq", "a row that no schema has")
@@ -361,7 +361,7 @@ TestRunner:test("each row says its name and its value; as shipped it says what t
     end
     eq(table.concat(shipped, " | "), table.concat({
         "Auto-save Chats: All chats", "Exact Hits Open: Footnote panel", "Passive Marking: After 10 unseen pages",
-        "Recap Reminder: Off", "Show Quote: Only when short", "Upcoming Entities: Name only, tap to show",
+        "Recap Reminder: Off", "Show Highlighted Text: Only when short", "Upcoming Entities: Name only, tap to show",
     }, " | "))
     local p = plugin({ enable_recap_reminder = true, recap_reminder_days = 1 })
     eq(SettingsManager:createMenuItem(p, Schema:getItemById("recap_reminder"), Schema).text_func(), "Recap Reminder: After 1 day")

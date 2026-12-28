@@ -285,7 +285,7 @@ says(name, "Quick leaves it alone as shipped", { name, "Domain" })
 W.features({ quick_preset_skip_domain = true })
 bookChat()
 S.tap("Quick", box())
-says("Domain*", "with Skip domain lens on it is left out, and says so", { name, "Domain" })
+says("Domain*", "with Turn Domain Off on it is left out, and says so", { name, "Domain" })
 S.tap("Domain*", box())
 S.check(title():find("^Domain\n") and title():find(NOTE, 1, true), "and its picker says why: "
     .. title():gsub("\n", " / "))

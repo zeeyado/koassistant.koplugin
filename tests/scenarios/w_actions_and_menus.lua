@@ -61,8 +61,8 @@ service:removeFromHighlightMenu(own)
 service:deleteUserAction(own)
 S.closeAll()
 
--- Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions
-S.menuPath({ "KOAssistant", "Menus & Buttons", "Highlight Menu", "Highlight Menu Actions" })
+-- Settings → Menus & Buttons → Highlight Menu → Highlight Menu Buttons
+S.menuPath({ "KOAssistant", "Menus & Buttons", "Highlight Menu", "Highlight Menu Buttons" })
 S.note("highlight menu actions:", table.concat(S.texts(), " | "):sub(1, 400))
 S.wiki("highlight_menu_manager.png")
 S.closeAll()

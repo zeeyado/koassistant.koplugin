@@ -547,7 +547,7 @@ local function runCreateResultTextTests()
         TestRunner:assertContains(shown, "She found the **derelict** ship", "excerpt shown")
         TestRunner:assertNotContains(shown, "Highlighted text:", "replaces the quote line")
         local hidden = h:createResultText("derelict", { features = { hide_highlighted_text = true } })
-        TestRunner:assertNotContains(hidden, "She found the", "Hide Quote hides the excerpt")
+        TestRunner:assertNotContains(hidden, "She found the", "Hide Highlighted Text hides the excerpt")
         TestRunner:assertContains(hidden, "Definition", "answer still shown")
     end)
 

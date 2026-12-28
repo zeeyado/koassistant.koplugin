@@ -373,7 +373,7 @@ for _i, b in ipairs({
 end
 
 -- ── 9. All texts ────────────────────────────────────────────────────────────
-local MENU = { "KOAssistant", "How the AI Answers" }
+local MENU = { "KOAssistant", "AI Answers" }
 S.open(older)
 page(5)
 S.menuPath({ MENU[1], MENU[2], { "^Type: " } })
