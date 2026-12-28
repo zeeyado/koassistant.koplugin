@@ -2,7 +2,7 @@
 -- Storage + display layer for the per-model reasoning preference store
 -- (features.reasoning_prefs). The resolution logic and per-model profiles live
 -- in koassistant/request/model_constraints.lua; this module is the thin, shared accessor/mutator used
--- by the Quick Settings popup and the Settings -> Reasoning page.
+-- by the Quick Settings popup and the page Reasoning of the settings.
 --
 -- Store shape (sparse — keys exist only when the user customizes):
 --   features.reasoning_prefs = {

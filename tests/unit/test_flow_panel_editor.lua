@@ -824,7 +824,7 @@ TestRunner:test("Gesture… in the gear: what it has can be removed, and one is 
     TestRunner:assertEqual(rows(), "Add a gesture (reader)… / Back")
 end)
 
-TestRunner:test("Settings → Gestures: all that can have one, under headings, with what each has; what is gone can be taken off", function()
+TestRunner:test("the page Gestures: all that can have one, under headings, with what each has; what is gone can be taken off", function()
     local p = withOwn()
     local data = p.ui.gestures.settings.data
     data.gesture_fm.tap_right_bottom_corner = { koassistant_ai_settings = true }

@@ -33,7 +33,7 @@ The test suite must run from within a **KOReader installation** where KOAssistan
 2. **Clone KOAssistant** from GitHub (release zips don't include tests)
 3. **Copy to plugins folder** or create a symlink
 4. **Launch KOReader once** to create the settings file
-5. **Add your API keys** via Settings → API Keys & Auth (or create `apikeys.lua`)
+5. **Add your API keys** via Settings → Model & Keys → API Keys & Auth (or create `apikeys.lua`)
 6. **Run tests** from the plugin directory
 
 **Pro tip:** If you already have KOAssistant configured on your e-reader, use [Backups and Updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates) to export your settings and import them on your computer.
@@ -496,7 +496,7 @@ sudo luarocks install dkjson
 1. **Configure API keys** - Test suite uses API keys from two sources (same priority as plugin):
 
    **Option A: GUI-entered keys** (recommended for regular users)
-   - Keys entered via Settings → API Keys in KOReader
+   - Keys entered via Settings → Model & Keys → API Keys & Auth in KOReader
    - Automatically used by test suite/web inspector
    - **Highest priority** (overrides apikeys.lua)
 
@@ -535,14 +535,14 @@ You can test with your actual KOAssistant settings by using the backup/restore f
 
 **How to do it:**
 
-1. **On your main device**: Settings → Advanced → Settings Management → Create Backup
+1. **On your main device**: Settings → Backup, Sync & Reset → Create Backup
    - Choose what to include (recommend: Settings, API Keys, User Content)
    - Exclude Chat History to keep backup small
    - The backup will be saved to `/koassistant_backups/` folder
 
 2. **Copy the backup** (`.koa` file) from `/koassistant_backups/` to your test environment
 
-3. **On test device**: Settings → Advanced → Settings Management → Restore from Backup
+3. **On test device**: Settings → Backup, Sync & Reset → Restore from Backup
    - Select the backup file
    - Choose what to restore (Settings, API Keys, etc.)
    - Click "Restore Now"
@@ -732,9 +732,9 @@ python3 tests/tools/bad_response_stub_server.py 8766 --heal      # empty once, t
 
 Desktop KOReader:
 
-1. Settings > Advanced > Streaming > **Enable Streaming OFF**. The decode being tested
+1. Settings > Answer Windows > Streaming > **Enable Streaming** OFF. The decode being tested
    lives in the NON-streaming path; with streaming on the request never reaches it.
-2. Settings > Provider > Add custom provider, base URL
+2. Settings > Model & Keys > Model > Add custom provider, base URL
    `http://127.0.0.1:8766/v1/chat/completions`, no API key, any model id.
 3. Run any action nine times against `--cycle`, one per shape.
 
@@ -786,7 +786,7 @@ marker on a 413 and on a 200 SSE stream, parent-side sizing, the capped request 
 On macOS this exercises the http.request path (the one devices use); the macOS raw-SSL
 path is covered by any real https request on the desktop build.
 
-Desktop KOReader: Settings > Provider > Add custom provider, base URL
+Desktop KOReader: Settings > Model & Keys > Model > Add custom provider, base URL
 `http://127.0.0.1:8765/v1/chat/completions`, no API key, any model id. Then:
 
 1. Send any chat. Stub log: first request `REFUSE` (max_tokens 32768), second `ok`

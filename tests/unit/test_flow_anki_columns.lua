@@ -3,8 +3,8 @@
 -- The file had eight fixed columns and one box for the first three names. A
 -- reader with a note type of their own has other field names in another
 -- order, and nobody could add what the record keeps (what answered, the day)
--- without changing every reader's file. Settings → Saved Answers & Anki → Anki
--- Columns is one list for all books, on the list managers' screen: a tap
+-- without changing every reader's file. Settings → Saving & Exporting → File for
+-- Anki → Anki Columns is one list for all books, on the list managers' screen: a tap
 -- ticks a column, a hold moves or names it, the menu resets. Driven here
 -- through the manager's real code; koassistant/chat/anki_export.lua's rules
 -- are in test_anki_export.lua.

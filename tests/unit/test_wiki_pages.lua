@@ -14,7 +14,9 @@
 --   - the release-notes draft's <!-- wiki: --> tags name existing pages
 --   - the release zip leaves wiki/ out
 --   - every "Settings → …" path inside a _("...") string of the plugin's code
---     is a path of the menu too (in-app notices went stale through two reorgs, B152)
+--     is a path of the menu too (in-app notices went stale through two reorgs, B152),
+--     and so is every "Settings > …" of the sample files, the issue forms and
+--     the tests' own notes
 --   - the Providers page's generated tables equal tests/tools/gen_provider_tables.lua's
 --     output, every built-in provider has a display name there, and the provider
 --     tables of the wiki and the README list every provider with its status
@@ -453,6 +455,21 @@ TestRunner:test("every 'Settings → …' path in the plugin's user-facing strin
         end
     end
     TestRunner:assertEqual(table.concat(problems, "\n      "), "", "menu paths in the code's strings")
+end)
+
+-- What people read outside the app and the wiki: "Settings > A > B" there as well
+TestRunner:test("every 'Settings > …' path in the sample files, the issue forms and the tests' notes is a path of the KOAssistant menu", function()
+    local problems, seen = {}, 0
+    local h = io.popen('cd "' .. plugin_dir .. '" && find . -maxdepth 1 -type f -name "*.sample"'
+        .. ' && find behaviors.sample domains.sample .github/ISSUE_TEMPLATE -type f && ls tests/README.md tests/tools/*.py')
+    for rel in h:lines() do
+        local text = (read(rel) or ""):gsub("%*%*", ""):gsub(" > ", " → ")
+        seen = seen + select(2, text:gsub("Settings%s*→", ""))
+        for _idx, problem in ipairs(checkPaths(rel, text)) do problems[#problems + 1] = problem end
+    end
+    h:close()
+    TestRunner:assertEqual(table.concat(problems, "\n      "), "", "menu paths outside the app")
+    TestRunner:assertTrue(seen >= 10, "the files were read (" .. seen .. " paths)")
 end)
 
 print("\n  [the README and the generated page]")

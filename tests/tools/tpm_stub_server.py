@@ -12,8 +12,8 @@ Usage:
     python3 tests/tools/tpm_stub_server.py 8765 8000 --no-headers   # refusal text only
     python3 tests/tools/tpm_stub_server.py 1234 32768 --openrouter   # OpenRouter context-window wording
 
-Then in KOAssistant (desktop build): Settings -> Provider -> Add custom provider,
-base URL http://127.0.0.1:8765/v1/chat/completions, no API key, any model name.
+Then in KOAssistant (desktop build): Settings > Model & Keys > Model > Add custom
+provider, base URL http://127.0.0.1:8765/v1/chat/completions, no API key, any model name.
 Expected: the first request is refused once, the resend fits, later requests are
 capped up front (log: "answer budget capped to N"). With --no-headers the plan is
 learned from the refusal text instead. The log prints every request's max_tokens.

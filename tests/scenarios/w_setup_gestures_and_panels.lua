@@ -25,7 +25,7 @@ S.note("quick settings:", table.concat(S.texts(), " | "))
 S.wiki("quick-settings-panel.png")
 S.closeAll()
 
--- Settings → Gestures, and the slot picker of Quick Settings
+-- Settings → Menus & Buttons → Gestures, and the slot picker of Quick Settings
 S.plugin:showGesturesScreen()
 S.settle()
 S.note("gestures:", table.concat(S.texts(), " | "))
