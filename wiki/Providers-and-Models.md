@@ -22,7 +22,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **xAI** (`xai`) | Grok models, up to 1M context | Tested | [console.x.ai](https://console.x.ai/) |
 | **OpenRouter** (`openrouter`) | Meta-provider, 500+ models ([Meta-providers](#meta-providers)) | Tested | [openrouter.ai](https://openrouter.ai/) |
 | **Requesty** (`requesty`) | OpenAI-compatible model router | Docs-based* | [requesty.ai](https://requesty.ai/) |
-| **Amazon Bedrock** (`bedrock`) | AWS-hosted models (Claude, Nova, Llama, Mistral, DeepSeek, Qwen and more) through the Converse API; a Bedrock API key, not an AWS access key, and a region setting under Provider Settings; answers arrive whole (no streaming yet); contributed in PR #113 | Docs-based* | [console.aws.amazon.com/bedrock](https://console.aws.amazon.com/bedrock/) |
+| **Amazon Bedrock** (`bedrock`) | AWS-hosted models (Claude, Nova, Llama, Mistral, DeepSeek, Qwen and more) through the Converse API; a Bedrock API key, not an AWS access key, and a region setting on its page; answers arrive whole (no streaming yet); contributed in PR #113 | Docs-based* | [console.aws.amazon.com/bedrock](https://console.aws.amazon.com/bedrock/) |
 | **Cohere** (`cohere`) | Command models | Tested | [dashboard.cohere.com](https://dashboard.cohere.com/) |
 | **Qwen** (`qwen`) | Alibaba's Qwen models | Tested | [modelstudio.console.alibabacloud.com](https://modelstudio.console.alibabacloud.com/) (international; the China console differs) |
 | **Kimi** (`kimi`) | Moonshot models | Tested | [platform.kimi.ai](https://platform.kimi.ai/) (international; platform.moonshot.cn for the China region setting) |
@@ -48,7 +48,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 
 *Tested* providers are covered by the maintainer's own API keys and automated probe and test tooling. *Docs-based* providers are implemented from their official documentation and user reports. They should work the same way, but the maintainer holds no key for them, so regressions can go unnoticed until someone reports them (fixes are quick once reported).
 
-In the plugin, a community provider carries a `*` after its name in the provider list, and the row "\* = community set" at the top of the list explains the mark when you tap it. The community hosts' built-in model lists are short seed lists: see [Fetching and testing models](#fetching-and-testing-models).
+In the plugin, a docs-based provider carries a `*` after its name, and the first row of **Settings → Model & Keys → Providers & Keys → Add Provider…** explains the mark when you tap it. The community hosts' built-in model lists are short seed lists: see [Fetching and testing models](#fetching-and-testing-models).
 
 You can help promote a docs-based provider to tested:
 
@@ -58,9 +58,9 @@ You can help promote a docs-based provider to tested:
 ## What each provider can do
 
 - **Web search:** Anthropic, Gemini, OpenAI, OpenAI Subscription, xAI, Perplexity, OpenRouter, Z.AI, Qwen and DeepSeek (`deepseek-flash`). Other providers ignore the setting and answer without searching. How each one searches, and how much: [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
-- **Text Search** (the AI looks things up in the text you are reading and answers from the passages it finds): Gemini, Anthropic, Amazon Bedrock (the probed ids: DeepSeek V3.2, the Nova family, Claude Sonnet 4.6, Mistral Large 3, gpt-oss-20b, Gemma 3 4B, MiniMax M2.1, Nemotron Nano 3), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT (its listed models) and Ollama (models whose server reports tool support). Every provider marked `*`, NanoGPT's other models and custom providers can use it for a model that the provider's own list says takes tools, that **Test provider...** has seen use one, or that `custom_models.lua` grants them. It is on as shipped, with [two exceptions](Reasoning-Web-Search-and-Text-Search#turning-text-search-on-or-off); the **Text** chip turns it on or off for one chat. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
+- **Text Search** (the AI looks things up in the text you are reading and answers from the passages it finds): Gemini, Anthropic, Amazon Bedrock (the probed ids: DeepSeek V3.2, the Nova family, Claude Sonnet 4.6, Mistral Large 3, gpt-oss-20b, Gemma 3 4B, MiniMax M2.1, Nemotron Nano 3), OpenAI (API or Subscription), OpenRouter, DeepSeek, Mistral, Groq, xAI, Fireworks, Together, Qwen, Kimi, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT (its listed models) and Ollama (models whose server reports tool support). Every provider marked `*`, NanoGPT's other models and custom providers can use it for a model that the provider's own list says takes tools, that **Test Model** has seen use one, or that `custom_models.lua` grants them. It is on as shipped, with [two exceptions](Reasoning-Web-Search-and-Text-Search#turning-text-search-on-or-off); the **Text** chip turns it on or off for one chat. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 - **Reading pictures** (asking about a diagram, a table or a scanned page: [Select from Page](Select-from-Page)) depends on the model rather than the provider, and nearly every chat model does. KOAssistant says so when the one you use does not, and lists the ones that do ([Models that read pictures](Select-from-Page#models-that-read-pictures)). What you pick from a page can also have [a model of its own](Select-from-Page#a-model-of-its-own), a small, cheap one for example.
-- **Image generation:** OpenAI, xAI, Gemini, OpenRouter and Replicate are the tested ones (Replicate's token draws images only: it is listed under Settings → Model & Keys → API Keys & Auth and is never a chat provider). Any other provider you have set up whose server makes images (a custom one, or a hosted service such as Z.AI or NanoGPT) draws when you pick it for that. See [Image Generation](Image-Generation).
+- **Image generation:** OpenAI, xAI, Gemini, OpenRouter and Replicate are the tested ones (Replicate's token draws images only: it has a row under **Settings → Model & Keys → Providers & Keys**, and it is never a chat provider). Any other provider you have set up whose server makes images (a custom one, or a hosted service such as Z.AI or NanoGPT) draws when you pick it for that. See [Image Generation](Image-Generation).
 - **Reasoning** depends on the model rather than the provider. The stance and the per-model settings are on [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search); the models that cannot turn it off are listed under [Provider quirks](#provider-quirks).
 
 ## Free tiers
@@ -72,7 +72,7 @@ Several providers offer free tiers for testing or budget-conscious use. The deta
 | **Groq** | Nearly all models free, no card needed. Limits are per model: roughly 30 requests/min and 6-30K tokens/min (about 30 requests and 8,000 tokens a minute on the gpt-oss models), up to ~14K requests/day on small models, and shared across your whole account. Groq counts the answer budget a request asks for against the per-minute limit before running it; KOAssistant learns your plan's limit from Groq's replies and sizes its requests to fit (v0.22.0+; earlier versions were refused on the free plan), so expect short answers and roughly one request per minute on the 8K-token models. Also hosts OpenAI's open-weight `gpt-oss-120b` and `gpt-oss-20b` on the free tier |
 | **OpenAI (ChatGPT account)** | The **OpenAI Subscription** provider works with a **free ChatGPT account** (verified August 2026): no API key, no card; sign in with a device code and chat on your account's quota. Experimental and unofficial, and the free-account limits are not documented, so expect them to be modest. Setup: [Getting Started, Option C](Getting-Started#option-c-openai-subscription-device-login); device code access must be enabled for your ChatGPT account (the verification page at `auth.openai.com/codex/device` explains how). Models served on a free account: the Luna models, `gpt-6-luna` (the default; checked December 2026) and `gpt-5.6-luna` (checked October 2026). The Terra, Sol and Astra models need a paid plan (Plus and up), and a free account's request for one, the plugin's flagship pick `gpt-6.1-sol` included, is refused with an error that says so |
 | **Gemini** | Gemini 4 Hydrogen (`gemini-4-hydrogen`, the plugin default) and the Flash and Flash-Lite class models free (`gemini-3.8-flash`, the flash-lite variants, and on older accounts the 2.5-flash family), no card needed. Per-model daily limits are LOW on Hydrogen and the newest flashes (20 requests a day), with more room on Flash-Lite (500 on `gemini-3.5-flash-lite`; all seen in December 2026). Pro models (removed from the free tier April 2026), Gemini 4 Carbon and Gemini 4 Neon are paid-only. **The 2.5 family is unavailable on new Google accounts** (roughly mid-2026 onward): requests return "no longer available to new users", even with paid credits. **Web search (grounding) does not work on free keys**: such a request fails instantly with a "quota exceeded" 429 while plain requests work. Turn it off (the error dialog offers a one-tap retry without it) or add paid credits, which lift this limit (verified). **Text Search works on them** (checked December 2026 with Gemini 4 Hydrogen and Gemini 3.1 Flash-Lite); should Google refuse it, as it did at times in August with Gemini 3 models, KOAssistant answers without it. A question that is looked up in the text takes three or four of the day's requests. The older way out, a 2.5 model, is gone: Google is retiring 2.5 Flash and Pro, and a pick of either is now sent as a 3.x model. Caution: enabling billing on the Google Cloud project removes the free tier for that project, so keep your free key on a project without billing. Going paid is its own maze: new billed projects use prepaid credits bought inside Google AI Studio (minimum $10; Google Cloud trial credits explicitly do NOT apply), and AI Studio access may require age verification in the EEA. If AI Studio cannot create the key itself, create the project in the Cloud Console first, then create the key in AI Studio against that project |
-| **NVIDIA** | Joining the free NVIDIA Developer Program needs only an email (**no credit card, no identity check**) and grants ~1,000 inference credits (up to 5,000 on request). Hosts NVIDIA's own Nemotron family plus a few open models (Step 5 preview). NVIDIA retires hosted models on short notice: a batch including Llama 3.1 went end-of-life on 2026-08-26, `gpt-oss-120b`, MiniMax M3 and Nemotron 3 Nano followed on 2026-09-01, `gpt-oss-20b` on 2026-11-18, and Mistral Large 4 on 2026-12-15. Get a key at [build.nvidia.com](https://build.nvidia.com/): profile menu, then Settings, then API Keys (the key starts with `nvapi-`). Caveat: NVIDIA's public model catalog lists far more models than it actually serves, so KOAssistant ships a hand-verified list rather than the full catalog; prefer the listed models over ids fetched with **Fetch models from provider...** |
+| **NVIDIA** | Joining the free NVIDIA Developer Program needs only an email (**no credit card, no identity check**) and grants ~1,000 inference credits (up to 5,000 on request). Hosts NVIDIA's own Nemotron family plus a few open models (Step 5 preview). NVIDIA retires hosted models on short notice: a batch including Llama 3.1 went end-of-life on 2026-08-26, `gpt-oss-120b`, MiniMax M3 and Nemotron 3 Nano followed on 2026-09-01, `gpt-oss-20b` on 2026-11-18, and Mistral Large 4 on 2026-12-15. Get a key at [build.nvidia.com](https://build.nvidia.com/): profile menu, then Settings, then API Keys (the key starts with `nvapi-`). Caveat: NVIDIA's public model catalog lists far more models than it actually serves, so KOAssistant ships a hand-verified list rather than the full catalog; prefer the listed models over the others that **All Models at NVIDIA…** shows |
 | **Ollama** | Completely free (runs locally on your hardware) |
 | **Mistral** | No free API allowance any more (read 2026-12-08): Mistral's Free mode covers only its own apps, and API use needs pay-as-you-go, which is prepaid: you buy credit first, the monthly invoice is paid from it, and requests stop when it runs out (no subscription). Mistral Small 4 is open-weight (Apache 2.0), so you can also run it yourself through Ollama. |
 | **OpenRouter** | `:free` model variants (rotating roster: DeepSeek, Llama, `gpt-oss` and more): 20 requests/min and 50 requests/day account-wide. A one-time $10 credit purchase permanently raises that to 1,000 requests/day |
@@ -91,14 +91,14 @@ If you already pay for an AI subscription, you may be able to use it in KOAssist
 
 ### OpenAI Subscription
 
-**Available now.** Sign in with a device code and chat on your ChatGPT account's quota instead of API billing. It works with paid plans **and free ChatGPT accounts** (verified August 2026), and needs no API key. Connect it in **Settings → Model & Keys → API Keys & Auth**: tap **OpenAI Subscription**, then **Connect** ([Getting Started, Option C](Getting-Started#option-c-openai-subscription-device-login) has the steps). Device code access must be enabled for your ChatGPT account; the verification page at `auth.openai.com/codex/device` explains how.
+**Available now.** Sign in with a device code and chat on your ChatGPT account's quota instead of API billing. It works with paid plans **and free ChatGPT accounts** (verified August 2026), and needs no API key. Connect it in **Settings → Model & Keys → Providers & Keys → Add Provider…**: under **Makers of Models** tap **OpenAI Subscription**, then **Connect** ([Getting Started, Option C](Getting-Started#option-c-openai-subscription-device-login) has the steps). Device code access must be enabled for your ChatGPT account; the verification page at `auth.openai.com/codex/device` explains how.
 
 This is an unofficial integration: KOAssistant identifies itself honestly, and it may stop working if OpenAI changes the Codex service. Free-account limits are not documented, so expect them to be modest.
 
 - **Models.** The list holds `gpt-6-luna` (the default), `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`, `gpt-6-sol` and `gpt-5.6-luna`. Which of them answer depends on your ChatGPT plan. Every plan, free accounts included, serves the Luna models. The Terra, Sol and Astra models need a paid plan (Plus and up, December 2026). On a free account such a request is refused, and the error says that your plan does not include the model and which models every plan serves.
 - **Speed tiers.** Fast and fastest: `gpt-6-luna`, which every plan serves (the previous fastest pick, `gpt-5.4-mini`, was retired from the Codex backend on August 31, so that tier had been refused since). Standard: `gpt-6-luna` too. Flagship: `gpt-6.1-sol`, which needs a paid plan. Frontier: `gpt-6-astra`, opt-in as everywhere, also paid.
 - **Retired models.** The GPT-5.4 models (gone from Codex on 2026-08-31), `gpt-5.5` (OpenAI's retirement date for it on Codex was October 14) and `gpt-5.6-terra` (it leaves Codex on December 23, 2026) left the list. A saved pick of one of them moves to `gpt-6-luna`, which every plan serves, with a notice.
-- The subscription has no model list to fetch and no **Test provider...**; check it with **Settings → Model & Keys → Test Connection**.
+- The subscription has no model list to fetch, and **Test Model** sends it one short message in place of the whole [test](#fetching-and-testing-models).
 - Consumer data-handling policies differ from the API platform's: see [Privacy and Data](Privacy-and-Data).
 
 ### OpenCode Go
@@ -107,7 +107,7 @@ This is an unofficial integration: KOAssistant identifies itself honestly, and i
 
 ### NanoGPT Pro
 
-**Available now, not tried with a plan yet.** NanoGPT's monthly plan ($12 a month in December 2026) covers most of its open models (GLM, DeepSeek, Kimi, MiniMax, Qwen and more) up to a weekly limit, and NanoGPT lets other apps use it. Enter your key under **NanoGPT** (see the [table](#supported-providers)): one key serves the plan and prepaid credit. Of the four models KOAssistant lists, the default (`z-ai/glm-5.4`, which uses up the plan's limit twice as fast) and `z-ai/glm-5.3-flash` are in the plan, and the two Claude models are not. Models outside the plan, such as Claude, GPT and Gemini, are paid from your NanoGPT balance; a key you set to **Subscription only** at NanoGPT refuses them instead. With a plan, **Fetch models from provider...** lists only what the plan covers, unless you turn on **Also show paid models** at NanoGPT. The same key also makes [images](Image-Generation#another-provider-you-already-use).
+**Available now, not tried with a plan yet.** NanoGPT's monthly plan ($12 a month in December 2026) covers most of its open models (GLM, DeepSeek, Kimi, MiniMax, Qwen and more) up to a weekly limit, and NanoGPT lets other apps use it. Enter your key under **NanoGPT** (see the [table](#supported-providers)): one key serves the plan and prepaid credit. Of the four models KOAssistant lists, the default (`z-ai/glm-5.4`, which uses up the plan's limit twice as fast) and `z-ai/glm-5.3-flash` are in the plan, and the two Claude models are not. Models outside the plan, such as Claude, GPT and Gemini, are paid from your NanoGPT balance; a key you set to **Subscription only** at NanoGPT refuses them instead. With a plan, **All Models at NanoGPT…** lists only what the plan covers, unless you turn on **Also show paid models** at NanoGPT. The same key also makes [images](Image-Generation#another-provider-you-already-use).
 
 ### Claude Max and Team API credits
 
@@ -124,55 +124,75 @@ The credits arrive each billing month, are spent before any credits you bought, 
 
 ## Choosing a provider and model
 
-**Settings → Model & Keys → Model** is one row for both: it reads "Model: claude-sonnet-5-6 (Anthropic)", or whatever you use. Tap it for the provider and model menu (34 built-in providers plus your custom ones). The Provider and Model buttons of the Quick Settings panel open shorter versions of the same lists ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
+**Settings → Model & Keys → Model** is one row for both: it reads "Model: claude-sonnet-5-6 (Anthropic)", or whatever you use. Tap it for the providers you have set up, then a provider for its models. **Tap a model to use it**, its provider with it. Opening a provider changes nothing.
 
-### The provider list
+- Every provider you have set up is listed: those with a key, the OpenAI Subscription once you are signed in, Ollama, and [your own servers](#custom-providers). The one in use is always there. One whose key is missing says "(no key)" and asks for it when you pick a model of it; **Cancel** leaves that for later.
+- For a provider that is not there, tap the last row, [Providers & Keys…](#providers--keys).
+- The Provider and Model buttons of the Quick Settings panel show the same lists as short panels ([Setup, Gestures and Panels](Setup-Gestures-and-Panels)). There a tap on a provider puts it in use at once, with its [default model](#default-models).
 
-- Providers are listed alphabetically, each with its own model menu. Entering a provider switches nothing: the provider and model change together when you pick a model.
-- Once you have at least one API key (or the OpenAI Subscription connected), the list shows only the providers you can use (those with a key, Ollama, the OpenAI Subscription once connected, and custom providers marked as not needing a key), plus your current provider, marked "(no key)" if it has none. The rest sit behind **Show all providers (N more)…**. Add keys in **Settings → Model & Keys → API Keys & Auth**.
-- Picking a model of a provider that has no key selects it anyway and opens its key dialog (the OpenAI Subscription opens its Connect dialog). Cancel leaves the key for later.
-- `*` marks the community set, and ★ marks a custom provider (hold it for its options: [Managing custom providers](#managing-custom-providers)).
-- Below the providers: **Quick setup: Local provider...**, **Add custom provider...** and, once you have custom providers, **Manage custom providers (N)...** ([Custom providers](#custom-providers)).
-
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png" width="360" alt="The provider list: the providers you can use, a ★ custom provider, and Show all providers"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/provider-model-hub.png" width="360" alt="The providers you have set up, one of them a server of your own, and Providers & Keys below them"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-### A provider's model menu
+### A provider's models
 
-- The first row is a reminder: "Hold to manage. ★ = custom, ♥ = favorite". Your custom models come first (★), then the built-in list in its order. ♥ marks a [favorite](#favorite-models); "· fast", "· ultrafast" and the other tier names mark the models the [speed tiers](#model-speed-tiers) use, your own tier picks included; "(default)", "(your default)" or "(system default)" mark the [defaults](#default-models). The menu opens on the page holding the model in use.
-- **Tap a model** to use it. **Hold a model** for **♥ Add to favorites** (or **Remove from favorites**), **Set as default for** the provider, **Clear custom default** on your default, and **Remove custom model** on a model you added.
-- Below the models:
-  - **API key...** (**API keys (N)...** when you have several): enter a key, or open the key manager ([API keys](#api-keys)). The OpenAI Subscription has **Connect / manage subscription...** instead; Ollama has its server and context rows ([Ollama](#ollama)).
-  - For Z.AI, Gemini, Qwen, Kimi and Amazon Bedrock: the provider's own settings (region, search engine, content filter), the same as [Provider settings](#provider-settings).
-  - **Add custom model...** and **Manage custom models (N)...** ([Custom models](#custom-models)).
-  - **Fetch models from provider...** (Ollama: **Refresh installed models**) and **Test provider...** ([Fetching and testing models](#fetching-and-testing-models)).
-  - **Forget refused settings (N)...**, only while KOAssistant remembers a setting that one of this provider's models refused ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
-  - **Model tiers...** ([Model speed tiers](#model-speed-tiers)).
-  - Custom providers also have **Edit provider...**.
+- Models you added come first (★), then the built-in list in its order. ♥ marks a [favorite](#favorite-models); "· fast", "· ultrafast" and the other tier names mark the models the [speed tiers](#model-speed-tiers) use, your own tier picks included; "(default)", "(your default)" or "(system default)" mark the [defaults](#default-models). A long list opens on the page with the model in use.
+- **Long-press a model** for its window:
+  - **♥ Add to Favorites** or **Remove from Favorites** ([Favorite models](#favorite-models)).
+  - **Set as Default for** its provider, or **Remove as Default for** it ([Default models](#default-models)).
+  - **Tier**: the [speed tiers](#model-speed-tiers) that use this model. Tap it to tick others.
+  - **Test Model**: what it can do and how to ask it ([Fetching and testing models](#fetching-and-testing-models)).
+  - **Remove from List**, on a model you added.
+- The last row, **All Models at Anthropic…** (or whichever provider it is), reads the list the provider has today ([Fetching and testing models](#fetching-and-testing-models)).
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png" width="360" alt="Anthropic's model menu: the tier of each model, a ♥ favorite and the default"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/model-menu.png" width="360" alt="Anthropic's models: the tier of each, a ♥ favorite and the default"></a><br>
 <sub>KOAssistant 0.26.0</sub>
+
+### Providers & Keys
+
+**Settings → Model & Keys → Providers & Keys** lists the providers you have set up and says how: "key set", "2 keys", "signed in", or the address of a server. A key that only draws pictures (Replicate's) says "pictures only". Tap a provider for its page:
+
+- **API Key: set** (**API Keys: 2** when there are several): enter a key, add one, switch between them ([API keys](#api-keys)). The OpenAI Subscription has **Signed In…** in its place, and Ollama its **Server** and its **Context Window** ([Ollama](#ollama)).
+- **Models**: the same list as above, with two rows more: **Add Model by Name…** and **Remove All Added Models (N)…** ([Custom models](#custom-models)).
+- **Tier Models**: which of its models each speed tier uses ([Model speed tiers](#model-speed-tiers)).
+- **Region** and **Search Engine**, on the few providers that have them ([Provider settings](#provider-settings)).
+- **Forget Refused Settings (N)…**, only while KOAssistant remembers a setting that one of its models refused ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
+- On a server of your own: its **Name** and **Address**, **API Key Required** and **Remove Provider…** ([Custom providers](#custom-providers)).
+
+### Adding a provider
+
+**Settings → Model & Keys → Providers & Keys → Add Provider…** has every provider that is not on that list yet, in three groups. (The one in use is always on the list, so a new KOAssistant has Anthropic there without a key: tap it, then **API Key**.)
+
+| Group | What it is | For example |
+|-------|------------|-------------|
+| **Makers of Models** | Companies that serve the models they make | Anthropic, OpenAI, Gemini, DeepSeek, Mistral |
+| **Many Makers Through One Key** | Services that pass your request on to one of many makers | OpenRouter, Perplexity, NanoGPT, OpenCode Zen |
+| **Hosts of Open Models** | Services that run models anybody may run | Groq, Together, Fireworks, NVIDIA |
+
+1. Open a group and tap the provider.
+2. Enter its key and tap **Save** ([API keys](#api-keys)). The OpenAI Subscription asks you to sign in instead.
+3. You are back on the list, at the provider's new row. The first key you enter also puts its provider in use; for a later one, pick a model of it under **Settings → Model & Keys → Model**.
+
+A `*` after the name means that KOAssistant has not tested this provider; the first row says what that means for you. **Your Own Server or Service…**, above the groups, adds one that is not in them ([Custom providers](#custom-providers)).
 
 ### Ollama
 
-- The model menu lists the models installed on the active server, not a built-in list: tap **Refresh installed models** with the server running to fetch them (switching servers fetches them too). A model you added by hand or had selected that the server does not have is marked "(not installed)". If the default `llama4` is not installed, the first installed model is the default.
-- **Server: …** manages several servers: "This device (localhost:11434)" plus any you add with **Add server...** (an address such as `192.168.1.20:11434`, and an optional name). The machine must serve Ollama on the network, not just on localhost; the port is usually 11434. Tap a server to switch to it: its installed models are fetched, and the model you last used there comes back. Hold a saved server to rename or remove it.
-- **Context window: …** decides how big a window KOAssistant asks Ollama for. The default, **Server decides**, sends no size, so your Modelfile or `OLLAMA_CONTEXT_LENGTH` stays in charge (Ollama's own default is 4096 tokens). **Fit to request, max 8K** up to **Fit to request, max 128K** size the window to each request, never above the cap you pick; Ollama reserves memory for whatever it is given, so a large window on a large model can push it onto the CPU or stop it loading. KOAssistant checks the model's effective window before sending an oversized prompt and warns rather than letting Ollama silently cut the text, and it reports a request that comes back cut.
-- Picking a model reads its capabilities from the server (tool support, which [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) needs).
+Ollama runs on a computer of yours and needs no key, so it is always in the lists. Its page (**Settings → Model & Keys → Providers & Keys**, then **Ollama**) has three rows:
+
+- **Server** manages several servers: "This device (localhost:11434)" plus any you add with **Add server...** (an address such as `192.168.1.20:11434`, and an optional name). The machine must serve Ollama on the network, not just on localhost; the port is usually 11434. Tap a server to switch to it: its installed models are read, and the model you last used there comes back. Hold a saved server to rename or remove it.
+- **Context Window** decides how big a window KOAssistant asks Ollama for. The default, **Server decides**, sends no size, so your Modelfile or `OLLAMA_CONTEXT_LENGTH` stays in charge (Ollama's own default is 4096 tokens). **Fit to request, max 8K** up to **Fit to request, max 128K** size the window to each request, never above the cap you pick; Ollama reserves memory for whatever it is given, so a large window on a large model can push it onto the CPU or stop it loading. KOAssistant checks the model's effective window before sending an oversized prompt and warns rather than letting Ollama silently cut the text, and it reports a request that comes back cut.
+- **Models** lists what is installed on the server in use, not a built-in list: tap **Refresh Installed Models** with the server running to read it (switching servers reads it too). A model you added by hand or had selected that the server does not have is marked "(not installed)". If the default `llama4` is not installed, the first installed model is the default. Picking a model reads its capabilities from the server (tool support, which [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) needs).
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ollama-servers.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ollama-servers.png" width="360" alt="Ollama servers: this device and a second computer, and Add server…"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 ## API keys
 
-**Settings → Model & Keys → API Keys & Auth** lists every provider (custom ones with ★) with a status: `[set]` for a key entered in the app, `(file)` for a key from `apikeys.lua`, `[N keys]` when several are configured, `[connected]` for the OpenAI Subscription, and `(not required)` for a custom provider that needs no key.
+You can enter keys in the app, with no file editing ([Getting Started](Getting-Started) also shows the `apikeys.lua` route). A provider you have not set up yet is under **Settings → Model & Keys → Providers & Keys → Add Provider…** ([Adding a provider](#adding-a-provider)). For one that is on the list, tap it and then **API Key**: with a key there already this opens the [key manager](#multiple-keys-per-provider), where you add another key, rename one or delete it. Keys entered in the app take priority over keys in the file.
 
-- You can enter keys right there, with no file editing ([Getting Started](Getting-Started) also shows the `apikeys.lua` route). Keys entered in the app take priority over keys in the file.
-- Tap a provider to enter its first key. Once a key exists, tapping opens the key manager instead. Each provider's model menu has the same door (**API key...**).
-- **From a file…** in the key dialog reads a key from a text file on the reader, so nobody has to type one: a `.txt`, the rich text a Mac's TextEdit saves (`.rtf`), a note with several keys (it asks which one, by the name in front of each) or an `apikeys.lua` from another device. Long-press the file in the list, then **Choose**; the key stands in the dialog, and **Save** keeps it. The file stays as it is and is not needed afterwards.
-- The key dialog shows the saved key masked (its first 3 and last 4 characters) and offers **Save**, **Clear** and **Cancel**. A pasted key is cleaned: spaces and line breaks anywhere in it, and invisible characters, are removed, and the confirmation says how many. Placeholders left from the sample file (such as `YOUR_GEMINI_API_KEY`) are ignored. The key you save becomes the one in use. While the box is empty, a gray note says where to get a key for this provider, that **From a file…** spares typing it, and to check the start of a key copied in KOReader, whose selection can leave out a key's first few characters ([Troubleshooting](Troubleshooting#api-key-not-valid)).
-- Your first key also selects its provider.
-- **OpenAI Subscription** is managed here too, but opens a Connect / Disconnect dialog instead of key entry (device login with your ChatGPT plan: [OpenAI Subscription](#openai-subscription)).
+- **From a file…** in the box for a key reads it from a text file on the reader, so nobody has to type one: a `.txt`, the rich text a Mac's TextEdit saves (`.rtf`), a note with several keys (it asks which one, by the name in front of each) or an `apikeys.lua` from another device. Long-press the file in the list, then **Choose**; the key stands in the dialog, and **Save** keeps it. The file stays as it is and is not needed afterwards.
+- A pasted key is cleaned: spaces and line breaks anywhere in it, and invisible characters, are removed, and the confirmation says how many. Placeholders left from the sample file (such as `YOUR_GEMINI_API_KEY`) are ignored. The key you save becomes the one in use. While the box is empty, a gray note says where to get a key for this provider, that **From a file…** spares typing it, and to check the start of a key copied in KOReader, whose selection can leave out a key's first few characters ([Troubleshooting](Troubleshooting#api-key-not-valid)).
+- Your first key also puts its provider in use.
+- **OpenAI Subscription** has no key: **Sign In…** (or **Signed In…**) on its page opens a Connect / Disconnect dialog (device login with your ChatGPT plan: [OpenAI Subscription](#openai-subscription)).
 
 ### Multiple keys per provider
 
@@ -181,11 +201,10 @@ You can store more than one key for the same provider (a free Gemini key and a p
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-key-manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-key-manager.png" width="360" alt="Gemini's key manager: a named key added in the app and one from apikeys.lua"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-- The key manager ("Gemini API keys (tap to use, hold to manage)") lists every key you have for that provider, masked (`AIz...x3Fq`), each labeled with where it came from (added in app, or apikeys.lua); ● marks the one in use.
+- The key manager opens from **API Key** on the provider's page (**API Keys: 2** once there are two). "Gemini API keys (tap to use, hold to manage)" lists every key you have for that provider, masked (`AIz...x3Fq`), each labeled with where it came from (added in app, or apikeys.lua); ● marks the one in use.
 - **Tap a key to use it.** The switch applies from the next request, everywhere (chat, provider tests, image generation).
 - **Hold a key** to rename or delete it. Keys from `apikeys.lua` are changed by editing that file instead.
 - **Add API key...** adds another key and makes it the one in use (tap another key to switch back). Give keys names like "free" or "paid" so the list stays readable.
-- The manager is also reachable from the provider's own model menu (the **API keys (N)...** row).
 - In `apikeys.lua`, several keys are written as a list of named entries:
 
 ```lua
@@ -199,15 +218,15 @@ Until you pick one, the first key is used (keys added in the app first, then the
 
 ## Custom providers
 
-You can add your own OpenAI-compatible providers for local servers or cloud services not in the built-in list. One whose server also has the OpenAI images API (LocalAI, some gateways) can make your images too: [Image Generation](Image-Generation#your-own-server-localai-a-gateway).
+You can add a server or a service that is not in the lists, as long as it speaks OpenAI's format: a program on a computer at home, or a company's service. One whose server also has the OpenAI images API (LocalAI, some gateways) can make your images too: [Image Generation](Image-Generation#your-own-server-localai-a-gateway).
 
 ### Local servers
 
-1. Go to **Settings → Model & Keys → Model → Quick setup: Local provider...**.
-2. Pick your engine. Presets are available for:
+1. Go to **Settings → Model & Keys → Providers & Keys → Add Provider…** and tap **Your Own Server or Service…**.
+2. Pick your program:
 
-   | Engine | Default port | Notes |
-   |--------|-------------|-------|
+   | Program | Default port | Notes |
+   |---------|-------------|-------|
    | LM Studio | 1234 | Popular GUI, drag-and-drop models |
    | llama.cpp | 8080 | Fast CLI server (llama-server) |
    | Jan | 1337 | Desktop app, easy setup |
@@ -215,36 +234,35 @@ You can add your own OpenAI-compatible providers for local servers or cloud serv
    | KoboldCpp | 5001 | Optimized for creative writing |
    | LocalAI | 8080 | Drop-in OpenAI replacement |
 
-3. The name and URL are pre-filled (`http://localhost:<port>/v1/chat/completions`): just change `localhost` to your server's IP if it runs on another machine.
-4. Add a model name, tap **Add**, and you're ready.
+3. Its name and address are filled in (`http://localhost:<port>/v1/chat/completions`). Where it runs on another computer, put that computer's address in place of `localhost`.
+4. Add a model's name if you know it, tap **Add**, and you're ready. Without one, open its models and tap **All Models at LM Studio…** (or whatever you named it): they are read from the server.
 
-The API key is turned off for the preset local providers. Running models locally keeps your data on your hardware: see [Privacy and Data](Privacy-and-Data).
+No API key is asked for with these programs. Running models locally keeps your data on your hardware: see [Privacy and Data](Privacy-and-Data).
 
 ### Other endpoints
 
-1. Go to **Settings → Model & Keys → Model → Add custom provider...**.
-2. Fill in the details:
-   - **Name:** the display name (e.g. "My Service").
-   - **Base URL:** the full endpoint URL (e.g. `https://api.example.com/v1/chat/completions`).
-   - **Default model:** optional; the model name to use by default.
-3. Set its API key in **Settings → Model & Keys → API Keys & Auth**. A new custom provider requires a key until you turn that off ([Managing custom providers](#managing-custom-providers)).
+1. In the same list, tap **Another Server or Service…** below the programs.
+2. Fill in:
+   - **Name:** what it is called in your lists (e.g. "My Service").
+   - **Address:** as the service gives it, short or whole. `https://api.example.com`, `https://api.example.com/v1` and `https://api.example.com/v1/chat/completions` all lead to the same place, and so does `192.168.1.20:1234` for a computer at home. Without `http://` or `https://` in front, a number address, a computer's bare name (`desktop:1234`) and a name that ends in `.local` are reached over http, everything else over https.
+   - **Model:** optional; the one it starts with.
+3. It is on the list now. Tap it there and enter its key under **API Key**, or turn **API Key Required** off when it needs none.
+
+A service whose chat address has another path needs that path: `https://example.com/openai/v1`, say. `/chat/completions` is added where it is missing.
 
 Custom providers are for services with their own model catalog that use the OpenAI-compatible format. A proxy or relay that speaks a built-in provider's own API (an Anthropic-compatible endpoint for Anthropic, say) is not a custom provider: point that built-in provider at it with `provider_settings` in `configuration.lua` ([Advanced Configuration and Development](Advanced-Configuration-and-Development)).
 
 ### Managing custom providers
 
-- Custom providers appear with a ★ prefix in the provider list and in **API Keys & Auth**.
-- Hold a custom provider (or tap **Edit provider...** in its model menu) for:
-  - **Edit provider...**: its name, base URL and default model.
-  - **Fetch models from provider...**: pulls the live `/models` list into a tap-to-add picker (a filter row narrows it; an "Add all" row appears for short lists).
-  - **Test this provider...**: finds out what its model can do and how to ask it ([Fetching and testing models](#fetching-and-testing-models)).
-  - **API key: Required** / **Not required**: tap to toggle whether the provider needs a key.
-  - **Remove provider**: also removes its custom models and API key.
-- **Manage custom providers (N)...** below the provider list edits each one, or removes them all with their custom models and keys.
+- A server of your own has a page like every other provider: **Settings → Model & Keys → Providers & Keys**, then its name.
+  - **Name** and **Address**: tap to change them; the model it starts with is in the same box.
+  - **API Key Required**: off for a server that takes requests without a key.
+  - **Models**: **All Models at** it reads what the server has, **Add Model by Name…** takes one you type, and a long press on a model has **Test Model**, which finds out what the model can do and how to ask it ([Fetching and testing models](#fetching-and-testing-models)).
+  - **Remove Provider…**: also removes the models you added there and its API key.
 - A custom provider's id is `custom_` followed by its name in lowercase, spaces turned into underscores and other punctuation dropped (LM Studio is `custom_lm_studio`); `custom_models.lua` uses it.
 - Tips:
-  - For Ollama's OpenAI-compatible mode, use `http://localhost:11434/v1/chat/completions`; Fetch models then lists your local models with no key.
-  - For a custom provider with no default model, the first custom model you add becomes its default.
+  - For Ollama's OpenAI-compatible mode, the address is `localhost:11434`; **All Models at** it then lists your local models with no key.
+  - For a custom provider with no default model, the first model you add becomes its default.
   - What your server's own model list says about a model (its reasoning levels, tools, pictures, the longest answer) is read and used by itself ([Custom models](#custom-models)); there is nothing to set up.
 
 ### Regional providers
@@ -253,10 +271,10 @@ Some providers can't ship as presets because signup or auth is restricted. **Sil
 
 ## Fetching and testing models
 
-Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two rows of a provider's model menu fill the gap; pick the provider in **Settings → Model & Keys → Model** and add its key in **Settings → Model & Keys → API Keys & Auth** first.
+Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two things fill the gap once the provider has its key ([Adding a provider](#adding-a-provider)):
 
-- **Fetch models from provider...** pulls the provider's live model list into a picker. Tap a model to add it to your custom models (✓ marks the ones you already have). Many lists also say what each model takes (whether its reasoning can be turned off, its effort levels, tools, the longest answer). KOAssistant keeps that for the models you add, and for the ones you already have there that it has not tested itself ([Custom models](#custom-models)). **Filter models...** narrows a long list (the picker shows the first 30), and **Add all (N)** appears when 20 or fewer are listed. Every provider has it except the OpenAI Subscription, which has no model list, and Ollama, whose menu already lists the installed models (**Refresh installed models**). Gemini needs a key to list its models. While the list is fetched a waiting message shows the seconds; tap it to stop.
-- **Test provider...** tries the provider's current model and finds out how to ask it. It sends a few small requests (about a dozen for a model KOAssistant does not know) one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; tap it to stop. The report has a line for each:
+- **All Models at Groq…** (or whichever provider it is), under the provider's models, reads its live model list into a picker. Tap a model to add it to your list (✓ marks the ones you already have). Many lists also say what each model takes (whether its reasoning can be turned off, its effort levels, tools, the longest answer). KOAssistant keeps that for the models you add, and for the ones you already have there that it has not tested itself ([Custom models](#custom-models)). **Filter models...** narrows a long list (the picker shows the first 30), and **Add all (N)** appears when 20 or fewer are listed. Every provider has it except the OpenAI Subscription, which has no model list, and Ollama, whose list is what is installed (**Refresh Installed Models**). Gemini needs a key to list its models. While the list is fetched a waiting message shows the seconds; tap it to stop.
+- **Test Model** tries a model and finds out how to ask it. **Settings → Model & Keys → Test Model** tests the model in use; a long press on any other model, in any list of models, has the same row. It sends a few small requests (about a dozen for a model KOAssistant does not know) one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; as soon as the model has answered once, it says so. Tap it to stop: what was found until then is shown, and what its finished parts found is kept. The report has a line for each:
   - **Answers:** whether an answer comes, and in a form KOAssistant can read. If not, the test ends here, with the provider's own explanation where it gives one.
   - **Streaming:** whether an answer can arrive piece by piece.
   - **Reasoning:** whether the model reasons by itself or only when it is asked to, whether that can be turned off, and its levels. It tries the different ways servers are told, one after the other. Left out for a model you added on a provider without the `*`, whose way is known, and for one your `custom_models.lua` already describes.
@@ -267,7 +285,7 @@ Most built-in providers ship a full model list. The community hosts (Cerebras, M
   What it found is kept for that model by itself, and every later request to it goes by it: Off turns its reasoning off in the way that server understands, the reasoning rows show its levels, Text Search is offered or not, no answer is asked to be longer than it can be. Test it again after the provider changed something: the new findings take the place of the old ones. For a model on KOAssistant's own list that we tested ourselves, only the first three are tried and its settings stay as they are.
 
   The test costs what a dozen short questions cost: a cent or less with most models, a few cents with the most expensive ones. A line with a - could not be told, for example because the server was busy; a busy server is waited for once, up to a minute.
-- **Who has it:** every provider but the OpenAI Subscription; for a custom provider, hold it: **Test this provider...**. The [Setup Wizard](Setup-Gestures-and-Panels) offers it too once a provider is connected. On Anthropic, Gemini, Ollama and Amazon Bedrock, whose formats are their own, only **Answers** and **Text Search** are tried, and on Cohere and Perplexity only **Answers**. For the OpenAI Subscription, or for one message instead of several, select the provider and use **Settings → Model & Keys → Test Connection**, which sends one short message to your current provider and model, on the endpoint you use (a custom endpoint from `configuration.lua`, the Ollama server picked in the menu, your Z.AI, Qwen or Kimi region, your Bedrock region), and keeps its result on screen until you tap it.
+- **Every provider can be tested.** The [Setup Wizard](Setup-Gestures-and-Panels) offers it too once a provider is connected. On Anthropic, Gemini, Ollama and Amazon Bedrock, whose formats are their own, only **Answers** and **Text Search** are tried, and on Cohere and Perplexity only **Answers**. The OpenAI Subscription is asked one short question. The test goes where your requests go (a custom endpoint from `configuration.lua`, the Ollama server in use, your Z.AI, Qwen or Kimi region, your Bedrock region), and its report stays on screen until you tap it.
 
 Two catalogs list more than they serve: prefer NVIDIA's listed models over ids fetched from it, and on OpenCode the GPT, Claude and Gemini ids fail (they use other endpoints).
 
@@ -275,21 +293,22 @@ Two catalogs list more than they serve: prefer NVIDIA's listed models over ids f
 
 Add models not in the built-in list, for any provider (built-in or custom).
 
-1. Open the provider's model menu (**Settings → Model & Keys → Model**, then the provider) and tap **Add custom model...**.
-2. Enter the model ID exactly as your provider expects it. It is saved and selected at once.
+- **From the provider's own list:** tap **All Models at Groq…** (or whichever provider it is) under its models and pick from it ([Fetching and testing models](#fetching-and-testing-models)).
+- **By its name:** open the provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider), tap **Models**, then **Add Model by Name…**. Enter the name exactly as your provider writes it. The model is added and picked at once.
 
-- Custom models are **saved per provider** and persist across sessions. They appear first in the model menu, with a ★ prefix.
+What holds for the models you added:
+
+- Custom models are **saved per provider** and persist across sessions. They appear first in the provider's models, with a ★ in front.
 - Duplicates are detected and refused, and stray spaces around the id are trimmed. Use the exact model ID from your provider's documentation.
-- For a custom provider with no default model, the first custom model you add becomes its default.
-- **Manage custom models (N)...** in the model menu has a **Remove:** row per model (with confirmation) and **Clear all custom models**; on your custom providers, the providers marked `*` (Amazon Bedrock aside), Anthropic, OpenRouter, OpenCode Zen, OpenCode Go and Ollama it also offers **Refresh model capabilities**, which asks the provider again about the models you have there. You can also hold a custom model and pick **Remove custom model**. Removing the model in use returns the provider to its default.
+- To take one away, long-press it and tap **Remove from List**; **Remove All Added Models (N)…**, under **Models** on the provider's page, takes them all. Removing the model in use returns the provider to its default.
 - A custom model uses the same request path as the listed ones, streaming included. What else it can do (reasoning controls, Text Search, web search) depends on what KOAssistant knows about the id. In this order:
   - **What you set** in `custom_models.lua` (below) always comes first.
   - **What a refused request taught.** When a provider refuses a setting KOAssistant sent to a model, KOAssistant remembers it for that model, and it counts before everything below ([When a provider refuses a setting](#when-a-provider-refuses-a-setting)).
-  - **What Test provider... found out.** For a model KOAssistant has not tested, [the test](#fetching-and-testing-models) tries what the model does, and that counts before what its provider says.
+  - **What Test Model found out.** For a model KOAssistant has not tested, [the test](#fetching-and-testing-models) tries what the model does, and that counts before what its provider says.
   - **What the provider says about the model.** Many providers list more than names: whether a model's reasoning can be turned off, which effort levels it has, whether it takes tools, pictures and a temperature, how long an answer may be, how much text fits. For a model KOAssistant has not tested, it reads that and sends the model accordingly: where a model always reasons, an action's Off and the Minimal stance give its lowest effort; Text Search is offered where the model takes tools; an answer is never asked to be longer than the model allows.
     - **Where:** your custom providers, the providers marked `*` (Amazon Bedrock aside; the models KOAssistant lists for them included, as it never tested those), and models that are not on KOAssistant's list on Anthropic, OpenRouter, OpenCode Zen and OpenCode Go.
-    - **When:** at **Fetch models from provider...**, when you pick the model (one or two small requests to that provider, with your key, while Wi-Fi is on; a short notice says "Model capabilities detected"), by itself after the model's first answer, and when you tap **Refresh model capabilities**. It is never read while you wait for an answer.
-    - **How a model is told to reason or not** differs between servers. On a provider marked `*` KOAssistant goes by the provider's documentation, on your own server by the most common way (`reasoning_effort`, with "none" for Off); nobody has tried these, so a setting that is refused there is [left out](#when-a-provider-refuses-a-setting), and **Test provider...** finds the way that works.
+    - **When:** when you pick the model (one or two small requests to that provider, with your key, while Wi-Fi is on; a short notice says "Model capabilities detected"), by itself after the model's first answer, and every time you open **All Models at** the provider. It is never read while you wait for an answer.
+    - **How a model is told to reason or not** differs between servers. On a provider marked `*` KOAssistant goes by the provider's documentation, on your own server by the most common way (`reasoning_effort`, with "none" for Off); nobody has tried these, so a setting that is refused there is [left out](#when-a-provider-refuses-a-setting), and **Test Model** finds the way that works.
     - A list that names its models and says nothing more changes nothing. The models KOAssistant tested keep the settings it tested for them. On Ollama, KOAssistant asks your server about a model whenever you pick one.
   - **Where the provider says nothing about the model:** on Anthropic only a dated version counts as the listed model, and any other Claude id that is not on the list (a model newer than your KOAssistant) is sent what every recent Claude accepts: reasoning always on, with an action's Off and the Minimal stance as its lowest effort, Text Search, and no temperature. On the other providers an id that starts like a known model (a dated version, for example) is treated like it.
 
@@ -316,11 +335,11 @@ A message that could search the text gets one more chance: when the provider ref
 
 A picture is not sent again: a model that refuses one is remembered as reading none, and KOAssistant asks before the next ([Models that read pictures](Select-from-Page#models-that-read-pictures)).
 
-What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's model menu (**Settings → Model & Keys → Model**, then the provider): **Forget refused settings (N)...** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again.
+What was learned stays on your device, is kept for the exact model id, and counts for the models on KOAssistant's own list too. Only your own `custom_models.lua` comes before it. To see it or undo it, open the provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider): **Forget Refused Settings (N)…** is there while something is remembered. It lists each model with what it refused and asks before it forgets; after **Forget** the next request tries the settings again.
 
 ## Favorite models
 
-Long-press a model in any model list (**Settings → Model & Keys → Model**, the Quick Settings model button, **More models…** in an action's long press, **Another model…** on an action's page, the tier screens) to add it to or remove it from your favorites. ♥ marks a favorite (★ still marks a custom model). Favorites take the first model buttons in the long press of every action and of **Send**, in the order you added them (there are up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary popup can show it too) switches between them. The long press of an action and the model button are on [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
+Long-press a model in any model list (**Settings → Model & Keys → Model**, the Quick Settings model button, **More models…** in an action's long press, **Another model…** on an action's page, the tier screens) and tap **♥ Add to Favorites** or **Remove from Favorites**. ♥ marks a favorite (★ marks a model you added). Favorites take the first model buttons in the long press of every action and of **Send**, in the order you added them (there are up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary popup can show it too) switches between them. The long press of an action and the model button are on [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
 
 **From inside a chat:** the chat window's gear and the Reply box's gear start with the chat's model. Its list has two tabs: a pick under **For this chat** is that chat's model alone and your own model stays; a pick under **Global** is your model from now on, and the chat follows it ([Chat Windows](Chat-Windows#the-gear-menu)).
 
@@ -328,18 +347,18 @@ Long-press a model in any model list (**Settings → Model & Keys → Model**, t
 
 You can override the system default model of any provider with your preferred choice.
 
-**To set your default:** open the model menu (**Settings → Model & Keys → Model**, then the provider), **long-press** any model (built-in or custom) and select **Set as default for** the provider.
+**To set your default:** open the provider's models (**Settings → Model & Keys → Model**, then the provider), **long-press** any of them (built-in or added) and tap **Set as Default for** the provider.
 
 **How defaults work:**
 - **System default:** the first model in the built-in list, marked "(default)". Once you set your own, it is marked "(system default)".
 - **Your default:** the model you set by long-press, marked "(your default)".
 - When a provider is selected without a model being picked (the Quick Settings provider list does this), your default is used instead of the system default.
 
-**To clear your default:** long-press it and select **Clear custom default**. The provider reverts to the system default.
+**To clear your default:** long-press it and tap **Remove as Default for** the provider. The provider reverts to the system default.
 
 ### Current default models
 
-The first model in each provider's list is its default. These tables are generated from the plugin's model lists (`koassistant/request/model_lists.lua`) when the page is published, so they match the code. "Also listed" is the rest of the built-in list in the menu's order; the routers list a few ids, and **Fetch models from provider...** lists the whole catalog.
+The first model in each provider's list is its default. These tables are generated from the plugin's model lists (`koassistant/request/model_lists.lua`) when the page is published, so they match the code. "Also listed" is the rest of the built-in list in the menu's order; the routers list a few ids, and [All Models at …](#fetching-and-testing-models) shows the whole catalog.
 
 <!-- generated: defaults -->
 | Provider | Default | Also listed |
@@ -373,7 +392,7 @@ A few of these ids come with conditions:
 - **OpenAI Subscription:** the Terra, Sol and Astra models need a paid ChatGPT plan; a free account is refused with a note saying so.
 - **Gemini:** `gemini-4-hydrogen` is the default since December 2026 and answers on a free key; `gemini-4-carbon` and `gemini-4-neon` are paid only. `gemini-3.6-flash` left the list (Google still serves it, so a saved pick of it stays). `gemini-4-argon` left the list (Google answers it with Carbon from December 15, 2026): a saved pick of it is sent as `gemini-4-carbon`. The 2.5 models left the list (Google serves them only to accounts that used them before, and is retiring them): a saved pick of `gemini-2.5-pro` is sent as `gemini-3.8-flash` and one of `gemini-2.5-flash` as `gemini-3.5-flash-lite`. Since 2026-10-08 Google answers `gemini-3.7-flash` with 3.8 Flash and `gemini-3.5-flash` with 3.6 Flash, so a setting that names either moves to `gemini-3.8-flash`, with a one-time note.
 - **Ollama:** the menu lists the models installed on your server, not this list. `llama4` is the default when it is installed, otherwise your server's first installed model.
-- **OpenCode Zen:** the list holds the open-weight models a new workspace serves (October 2026). The OpenCode console's Models tab decides which models a workspace may use, and a model switched off there answers "Model access is disabled"; on a new workspace the older versions are off, so `deepseek-v4-flash` (the previous default), `glm-5.2`, `glm-5.1`, `minimax-m2.7`, `minimax-m2.5`, `qwen3.5-plus` and `qwen3.8-max` left the list. A saved default moves to `deepseek-v4.1-flash` with a one-time note; a model you picked yourself keeps working where it is enabled, and **Fetch models from provider...** lists what your workspace serves.
+- **OpenCode Zen:** the list holds the open-weight models a new workspace serves (October 2026). The OpenCode console's Models tab decides which models a workspace may use, and a model switched off there answers "Model access is disabled"; on a new workspace the older versions are off, so `deepseek-v4-flash` (the previous default), `glm-5.2`, `glm-5.1`, `minimax-m2.7`, `minimax-m2.5`, `qwen3.5-plus` and `qwen3.8-max` left the list. A saved default moves to `deepseek-v4.1-flash` with a one-time note; a model you picked yourself keeps working where it is enabled, and **All Models at OpenCode Zen…** lists what your workspace serves.
 - **OpenCode Go:** `deepseek-v4-pro` needs an opt-in at the OpenCode console, and `deepseek-v4.1-flash`, which took the place of `deepseek-v4-flash` in Go's catalog, was not verified by a request (the maintainer has no Go subscription). A saved pick of `deepseek-v4-flash` or `deepseek-v4-flash-vision-exp` moves to `deepseek-v4.1-flash` with a one-time note. The two `muse-spark` contributor models left Go's catalog in December 2026: a saved pick of one moves to `kimi-k3`, the default.
 
 The community hosts ship short built-in lists (the first id is the default). Some of these ids were never confirmed with a request, since the maintainer has no key for these providers; if the first request fails, fetch the live list.
@@ -396,7 +415,7 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `global.amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5-6`, `global.anthropic.claude-sonnet-5` and 7 more |
 <!-- /generated: community -->
 
-> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5.6` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.6` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-6` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
+> **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5.6` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or tap **All Models at** the provider under its models. The routers spell the same model differently: `anthropic/claude-sonnet-5.6` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-6` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
 
 ### When a default changes
 
@@ -427,11 +446,11 @@ What uses them:
 
 A named tier is exact: when your provider has no model for it, the request keeps your current model. Tiers never switch providers, except through a global pin (below). Frontier is never chosen automatically.
 
-**Model tiers...** in any provider's model menu remaps that provider's tiers to your preferred models. Each row shows a tier and its model ("Fast: claude-haiku-5-5", with "(custom)" when it is your pick); a tier's list offers **Default** (the built-in pick) and the provider's models, built-in and custom; **Reset all tiers to defaults** undoes your picks, and **About tiers** explains. Your picks win over `custom_models.lua`, which wins over the built-in picks, and the model list's tier tags follow them.
+**Tier Models** on a provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider) remaps that provider's tiers to your preferred models. Each row shows a tier and its model ("Fast: claude-haiku-5-5", with "(custom)" when it is your pick); a tier's list offers **Default** (the built-in pick) and the provider's models, built-in and custom; **Reset all tiers to defaults** undoes your picks, and **About tiers** explains. The other way round, a long press on a model has **Tier**, where you tick the tiers that are to use it. Your picks win over `custom_models.lua`, which wins over the built-in picks, and the model list's tier tags follow them.
 
-For a pin that overrides the tier system everywhere (not just one provider), **Settings → Model & Keys → Tier Models (Global)** locks a tier to one specific provider and model for every tier-hinted request. A pin applies only when an action or Quick Answer asks for a speed tier, and only to that request; normal chats and the models you pick are never affected. Each tier reads "Follow active provider" (the default) or the pinned provider and model, and **Clear all pins** removes them. An unusable pin (missing key) is ignored automatically. A provider's **Model tiers...** names the global pins that outrank it.
+For a pin that overrides the tier system everywhere (not just one provider), **Settings → Model & Keys → Tier Models (Global)** locks a tier to one specific provider and model for every tier-hinted request. A pin applies only when an action or Quick Answer asks for a speed tier, and only to that request; normal chats and the models you pick are never affected. Each tier reads "Follow active provider" (the default) or the pinned provider and model, and **Clear all pins** removes them. An unusable pin (missing key) is ignored automatically. A provider's **Tier Models** names the global pins that outrank it.
 
-Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless and Vercel AI Gateway. You can add your own with **Model tiers...** or `custom_models.lua`, custom providers included.
+Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless and Vercel AI Gateway. You can add your own with **Tier Models** or `custom_models.lua`, custom providers included.
 
 ### Current tier picks
 
@@ -463,30 +482,31 @@ The built-in picks, generated from the plugin's tier table when the page is publ
 - **Claude Haiku 5.5** is Anthropic's fast and fastest model, so Translate, Quick Define and Quick Explain run on it when they use the faster model, still with reasoning off. It reads up to 1M tokens (Haiku 4.5: 200K) and costs $0.10 / $0.50 per million tokens, five times that for a request whose prompt passes 100K tokens.
 - **`gpt-6-luna`**, the cheapest OpenAI model, is the fast and fastest pick of OpenAI (it replaced GPT-5.6 Luna and GPT-5.4 nano) and of the OpenAI Subscription.
 - The Anthropic, OpenAI and OpenAI Subscription model lists read in this order: the default, then the flagship, frontier and fast picks, then one previous version per line.
-- Ollama's picks are model names your server may not have installed; point them at installed models with **Model tiers...**.
+- Ollama's picks are model names your server may not have installed; point them at installed models with **Tier Models** on its page.
 
 ## Provider settings
 
-**Settings → Model & Keys → Provider Settings** holds the settings a single provider needs, and the content filter, which several providers share. A provider's own rows also sit in its model menu.
+A few providers have a setting of their own. It stands on the provider's page: **Settings → Model & Keys → Providers & Keys**, then the provider.
 
-- **Z.AI Region:** International (`api.z.ai`, the default) or China (`open.bigmodel.cn`). The same API key works on both.
-- **Z.AI Search Engine:** the engine Z.AI's web search uses: Jina (international, the default), Bing (international), or Quark, Sogou, Pro and Basic (Chinese web). The international engines return much better sources for non-Chinese queries.
-- **Content Filter:** Least strict (the default) or Provider default. Some providers let a request loosen their content filter, which can block an answer about a violent or sexual passage in a book (the reply then arrives empty, with the reason named) or refuse a picture of one. Least strict asks for the loosest filter each of them offers: Gemini's four adjustable filter categories off, for answers and pictures; OpenAI's low moderation, for pictures; and on Replicate a listed model's highest tolerance, or its safety checker off. Provider default sends none of this. The other providers have no such setting, and what a provider always blocks stays blocked. The same row is under **Settings → Images** ([Image Generation](Image-Generation#choosing-the-provider-and-model)) and in Gemini's model menu.
-- **Qwen Region:** International (Singapore, the default), China (Beijing) or US (Virginia). Keys are region-specific and not interchangeable.
-- **Kimi Region:** International (`api.moonshot.ai`, the default) or China (`api.moonshot.cn`). Keys are not interchangeable between the two platforms.
-- **Amazon Bedrock Region:** the AWS region whose Bedrock runtime answers (US East (N. Virginia) by default, 13 others). A key works in the region it was made for, and a model must be enabled there. A `base_url` in `configuration.lua` overrides it.
+- **Region of Z.AI:** International (`api.z.ai`, the default) or China (`open.bigmodel.cn`). The same API key works on both.
+- **Search Engine of Z.AI:** the engine Z.AI's web search uses: Jina (international, the default), Bing (international), or Quark, Sogou, Pro and Basic (Chinese web). The international engines return much better sources for non-Chinese queries.
+- **Region of Qwen:** International (Singapore, the default), China (Beijing) or US (Virginia). Keys are region-specific and not interchangeable.
+- **Region of Kimi:** International (`api.moonshot.ai`, the default) or China (`api.moonshot.cn`). Keys are not interchangeable between the two platforms.
+- **Region of Amazon Bedrock:** the AWS region whose Bedrock runtime answers (US East (N. Virginia) by default, 13 others). A key works in the region it was made for, and a model must be enabled there. A `base_url` in `configuration.lua` overrides it.
 
-Set the region to the one your key was made for. When one of these four providers refuses your key, the error names the region the request went to. Fetch models and Test provider follow the region and name it too.
+Set the region to the one your key was made for. When one of these four providers refuses your key, the error names the region the request went to. **All Models at** the provider and **Test Model** follow the region and name it too.
+
+**Settings → Model & Keys → Content Filter** is one setting for all providers: Least strict (the default) or Provider default. Some providers let a request loosen their content filter, which can block an answer about a violent or sexual passage in a book (the reply then arrives empty, with the reason named) or refuse a picture of one. Least strict asks for the loosest filter each of them offers: Gemini's four adjustable filter categories off, for answers and pictures; OpenAI's low moderation, for pictures; and on Replicate a listed model's highest tolerance, or its safety checker off. Provider default sends none of this. The other providers have no such setting, and what a provider always blocks stays blocked. The same row is under **Settings → Images** ([Image Generation](Image-Generation#choosing-the-provider-and-model)).
 
 ## Provider quirks
 
 What KOAssistant does differently per provider, mostly on its own. When the current model accepts only one temperature or none, **Settings → How the AI Answers → Temperature** says so ("fixed by this model" or "ignored by this model").
 
-- **Amazon Bedrock:** the Converse API with a Bedrock API key as the bearer (not an AWS access key); answers arrive whole (no streaming yet); the reasoning settings do not reach it; consecutive messages of one role are folded into one turn, which Converse requires; Fetch models reads the control plane of the region set.
+- **Amazon Bedrock:** the Converse API with a Bedrock API key as the bearer (not an AWS access key); answers arrive whole (no streaming yet); the reasoning settings do not reach it; consecutive messages of one role are folded into one turn, which Converse requires; **All Models at Amazon Bedrock…** reads the control plane of the region set.
 - **Anthropic:** temperature capped at 1.0; adaptive or extended thinking forces it to exactly 1.0. Claude Opus 4.7, 4.8, 5, 5.5 and 5.6, Sonnet 5, 5.5 and 5.6, Fable 5, 5.1 and 5.2 and Haiku 5.5 reject all sampling parameters (temperature is stripped entirely). Sonnet 5.5 cannot switch thinking fully off, so Off sends Anthropic's lowest setting, which does not think on ordinary questions. Sonnet and Opus 5.6 and 5.5 and Fable 5.1 and 5.2 refuse a forced tool call, so Text Search asks them without the force (here and through OpenRouter). Prompt caching is automatic and gives up to 90% savings on repeated context ([Artifacts and Caching](Artifacts-and-Caching#prompt-caching)).
 - **OpenAI:** GPT-5.x and GPT-6 models accept only temperature 1.0; newer models use `max_completion_tokens`. **Native web search** rides the Responses API (`/v1/responses`) for capable models; Chat Completions has no native search, so a web-search request on an unsupported model simply runs without it. GPT-6 models reason by default.
-- **Gemini:** uses the "model" role instead of "assistant"; thinking uses the camelCase REST format: 2.5 models use `thinkingBudget` (0 = off, -1 = dynamic, 128-24576 = specific), 3.x models and the Gemini 4 models (Carbon, Neon, Hydrogen) use `thinkingLevel` and get no temperature (Google deprecated sampling parameters for Gemini 3, and Gemini 4 ignores them). Web search uses Google Search grounding (on free keys web search does not work, nor does Text Search with 3.x models: [Free tiers](#free-tiers)). Streaming may arrive in larger chunks than with other providers (cosmetic). Google's adjustable content filters are off for KOAssistant's requests by default, so that book passages are not blocked (**Settings → Model & Keys → Provider Settings → Content Filter**).
-- **Ollama:** local only; NDJSON streaming (not SSE). For a server on another machine, add it with the **Server** row of Ollama's model menu ([Ollama](#ollama)), or set the endpoint in `configuration.lua`.
+- **Gemini:** uses the "model" role instead of "assistant"; thinking uses the camelCase REST format: 2.5 models use `thinkingBudget` (0 = off, -1 = dynamic, 128-24576 = specific), 3.x models and the Gemini 4 models (Carbon, Neon, Hydrogen) use `thinkingLevel` and get no temperature (Google deprecated sampling parameters for Gemini 3, and Gemini 4 ignores them). Web search uses Google Search grounding (on free keys web search does not work, nor does Text Search with 3.x models: [Free tiers](#free-tiers)). Streaming may arrive in larger chunks than with other providers (cosmetic). Google's adjustable content filters are off for KOAssistant's requests by default, so that book passages are not blocked (**Settings → Model & Keys → Content Filter**).
+- **Ollama:** local only; NDJSON streaming (not SSE). For a server on another machine, add it with the **Server** row on Ollama's page ([Ollama](#ollama)), or set the endpoint in `configuration.lua`.
 - **OpenRouter:** requires an HTTP-Referer header (handled automatically); web search uses OpenRouter's own Exa integration via the `:online` suffix ([Meta-providers](#meta-providers)).
 - **Requesty:** OpenAI-compatible model router; uses `provider/model` naming (e.g. `openai/gpt-6-luna`); its default was `openai/gpt-4o-mini` until OpenAI announced its shutdown for January 14, 2027, and a setting that names it moves to `openai/gpt-6-luna`, the replacement OpenAI names; sends optional HTTP-Referer and X-Title headers (handled automatically).
 - **A2Agent:** gateway to DeepSeek, GLM, Kimi, Qwen and MiniMax models; reasoning follows each model's own settings (GLM models always reason, so Minimal gives their lowest level); no web search; Text Search on every listed model (its Qwen models refuse a forced tool call while they reason, so Text Search asks them without the force).
@@ -501,7 +521,7 @@ What KOAssistant does differently per provider, mostly on its own. When the curr
 - **Fireworks:** ids live under `accounts/fireworks/models/` with a version's dots written as "p"; GLM-5.3 cannot turn reasoning off there, so Off gives it its lowest level.
 - **Doubao:** Volcano Engine may require a date-suffixed snapshot or endpoint id; check the exact string in its console.
 - **OpenCode Zen and OpenCode Go:** both send the conversation header OpenCode requires (`x-opencode-session`, carrying the chat's id). One account key works for both, entered under `opencode` and `opencode_go`. GPT, Claude and Gemini ids use other OpenCode endpoints and are not supported yet. Qwen 3.8 Flash, and on Go also Qwen 3.8 Max and 3.7 Plus, refuse a forced tool call while they reason, so Text Search asks them without the force.
-- **Perplexity:** runs on Perplexity's Agent API. Perplexity serves its own Sonar model and other companies' models (GPT, Claude, Gemini, Grok and more) on one key; the model list holds a few of them, with `perplexity/sonar` as the default, and **Fetch models** lists the rest. Web search is on by default here. With web search on, the model answers inside Perplexity's `fast` search preset, so it searches and cites its sources, as picking a model in Perplexity's own app does; with web search off it answers without a search. The answer's sources list only what it cites; **Show Sources** lists everything found. A setting that still names an old Sonar model (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`) moves to `perplexity/sonar`, with a one-time note. Perplexity's research presets (`low`, `medium`, `high`, which pick their own model) are not in the list but still work if typed in as a custom model; a preset always searches, so with web search off the request goes to `perplexity/sonar` without a search instead. Web search is reported as used only when results came back. Two Grok models (`xai/grok-4.20-reasoning` and `xai/grok-4.20-multi-agent`) refuse the preset's settings, so they answer on their own and search only when they decide to. **Test provider...** is not offered; **Settings → Model & Keys → Test Connection** checks it.
+- **Perplexity:** runs on Perplexity's Agent API. Perplexity serves its own Sonar model and other companies' models (GPT, Claude, Gemini, Grok and more) on one key; the model list holds a few of them, with `perplexity/sonar` as the default, and **All Models at Perplexity…** lists the rest. Web search is on by default here. With web search on, the model answers inside Perplexity's `fast` search preset, so it searches and cites its sources, as picking a model in Perplexity's own app does; with web search off it answers without a search. The answer's sources list only what it cites; **Show Sources** lists everything found. A setting that still names an old Sonar model (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`) moves to `perplexity/sonar`, with a one-time note. Perplexity's research presets (`low`, `medium`, `high`, which pick their own model) are not in the list but still work if typed in as a custom model; a preset always searches, so with web search off the request goes to `perplexity/sonar` without a search instead. Web search is reported as used only when results came back. Two Grok models (`xai/grok-4.20-reasoning` and `xai/grok-4.20-multi-agent`) refuse the preset's settings, so they answer on their own and search only when they decide to. **Test Model** checks that it answers, and nothing more.
 - **Models that cannot turn reasoning off:** Minimal and the Quick chip give them their lowest level instead. Among them: GPT-6.3 Astra, GPT-6.2 Sol and Astra, GPT-6.1 Sol and GPT-6 Astra, Claude Sonnet 5.6, Opus 5.6, Opus 5.5, Fable 5 and Fable 5.2, the Gemini 4 models, Gemini 3.8 Flash, 3.6 Flash and 3.1 Pro, GLM-5.3, GLM-5.4 and Grok 4.5 to 4.7; through Fireworks, GLM-5.3; through OpenRouter, Claude Sonnet and Opus 5.6 and 5.5, Fable 5 and Fable 5.2, GPT-6.3 Astra, GPT-6.2 Sol and Astra, the Gemini 4 models, Grok 4.6, Qwen3.8 Max and gpt-oss; through Requesty, Claude Fable 5 and Sonnet and Opus 5.6 and 5.5. Reasoning from models that end their thinking with a bare `</think>` (Qwen3 Thinking, DeepSeek R1 on some hosts) goes to the reasoning view, not the answer. Per-model details: [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 
 ## Meta-providers
@@ -533,4 +553,4 @@ What KOAssistant does differently per provider, mostly on its own. When the curr
 - [Privacy and Data](Privacy-and-Data): what a provider receives, trusted providers and local processing.
 - [Advanced Configuration and Development](Advanced-Configuration-and-Development): custom endpoints in `configuration.lua` and the full `custom_models.lua` format.
 - [Actions and Menus](Actions-and-Menus): the long press that runs an action once with another model, and the model button.
-- [Settings Reference](Settings-Reference): every row of the Model, API Keys & Auth and Advanced menus.
+- [Settings Reference](Settings-Reference): every row of the Model & Keys and Advanced menus.

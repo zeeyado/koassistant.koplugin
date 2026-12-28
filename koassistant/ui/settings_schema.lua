@@ -120,8 +120,8 @@ local IMAGE_DETAIL_OPTIONS = {
 -- How a bypass is turned on and off from its row
 local BYPASS_BOX = _("Tap the box to turn it on or off: the action you picked stays. Tap the name to pick another one. A gesture and a tile on a panel can switch it too.")
 
--- The Content Filter setting (B879): one row, on the Provider Settings page and
--- again among the images'; the Gemini model menu shows it too (main.lua).
+-- The Content Filter setting (B879): one row, on the page Model & Keys and
+-- again among the images'.
 -- Constants.leastStrictFilter is its one reader. The stored values keep their
 -- first names ("relaxed", "google").
 local CONTENT_FILTER_OPTIONS = {
@@ -311,27 +311,27 @@ local SettingsSchema = {
             help_text = _("Find a setting by a word of its name. The results say where each one is and can take you there. Opened from KOReader's Tools menu, the search covers KOReader's own menus too."),
         },
 
-        -- Provider & Model hub (top-level; merged from the old two rows,
-        -- maintainer 2026-08-14 — one entry, providers unfold their model
-        -- panels, model pick switches provider+model in one tap)
+        -- Which model answers: the providers that are set up, each with its models. A tap
+        -- on a model puts it and its provider in use (provider_pages.lua)
         {
             id = "provider_model",
             type = "submenu",
             name = _("Model"),
             text_func = function(plugin)
-                return T(_("Model: %1 (%2)"), plugin:getCurrentModel(),
+                -- (a server of the reader's own can have none yet)
+                return T(_("Model: %1 (%2)"), plugin:getCurrentModel() or _("none"),
                     plugin:getProviderDisplayName(plugin:getCurrentProvider()))
             end,
-            callback = "buildProviderModelHub",
+            callback = "buildModelPage",
         },
+        -- What the reader has set up, and how: each provider's own page, and Add Provider…
         {
             id = "api_keys",
             type = "submenu",
-            -- "& Auth" (maintainer 2026-08-14): the menu also hosts non-key access
-            -- methods — OpenAI Subscription's OAuth connect today, the planned
-            -- item-25a subscription providers later.
-            text = _("API Keys & Auth"),
-            callback = "buildApiKeysMenu",
+            text = _("Providers & Keys"),
+            callback = "buildProvidersPage",
+            -- (each on the page of the one provider it is of: its `provider`)
+            foot = { "zai_region", "zai_search_engine", "qwen_region", "kimi_region", "bedrock_region" },
         },
         -- How an answer is shown, and the plugin's own look
         {
@@ -3698,7 +3698,7 @@ local SettingsSchema = {
                                 return T(_("Provider: %1"), require("koassistant.images.image_generator")
                                     .providerOptionText(f, f.image_gen_provider, plugin))
                             end,
-                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under API Keys & Auth.\n\nA custom provider you added is listed here too when its address is an OpenAI-style chat address. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image, or NanoGPT with z-image-turbo), and ends with Add custom provider..., for a server you have not added yet. Apart from Z.AI and NanoGPT, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Model. A provider outside the four is never used for images unless you pick it.\n\nWhen nobody can make a picture yet (the provider in effect has no API key, or your chat provider is not one of those four), the first tap of Generate Image or Illustrate… asks who makes your images. You can add an API key right there, and the answer is saved here."),
+                            help_text = _("Which provider generates images.\n\n'Follow main provider' uses your current chat provider when it is one of the four that also make images (OpenAI, xAI, Gemini, OpenRouter). Picking one explicitly lets image generation work no matter which chat provider is active: it uses that provider's own API key.\n\nReplicate makes images only (it is no chat provider): pick it here, with its API token under Providers & Keys.\n\nA provider you added yourself is listed here too. Another provider… lists every other provider you have set up whose server can be asked for images the same way (Z.AI, for example, with the model ID glm-image, or NanoGPT with z-image-turbo), and ends with Your Own Server or Service…, for one you have not added yet. Apart from Z.AI and NanoGPT, KOAssistant has not tested these for images: pick one if its server makes images, then name its image model under Model. A provider outside the four is never used for images unless you pick it.\n\nWhen nobody can make a picture yet (the provider in effect has no API key, or your chat provider is not one of those four), the first tap of Generate Image or Illustrate… asks who makes your images. You can add an API key right there, and the answer is saved here."),
                             path = "features.image_gen_provider",
                             default = "auto",
                             options = {
@@ -3955,54 +3955,37 @@ local SettingsSchema = {
                         },
                     },
                 },
-                -- Provider-specific settings
+                -- What one provider alone has: rows of that provider's page under Providers &
+                -- Keys (the row's `foot`), where its name need not be said; anywhere else
+                -- the row goes by its `quick_text`
                 {
                     items = {
-                        -- NOTE: the zai/qwen/kimi region rows and the Z.AI
-                        -- search engine row are MIRRORED in the provider/model
-                        -- hub panels (provider_pages.lua buildModelMenu
-                        -- provider_radio_rows) — same features keys; keep the
-                        -- option lists in sync in both places.
                         {
-                            id = "zai_region",
-                            type = "radio",
-                            text_func = function(plugin)
-                                return Constants.providerRegionLabel("zai", plugin.settings:readSetting("features"))
-                            end,
+                            id = "zai_region", provider = "zai",
+                            type = "dropdown",
+                            text = _("Region"), quick_text = _("Z.AI Region"),
                             help_text = _("Select the Z.AI API endpoint.\n\nThe same API key works on both endpoints:\n- International: api.z.ai\n- China: open.bigmodel.cn"),
                             path = "features.zai_region",
                             default = "international",
                             options = {
-                                { value = "international", text = _("International (api.z.ai)") },
-                                { value = "china", text = _("China (open.bigmodel.cn)") },
+                                { value = "international", label = _("International (api.z.ai)") },
+                                { value = "china", label = _("China (open.bigmodel.cn)") },
                             },
                         },
                         {
-                            id = "zai_search_engine",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local engine = f.zai_search_engine or "search_pro_jina"
-                                local labels = {
-                                    search_pro_jina = _("Jina (international)"),
-                                    search_pro_bing = _("Bing (international)"),
-                                    search_pro_quark = _("Quark (Chinese web)"),
-                                    search_pro_sogou = _("Sogou (Chinese web)"),
-                                    search_pro = _("Pro (Chinese web)"),
-                                    search_std = _("Basic (Chinese web)"),
-                                }
-                                return T(_("Z.AI Search Engine: %1"), labels[engine] or engine)
-                            end,
+                            id = "zai_search_engine", provider = "zai",
+                            type = "dropdown",
+                            text = _("Search Engine"), quick_text = _("Z.AI Search Engine"),
                             help_text = _("Search engine used for Z.AI web search.\n\nThe international engines (Jina, Bing) return much better sources for non-Chinese queries. The Chinese-web engines suit Chinese-language content."),
                             path = "features.zai_search_engine",
                             default = "search_pro_jina",
                             options = {
-                                { value = "search_pro_jina", text = _("Jina (international, default)") },
-                                { value = "search_pro_bing", text = _("Bing (international)") },
-                                { value = "search_pro_quark", text = _("Quark (Chinese web)") },
-                                { value = "search_pro_sogou", text = _("Sogou (Chinese web)") },
-                                { value = "search_pro", text = _("Pro (Chinese web)") },
-                                { value = "search_std", text = _("Basic (Chinese web)") },
+                                { value = "search_pro_jina", label = _("Jina (international, default)"), short = _("Jina (international)") },
+                                { value = "search_pro_bing", label = _("Bing (international)") },
+                                { value = "search_pro_quark", label = _("Quark (Chinese web)") },
+                                { value = "search_pro_sogou", label = _("Sogou (Chinese web)") },
+                                { value = "search_pro", label = _("Pro (Chinese web)") },
+                                { value = "search_std", label = _("Basic (Chinese web)") },
                             },
                         },
                         {
@@ -4019,58 +4002,52 @@ local SettingsSchema = {
                             options = CONTENT_FILTER_OPTIONS,
                         },
                         {
-                            id = "qwen_region",
-                            type = "radio",
-                            text_func = function(plugin)
-                                return Constants.providerRegionLabel("qwen", plugin.settings:readSetting("features"))
-                            end,
+                            id = "qwen_region", provider = "qwen",
+                            type = "dropdown",
+                            text = _("Region"), quick_text = _("Qwen Region"),
                             help_text = _("Select your Alibaba Cloud region.\n\nAPI keys are region-specific and NOT interchangeable:\n- International: Singapore (dashscope-intl)\n- China: Beijing (dashscope)\n- US: Virginia (dashscope-us)"),
                             path = "features.qwen_region",
                             default = "international",
                             options = {
-                                { value = "international", text = _("International (Singapore)") },
-                                { value = "china", text = _("China (Beijing)") },
-                                { value = "us", text = _("US (Virginia)") },
+                                { value = "international", label = _("International (Singapore)") },
+                                { value = "china", label = _("China (Beijing)") },
+                                { value = "us", label = _("US (Virginia)") },
                             },
                         },
                         {
-                            id = "kimi_region",
-                            type = "radio",
-                            text_func = function(plugin)
-                                return Constants.providerRegionLabel("kimi", plugin.settings:readSetting("features"))
-                            end,
+                            id = "kimi_region", provider = "kimi",
+                            type = "dropdown",
+                            text = _("Region"), quick_text = _("Kimi Region"),
                             help_text = _("Select the Kimi (Moonshot) platform your API key was issued on.\n\nKeys are NOT interchangeable between the two platforms:\n- International: platform.kimi.ai (api.moonshot.ai)\n- China: platform.moonshot.cn (api.moonshot.cn)"),
                             path = "features.kimi_region",
                             default = "international",
                             options = {
-                                { value = "international", text = _("International (api.moonshot.ai)") },
-                                { value = "china", text = _("China (api.moonshot.cn)") },
+                                { value = "international", label = _("International (api.moonshot.ai)") },
+                                { value = "china", label = _("China (api.moonshot.cn)") },
                             },
                         },
                         {
-                            id = "bedrock_region",
-                            type = "radio",
-                            text_func = function(plugin)
-                                return Constants.providerRegionLabel("bedrock", plugin.settings:readSetting("features"))
-                            end,
+                            id = "bedrock_region", provider = "bedrock",
+                            type = "dropdown",
+                            text = _("Region"), quick_text = _("Amazon Bedrock Region"),
                             help_text = _("The AWS region whose Bedrock runtime answers. A Bedrock API key is made in one region and works there; a model must be enabled for the account in that region. A base_url in configuration.lua overrides this setting."),
                             path = "features.bedrock_region",
                             default = "us-east-1",
                             options = {
-                                { value = "us-east-1", text = _("US East (N. Virginia)") },
-                                { value = "us-east-2", text = _("US East (Ohio)") },
-                                { value = "us-west-2", text = _("US West (Oregon)") },
-                                { value = "ca-central-1", text = _("Canada (Central)") },
-                                { value = "eu-central-1", text = _("Europe (Frankfurt)") },
-                                { value = "eu-west-1", text = _("Europe (Ireland)") },
-                                { value = "eu-west-2", text = _("Europe (London)") },
-                                { value = "eu-west-3", text = _("Europe (Paris)") },
-                                { value = "eu-north-1", text = _("Europe (Stockholm)") },
-                                { value = "ap-south-1", text = _("Asia Pacific (Mumbai)") },
-                                { value = "ap-southeast-1", text = _("Asia Pacific (Singapore)") },
-                                { value = "ap-southeast-2", text = _("Asia Pacific (Sydney)") },
-                                { value = "ap-northeast-1", text = _("Asia Pacific (Tokyo)") },
-                                { value = "sa-east-1", text = _("South America (São Paulo)") },
+                                { value = "us-east-1", label = _("US East (N. Virginia)") },
+                                { value = "us-east-2", label = _("US East (Ohio)") },
+                                { value = "us-west-2", label = _("US West (Oregon)") },
+                                { value = "ca-central-1", label = _("Canada (Central)") },
+                                { value = "eu-central-1", label = _("Europe (Frankfurt)") },
+                                { value = "eu-west-1", label = _("Europe (Ireland)") },
+                                { value = "eu-west-2", label = _("Europe (London)") },
+                                { value = "eu-west-3", label = _("Europe (Paris)") },
+                                { value = "eu-north-1", label = _("Europe (Stockholm)") },
+                                { value = "ap-south-1", label = _("Asia Pacific (Mumbai)") },
+                                { value = "ap-southeast-1", label = _("Asia Pacific (Singapore)") },
+                                { value = "ap-southeast-2", label = _("Asia Pacific (Sydney)") },
+                                { value = "ap-northeast-1", label = _("Asia Pacific (Tokyo)") },
+                                { value = "sa-east-1", label = _("South America (São Paulo)") },
                             },
                         },
                     },
@@ -4166,9 +4143,10 @@ local SettingsSchema = {
                 {
                     id = "test_connection",
                     type = "action",
-                    text = _("Test Connection"),
-                    callback = "testProviderConnection",
+                    text = _("Test Model"),
+                    callback = "testModelInUse",
                     keep_menu_open = true,
+                    help_text = _("Sends the model in use a few small requests and says whether it works with your key: whether it answers, and whether it can look things up in the text. A model that KOAssistant has not tried itself gets more of them (how it reasons, how long its answers can be, whether it reads pictures), and what they show is kept and used from then on.\n\nIt takes a few seconds, up to a minute for such a model, and costs a cent or less with most models. Long-press a model in any list to test that one."),
                 },
                 {
                     -- The wizard's dev tools (2026-08-11; live since
@@ -4341,7 +4319,7 @@ do
 end
 
 --- What a row or a page is called, without the value it may show behind its name
---- ("Chapter Quiz: Off", "API Keys (2)"): a page's title, a tile's name, a path
+--- ("Chapter Quiz: Off", "Backups (2)"): a page's title, a tile's name, a path
 -- @param plugin nil: a row whose name is said with its value alone gets its id
 function SettingsSchema.nameOf(item, plugin)
     if item.name or item.text then return item.name or item.text end
@@ -4382,7 +4360,9 @@ end
 --- Never typed by hand: a row that moves takes the texts with it, and in every language
 --- they are the menu's own words.
 -- @param id a row's or a page's; one whose words are worked out has a `name`
-function SettingsSchema.pathOf(id)
+-- @param last string|nil a row that a list builds under that one: a provider's name, under
+--   Model and under Providers & Keys
+function SettingsSchema.pathOf(id, last)
     local item = SettingsSchema.holder[id] or SettingsSchema.by_id[id]
     local names = { _("Settings") }
     local function add(row)
@@ -4390,8 +4370,29 @@ function SettingsSchema.pathOf(id)
         names[#names + 1] = (SettingsSchema.nameOf(row):gsub("%.%.%.$", ""):gsub("…$", ""))
     end
     for _idx, page in ipairs(SettingsSchema.above[item.id] or {}) do add(page) end
+    -- (what one provider alone has is on that provider's page)
+    if item.provider then names[#names + 1] = ModelLists.providerName(item.provider) end
     add(item)
+    names[#names + 1] = last
     return table.concat(names, " → ")
+end
+
+--- The id of a provider's row, the same on the page Model and under Providers & Keys. What
+--- begins with PROVIDER_ROW is no row of the schema: those two lists build them.
+SettingsSchema.PROVIDER_ROW = "koassistant_provider:"
+function SettingsSchema.providerRow(provider) return SettingsSchema.PROVIDER_ROW .. tostring(provider) end
+
+--- The region a provider's requests go to, in the words of its row ("International
+--- (Singapore)"); nil for a provider with one server for everybody.
+-- @param features table|nil the saved features
+function SettingsSchema.regionOf(provider, features)
+    local row = SettingsSchema.by_id[tostring(provider) .. "_region"]
+    if not row then return nil end
+    local value = type(features) == "table" and features[provider .. "_region"] or row.default
+    for _idx, option in ipairs(row.options) do
+        if option.value == value then return option.label end
+    end
+    return tostring(value)
 end
 
 return SettingsSchema

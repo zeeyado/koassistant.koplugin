@@ -97,7 +97,7 @@ Registry.SETTINGS_SUBKEYS = {
         "model_explicit",                                   -- which providers have a deliberate model pick
         "tier_overrides",                                   -- tier GUI placements (docs/tier_gui_plan.md)
         "global_tier_models",                               -- global tier pins (tier GUI phase 2)
-        "ollama_endpoints",                                 -- Ollama server list + active pick (model menu server manager)
+        "ollama_endpoints",                                 -- Ollama server list + active pick (the row Server of its page)
         "ollama_live_models",                               -- cached /api/tags list for the active server (safe to lose; refetched)
         "panels",                                           -- what stands on which panel: { { id, tiles, seen, left }, ... }, one for each panel the reader has arranged (B501, koassistant/ui/panel_store.lua)
     },
@@ -123,7 +123,7 @@ Registry.SETTINGS_SUBKEYS = {
         "selection_menu_chat",      -- that menu's row "Chat/Action": false = off (on unless switched off; its own switch, so the list's follow state is untouched)
         "anki_columns",             -- that file's columns as the reader set them up: { { id, name, on }, ... } in file order (nil = as shipped; B789)
         "anki_column_names",        -- the setting before the list: the first three names, "a, b, c"; read while no list is stored, removed at the list's first change
-        "ollama_num_ctx",           -- ollama context-window cap (model menu row; nil = automatic sizing)
+        "ollama_num_ctx",           -- ollama context-window cap (the row Context Window of its page; nil = the server decides)
         "xray_default_categories",  -- global default for new X-Rays' category groups (presets v0.21)
         "xray_default_depth",       -- global default for new X-Rays' depth rung (light/standard/deep; nil = standard)
         "xray_default_type",        -- the type of new X-Rays as it was set before texts had a Type (B337c): read until a Type is picked for all books, then "auto"; never written otherwise

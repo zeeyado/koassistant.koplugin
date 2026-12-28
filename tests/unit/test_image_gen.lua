@@ -3352,7 +3352,10 @@ local function runAll()
         TestRunner:assertEquals(route("http://[::1]:8080/v1/chat/completions"), "http://[::1]:8080/v1/images/generations")
         TestRunner:assertEquals(route("https://gw.example.com/openai/deployments/x/chat/completions?api-version=1"), nil,
             "a query string")
-        TestRunner:assertEquals(route("http://localhost:11434/api/chat"), nil, "no OpenAI-style chat address")
+        -- (beside the chat address, which is made of what the reader typed: ConfigHelper.serverChatUrl)
+        TestRunner:assertEquals(route("192.168.1.20:1234"), "http://192.168.1.20:1234/v1/images/generations", "a server and no path")
+        TestRunner:assertEquals(route("api.example.com"), "https://api.example.com/v1/images/generations")
+        TestRunner:assertEquals(route("https://gw.example.com/openai"), "https://gw.example.com/openai/images/generations", "a path of its own")
         TestRunner:assertEquals(route("https://user:pw@gw.example.com/v1/chat/completions"), nil, "a user part")
         TestRunner:assertEquals(route("https://gw.example.com%2f.evil.example/v1/chat/completions"), nil, "an escape in the host")
         TestRunner:assertEquals(route("ftp://gw.example.com/v1/chat/completions"), nil)
@@ -3369,7 +3372,7 @@ local function runAll()
         TestRunner:assertEquals(#ImageGenerator.providerOptions({ custom_providers = { "text", { id = 5 }, {} } }), 6,
             "entries that are no providers are skipped")
         local e = ImageGenerator.customEndpoint("c", { custom_providers = { { id = "c", base_url = "HTTPS://GW.Example.com:443/v1" } } })
-        TestRunner:assertEquals(e, nil, "a scheme in capitals is not taken for http")
+        TestRunner:assertEquals(e.origin_key, "https://gw.example.com", "a scheme in capitals is the same one")
         e = ImageGenerator.customEndpoint("c", { custom_providers = { { id = "c", base_url = "https://GW.Example.com:443/v1" } } })
         TestRunner:assertEquals(e.origin_key, "https://gw.example.com", "origins compare without case or the scheme's own port")
     end)
@@ -3472,7 +3475,7 @@ local function runAll()
         end)
     end)
     TestRunner:test("providerOptions: the five, then the custom providers that have an images route", function()
-        local features = { custom_providers = { LOCAL, { id = "custom_ollama", name = "Ollama", base_url = "http://localhost:11434/api/chat" },
+        local features = { custom_providers = { LOCAL, { id = "custom_ollama", name = "Ollama", base_url = "http://localhost:11434/v1?model=x" },
             GATEWAY } }
         local values, texts = {}, {}
         for _i, o in ipairs(ImageGenerator.providerOptions(features)) do
@@ -3894,19 +3897,6 @@ local function runAll()
         TestRunner:assertEquals(features.image_gen_writer_model, "pick")
         TestRunner:assertEquals(features.image_gen_writer_pick.model, "gpt-big")
         TestRunner:assertEquals(features.picture_model.model, "gpt-eyes")
-        -- the Remove all button does the same for each
-        f = assert(io.open("koassistant/ui/provider_pages.lua", "r"))
-        local pages_src = f:read("*a")
-        f:close()
-        local all = assert(pages_src:find('text = T(_("Remove all (%1)"), #custom_providers),', 1, true))
-        local close = assert(pages_src:find("features.custom_providers = {}", all, true))
-        local body = pages_src:sub(all, close)
-        TestRunner:assert(body:find('features["image_gen_model_" .. cp.id] = nil', 1, true), "Remove all clears each image model")
-        TestRunner:assert(body:find('if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end', 1, true),
-            "and the Provider pick")
-        TestRunner:assert(body:find('features.image_gen_writer_pick.provider == cp.id then', 1, true),
-            "and the prompt writer's own model")
-        TestRunner:assert(body:find('features.picture_model.provider == cp.id then', 1, true), "and Select from Page's")
     end)
 
     print("  [Any provider the reader has set up (B851)]")
@@ -3917,7 +3907,7 @@ local function runAll()
             "https://open.bigmodel.cn/api/paas/v4/chat/completions", "the handler's own region hook")
         TestRunner:assertEquals(ConfigHelperB.chatUrl("ollama", nil), "http://localhost:11434/api/chat")
         TestRunner:assertEquals(ConfigHelperB.chatUrl("ollama", { ollama_endpoints = { active = "http://192.168.1.5:11434" } }),
-            "http://192.168.1.5:11434/api/chat", "the server picked in the model menu")
+            "http://192.168.1.5:11434/api/chat", "the server picked on Ollama's page")
         TestRunner:assertEquals(ConfigHelperB.chatUrl("custom_gw", {}), nil, "no built-in provider")
         TestRunner:assertEquals(ConfigHelperB.chatUrl(nil, {}), nil)
         ConfigHelperB.setFileProviderSettings({ zai = { base_url = "http://127.0.0.1:9000/zai/v1/chat/completions" },
@@ -4079,7 +4069,7 @@ local function runAll()
                 TestRunner:assertEquals(others[1].text, "Ollama")
                 TestRunner:assertEquals(others[2].text, "Together")
                 TestRunner:assertEquals(others[2].separator, true, "a line under the providers")
-                TestRunner:assertEquals(others[3].text, "Add custom provider...", "the model menu's own row, last")
+                TestRunner:assertEquals(others[3].text, "Your Own Server or Service…", "the row of Add Provider…, last")
                 TestRunner:assertEquals(others[2].opens_dialog, true, "the popup closes for the box")
                 TestRunner:assertEquals(others[2].checked_func(), false)
                 -- Together: saved as Provider, and the model's ID asked for
@@ -4274,7 +4264,7 @@ local function runAll()
                 TestRunner:assertEquals(lists[1].title, "Your other providers (not tested for images):")
                 local texts = {}
                 for _i, it in ipairs(lists[1].items) do texts[#texts + 1] = it.text end
-                TestRunner:assertEquals(table.concat(texts, " | "), "DeepSeek | Ollama | Add custom provider...",
+                TestRunner:assertEquals(table.concat(texts, " | "), "DeepSeek | Ollama | Your Own Server or Service…",
                     "the chat provider itself is among them")
                 -- closed without a pick: the question again, nothing saved, nothing run
                 lists[1].on_close()
@@ -4321,7 +4311,7 @@ local function runAll()
             end)
         end)
     end)
-    TestRunner:test("Add custom provider... under Another provider…: a server added there is the pick, unless images cannot be asked at it", function()
+    TestRunner:test("Your Own Server or Service… under Another provider…: a server added there is the pick, unless images cannot be asked at it", function()
         local ImageOptionsB = require("koassistant.images.image_options")
         withBoxes(function(boxes, shown)
             withApikeys({}, function()
@@ -4334,11 +4324,11 @@ local function runAll()
                 local after, back = 0, 0
                 local items = ImageOptionsB.otherItems(plugin, function() after = after + 1 end, function() back = back + 1 end)
                 local add = items[#items]
-                TestRunner:assertEquals(add.text, "Add custom provider...")
+                TestRunner:assertEquals(add.text, "Your Own Server or Service…")
                 TestRunner:assertEquals(add.opens_dialog, true, "the popup's list closes for the dialog")
                 TestRunner:assertEquals(add.checked_func, nil, "no choice: a row that leads on")
                 add.callback()
-                TestRunner:assertEquals(dialog_args.preset, nil, "the model menu's own dialog, empty")
+                TestRunner:assertEquals(dialog_args.preset, nil, "the box of Add Provider…, empty")
                 -- cancelled: back to the list it was opened from, nothing picked
                 dialog_args.on_cancel()
                 TestRunner:assertEquals(back, 1)
@@ -4358,7 +4348,7 @@ local function runAll()
                 TestRunner:assertEquals(ImageGenerator.providerOptionText(features, features.image_gen_provider, plugin), "Draw Box")
                 -- an address images cannot be asked at: added, said, not picked
                 features.image_gen_provider = "openai"
-                features.custom_providers[2] = { id = "custom_odd", name = "Odd Box", base_url = "http://10.0.0.6:11434/api/generate" }
+                features.custom_providers[2] = { id = "custom_odd", name = "Odd Box", base_url = "http://10.0.0.6:11434/v1?model=x" }
                 dialog_args.on_change("custom_odd")
                 TestRunner:assertEquals(features.image_gen_provider, "openai", "not picked")
                 TestRunner:assert(shown[#shown].text:find("Odd Box was added, but it cannot be used for images.", 1, true),

@@ -39,7 +39,7 @@ koreader
 
 ## 2. Restart KOReader
 
-KOReader loads plugins when it starts, so restart it once. KOAssistant's menu is then the first row of KOReader's Tools menu: **Tools → KOAssistant**. In this wiki, "Settings" means this menu, so **Settings → Model & Keys → API Keys & Auth** is the API Keys & Auth row of Tools → KOAssistant. To find a row by a word of its name, use **Settings → Search Settings**.
+KOReader loads plugins when it starts, so restart it once. KOAssistant's menu is then the first row of KOReader's Tools menu: **Tools → KOAssistant**. In this wiki, "Settings" means this menu, so **Settings → Model & Keys → Providers & Keys** means Tools → KOAssistant, its page Model & Keys, and there the row Providers & Keys. To find a row by a word of its name, use **Settings → Search Settings**.
 
 The first time you open KOAssistant (its menu, or one of its actions), the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks six short questions: your provider and its key, what may be sent to it, your language, what a long press on a word brings up, a gesture for its two panels, and its icons. Each can be skipped, and the window for the key says where to get one. After an update it checks only what changed.
 
@@ -71,18 +71,18 @@ There are three ways. Use whichever suits you.
 
 ### Option A: In Settings
 
-1. Go to **Settings → Model & Keys → API Keys & Auth**.
-2. Tap a provider; the window says where to get a key. Type it, paste it, or let the window read it from a file:
+1. Go to **Settings → Model & Keys → Providers & Keys**. If your provider is on the list (Anthropic is, from the start), tap it, then **API Key**. If not, tap **Add Provider…**, open **Makers of Models** (OpenAI, Gemini, DeepSeek and others) or one of the groups below it, and tap it there.
+2. The window says where to get a key. Type it, paste it, or let the window read it from a file:
    - **From a file** (the easy way, a key is long): on a computer, save the key in a text file and copy that file to the reader, next to your books. Tap **From a file…**, long-press the file, then **Choose**: the key stands in the window. A file with several keys asks which one.
    - **Pasted from a file opened in KOReader:** start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
-3. Tap **Save**. KOAssistant keeps the key, so the file can go. Saved keys are shown masked: only their first and last few characters.
+3. Tap **Save**. KOAssistant keeps the key, so the file can go, and the provider is on the list of those you have set up. Saved keys are shown masked: only their first and last few characters.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif" width="360" alt="A provider is tapped in API Keys & Auth, then From a file…; a text file is long-pressed and chosen, its key stands in the window, and Save keeps it"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif" width="360" alt="A provider is tapped, then From a file…; a text file is long-pressed and chosen, its key stands in the window, and Save keeps it"></a><br>
 <sub>A key read from a text file. KOAssistant 0.27.0</sub>
 
-Your first key also selects its provider, so it is ready to use.
+Your first key also puts its provider in use, so you can start.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png" width="360" alt="API Keys & Auth: Anthropic with a key typed in the plugin, DeepSeek with one from apikeys.lua"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/api-keys-menu.png" width="360" alt="Providers & Keys: the providers that are set up, each with how, and Add Provider… below them"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 ### Option B: In apikeys.lua
@@ -105,13 +105,13 @@ return {
 
 Restart KOReader after editing the file: KOAssistant reads it once per session. Updates keep the file. With the file in place before KOAssistant's first start, the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) uses the provider your key is for. Later, choose the provider of a key you add in the **Model** row of the KOAssistant menu (or the Provider tile of [Quick Settings](Setup-Gestures-and-Panels#quick-settings)).
 
-> **Note:** keys entered in Settings take priority over keys in the file. **Settings → Model & Keys → API Keys & Auth** shows `[set]` for a key entered there and `(file)` for one from `apikeys.lua`. Provider pickers only list providers that have a key configured (plus local and keyless providers such as Ollama), so the menus stay short. You can also keep several keys for one provider (for example a free and a paid one) and switch between them; see [Providers and Models](Providers-and-Models).
+> **Note:** keys entered in Settings take priority over keys in the file. Lists of providers show only the ones you have set up (and Ollama, which needs no key), so they stay short. A provider with a key from `apikeys.lua` is among them, and **API Key** on its page says where each key comes from. You can also keep several keys for one provider (for example a free and a paid one) and switch between them; see [Providers and Models](Providers-and-Models).
 
 ### Option C: OpenAI Subscription (Device Login)
 
 Works with any ChatGPT account that has Codex access, **including free accounts** (verified August 2026; free-account limits are undocumented, expect them to be modest). Device code access must be enabled for your ChatGPT account: the verification page at `https://auth.openai.com/codex/device` explains how to enable it if it isn't yet.
 
-1. Go to **Settings → Model & Keys → API Keys & Auth**, tap **OpenAI Subscription**, then tap **Connect**.
+1. Go to **Settings → Model & Keys → Providers & Keys → Add Provider…**, open **Makers of Models**, tap **OpenAI Subscription**, then tap **Connect**.
 2. KOAssistant shows an OpenAI verification URL and a one-time code. It never tries to open a browser on the e-reader. Open the URL on another device and enter the code (it expires in 15 minutes).
 3. Return to KOReader and tap **Check authorization**.
 
@@ -126,7 +126,7 @@ Open a book, select a passage (long-press and drag), and in the highlight menu t
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-answer.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/first-answer.gif" width="360" alt="A passage is selected, Quick Explain tapped in the highlight menu, and the explanation appears in a small popup under it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-That's it: you're up and running. To check a key without opening a book, **Settings → Model & Keys → Test Connection** sends a short test message to the provider in use.
+That's it: you're up and running. To check a key without opening a book, **Settings → Model & Keys → Test Model** tries the model in use with a few small requests and says what works.
 
 ## 6. Choose What You Share (Optional)
 

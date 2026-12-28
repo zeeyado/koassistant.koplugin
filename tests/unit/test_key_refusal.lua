@@ -113,8 +113,8 @@ local REFUSALS = {
     zai = "HTTP 401: token expired or incorrect",
     bedrock = "HTTP 403: Invalid API Key format: Must start with pre-defined prefix",
 }
-local HEAD = ModelConstraints.HINT_HEADS.region or "went to the region in your settings"
-local PLACE = "Settings → Model & Keys → Provider Settings"
+local HEAD = ModelConstraints.HINT_HEADS.region
+local PLACE = "Settings → Model & Keys → Providers & Keys"
 local function count(text, needle)
     local n, from = 0, 1
     while true do
@@ -126,23 +126,23 @@ end
 
 TestRunner:test("a refused key names the region the request went to, and where to change it", function()
     for _idx, c in ipairs({
-        { "qwen", nil, "Qwen Region: International" },
-        { "qwen", "china", "Qwen Region: China" },
-        { "qwen", "us", "Qwen Region: US" },
-        { "kimi", nil, "Kimi Region: International" },
-        { "kimi", "china", "Kimi Region: China" },
-        { "zai", nil, "Z.AI Region: International" },
-        { "zai", "china", "Z.AI Region: China" },
-        { "bedrock", nil, "Amazon Bedrock Region: us-east-1" },
-        { "bedrock", "eu-central-1", "Amazon Bedrock Region: eu-central-1" },
+        { "qwen", nil, "International (Singapore)", "Qwen" },
+        { "qwen", "china", "China (Beijing)", "Qwen" },
+        { "qwen", "us", "US (Virginia)", "Qwen" },
+        { "kimi", nil, "International (api.moonshot.ai)", "Kimi" },
+        { "kimi", "china", "China (api.moonshot.cn)", "Kimi" },
+        { "zai", nil, "International (api.z.ai)", "Z.AI" },
+        { "zai", "china", "China (open.bigmodel.cn)", "Z.AI" },
+        { "bedrock", nil, "US East (N. Virginia)", "Amazon Bedrock" },
+        { "bedrock", "eu-central-1", "Europe (Frankfurt)", "Amazon Bedrock" },
     }) do
-        local provider, region, label = c[1], c[2], c[3]
+        local provider, region, label, name = c[1], c[2], c[3], c[4]
         local config = configWith(APP_KEY, provider)
         config.features[provider .. "_region"] = region
         local out = decorate(REFUSALS[provider], provider, config)
         TestRunner:assertEqual(count(out, HEAD), 1, provider .. ": the tip, once: " .. out)
-        TestRunner:assertTrue(out:find("(" .. label .. ")", 1, true) ~= nil, "names it: " .. out)
-        TestRunner:assertTrue(out:find(PLACE, 1, true) ~= nil, "and the place: " .. out)
+        TestRunner:assertTrue(out:find("the region " .. label .. ", as set in " .. PLACE .. " → " .. name .. " → Region.", 1, true) ~= nil,
+            "names it, and the place: " .. out)
         TestRunner:assertTrue(hasLine(out), "with the line about the key itself")
         TestRunner:assertTrue(out:find(HEAD, 1, true) < out:find("The key sent (", 1, true), "the tip first")
         TestRunner:assertEqual(decorate(out, provider, config), out, "a second decoration adds nothing")
@@ -173,46 +173,28 @@ TestRunner:test("no region where none was used, and none on another refusal", fu
     end
 end)
 
-TestRunner:test("the tip calls the region what its row in Settings says, and the row is where the tip sends the reader", function()
-    local Constants = require("koassistant.core.constants")
+TestRunner:test("the tip calls the region what its row in Settings calls it, whichever is picked", function()
     local Schema = require("koassistant.ui.settings_schema")
-    local function plugin(features)
-        return { settings = { readSetting = function(_self, key) return key == "features" and features or nil end } }
-    end
-    local rows = {}
-    local function walk(items, trail)
-        for _idx, item in ipairs(items) do
-            local provider = type(item.id) == "string" and item.id:match("^(%a+)_region$")
-            if provider then rows[provider] = { item = item, place = table.concat(trail, " → ") } end
-            if type(item.items) == "table" then
-                trail[#trail + 1] = item.text or "?"
-                walk(item.items, trail)
-                trail[#trail] = nil
+    local many = 0
+    for _idx, row in ipairs(Schema:getItemById("api_keys").foot_rows) do
+        local provider = row.id:match("^(%a+)_region$")
+        if provider then
+            many = many + 1
+            TestRunner:assertTrue(REFUSALS[provider] ~= nil, "a new region row gets its refusal above: " .. provider)
+            for _i, option in ipairs(row.options) do
+                local features = { [row.id] = option.value }
+                TestRunner:assertEqual(Schema.regionOf(provider, features), option.label, provider .. " " .. option.value)
+                TestRunner:assertTrue(ModelConstraints.regionTip(provider, { features = features })
+                    :find("the region " .. option.label .. ",", 1, true) ~= nil, provider .. " " .. option.value .. ": in the tip")
             end
+            TestRunner:assertEqual(Schema.regionOf(provider, nil), Schema.regionOf(provider, { [row.id] = row.default }),
+                provider .. ": unset is the row's default")
         end
     end
-    walk(Schema.items, { "Settings" })
-    for provider in pairs(REFUSALS) do
-        local row = rows[provider]
-        TestRunner:assertTrue(row ~= nil, provider .. ": its row is in the settings")
-        TestRunner:assertEqual(row.place, PLACE, provider .. ": where the tip says")
-        local values = { "nothing picked" }
-        for _idx, o in ipairs(row.item.options) do values[#values + 1] = o.value end
-        for i, value in ipairs(values) do
-            local features = {}
-            if i > 1 then features[provider .. "_region"] = value end
-            local label = Constants.providerRegionLabel(provider, features)
-            TestRunner:assertTrue(type(label) == "string" and label ~= "", provider .. " " .. value)
-            TestRunner:assertEqual(row.item.text_func(plugin(features)), label, provider .. " " .. value .. ": the row's own text")
-        end
-        TestRunner:assertEqual(Constants.providerRegionLabel(provider, nil),
-            Constants.providerRegionLabel(provider, { [provider .. "_region"] = row.item.default }), provider .. ": unset is the row's default")
-    end
-    local count_rows = 0
-    for _provider in pairs(rows) do count_rows = count_rows + 1 end
-    TestRunner:assertEqual(count_rows, 4, "a new region row gets its name in Constants.providerRegionLabel and its refusal above")
-    TestRunner:assertEqual(Constants.providerRegionLabel("mistral", {}), nil, "no region")
-    TestRunner:assertEqual(Constants.providerRegionLabel(nil, {}), nil)
+    TestRunner:assertEqual(many, 4)
+    TestRunner:assertEqual(Schema.regionOf("qwen", { qwen_region = "mars" }), "mars", "one that is no choice, as it is stored")
+    TestRunner:assertEqual(Schema.regionOf("mistral", {}), nil, "no region")
+    TestRunner:assertEqual(Schema.regionOf(nil, {}), nil)
 end)
 
 package.loaded["apikeys"] = saved_apikeys

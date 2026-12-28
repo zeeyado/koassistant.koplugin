@@ -183,13 +183,34 @@ TestRunner:test("a path is made of the menu's own words; a row that is changed o
     eq(Schema.pathOf("long_highlight_threshold"), "Settings → Answer Windows → Show Quote → Long Highlight Threshold", "a row at the end of a list")
     eq(Schema.pathOf("gestures_screen"), "Settings → Menus & Buttons → Gestures", "without the dots of a row that opens something")
     eq(Schema.pathOf("setup_wizard"), "Settings → Setup Wizard")
+    eq(Schema.pathOf("api_keys", "Groq"), "Settings → Model & Keys → Providers & Keys → Groq", "a row that no schema has")
+end)
+
+TestRunner:test("what one provider alone has stands on that provider's page, and away from it carries the provider's name", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local many = 0
+    for _idx, row in ipairs(rowsOf(Schema.rows)) do
+        eq(row.provider, row.id:match("^(%a+)_region$") or row.provider, row.id .. " is one provider's")
+        if row.provider then
+            many = many + 1
+            eq(Schema.above[row.id][1].id, "model_and_keys", row.id)
+            local listed = false
+            for _i, one in ipairs(Schema:getItemById("api_keys").foot_rows) do listed = listed or one == row end
+            truthy(listed, row.id .. " is known by the row Providers & Keys")
+            local name = ModelLists.providerName(row.provider)
+            truthy(ModelLists.providerKind(row.provider) ~= nil, row.id .. ": " .. row.provider .. " is a provider")
+            eq(Schema.pathOf(row.id), "Settings → Model & Keys → Providers & Keys → " .. name .. " → " .. row.text)
+            eq(row.quick_text, name .. " " .. row.text, row.id .. " among the rows of a panel")
+        end
+    end
+    eq(many, 5)
 end)
 
 TestRunner:test("whatever the code sends a reader to is there, and has a name that needs no settings to be read", function()
     local paths, screens = {}, {}
     for _idx, file in ipairs(files()) do
         if file.path ~= "koassistant/ui/settings_order.lua" and file.path ~= "koassistant/ui/settings_schema.lua" then
-            for _i, call in ipairs({ 'pathOf%("([%w_]+)"%)', 'settingPath%("([%w_]+)"%)' }) do
+            for _i, call in ipairs({ 'pathOf%("([%w_]+)"[,%)]', 'settingPath%("([%w_]+)"[,%)]' }) do
                 for id in file.text:gmatch(call) do paths[id] = file.path end
             end
             for _i, call in ipairs({ 'onKOAssistantSettings%("([%w_]+)"', 'settings = "([%w_]+)",', 'settingsDoor%("([%w_]+)"',
@@ -223,7 +244,8 @@ end)
 
 TestRunner:test("no text on a screen names a page that is gone", function()
     local gone = { "Display Settings", "Chat & Export", "Saved Answers & Anki", "Highlight Settings", "AI Language Settings",
-        "Quick Answer Preset", "Advanced → Image Generation", "Advanced → Provider Settings", "Settings → API Keys" }
+        "Quick Answer Preset", "Advanced → Image Generation", "Provider Settings", "API Keys & Auth", "Test Connection",
+        "Test provider", "Add custom provider", "Manage custom providers", "Fetch models" }
     for _idx, file in ipairs(files()) do
         for text in file.text:gmatch('_%("(.-)"%)') do
             for _i, words in ipairs(gone) do

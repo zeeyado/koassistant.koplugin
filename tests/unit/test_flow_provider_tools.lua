@@ -1,14 +1,15 @@
--- Flow test (docs/test_automation_plan.md, layer 1): Fetch models and Test
--- provider send their requests off the UI loop, behind a waiting message
+-- Flow test (docs/test_automation_plan.md, layer 1): All Models at… and Test
+-- Model send their requests off the UI loop, behind a waiting message
 -- (B709, #126). Both used to send them while the loop stood still: nothing
 -- could move on screen, a device that sleeps a few seconds after the last
 -- screen update stopped mid-request until a touch, and nothing could be
 -- stopped.
 --
--- main.lua's own functions (and provider_pages.lua's for what the menu shows),
--- cut from the source and run on a stand-in plugin with the dialogs recorded (tests/lib/ui_recorder.lua) and the fetch
+-- main.lua's own functions, cut from the source and run on a stand-in plugin
+-- with the dialogs recorded (tests/lib/ui_recorder.lua) and the fetch
 -- replaced: every request is held until the test answers it, which is what
--- lets it see the message that is up meanwhile and tap it.
+-- lets it see the message that is up meanwhile and tap it. The lists they are
+-- started from: test_provider_pages.lua.
 --
 -- Run: lua tests/unit/test_flow_provider_tools.lua  (or lua tests/run_tests.lua --unit)
 
@@ -31,7 +32,7 @@ local json = require("json")
 
 print("")
 print(string.rep("=", 50))
-print("  Flow Tests: Fetch models and Test provider")
+print("  Flow Tests: All Models at… and Test Model")
 print(string.rep("=", 50))
 
 local BaseHandler = require("koassistant.api.base")
@@ -68,7 +69,7 @@ local function answer(i, code, body, kept)
     assert(not req.cancelled, "request " .. i .. " was stopped: the fetch never answers it")
     req.done(code, "", kept, (json.decode(json.encode(read))))
 end
--- What a request of Test provider asks
+-- What a request of Test Model asks
 local function askedBy(req)
     local body = json.decode(req.opts.body)
     local last = body.messages[#body.messages]
@@ -99,7 +100,7 @@ local function source(rel)
     f:close()
     return s
 end
-local main_src, pages_src = source("main.lua"), source("koassistant/ui/provider_pages.lua")
+local main_src = source("main.lua")
 -- A method of the plugin, from its first line to the "end" at the margin
 local function cut(name)
     local s = main_src:find("\nfunction AskGPT:" .. name .. "(", 1, true)
@@ -107,21 +108,13 @@ local function cut(name)
     local e = assert(main_src:find("\nend\n", s, true))
     return main_src:sub(s + 1, e + 4)
 end
--- The same of the menus and their windows, which take the plugin first
-local function cutPage(name)
-    local s = assert(pages_src:find("\nfunction ProviderPages." .. name .. "(self", 1, true), "provider_pages.lua has no " .. name)
-    local e = assert(pages_src:find("\nend\n", s, true))
-    return pages_src:sub(s + 1, e + 4)
-end
 local chunk = table.concat({
-    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen, SettingsSchema = ...",
+    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen, SettingsSchema, Constants = ...",
     "local AskGPT = {}",
-    "local ProviderPages = AskGPT",
     cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
-    cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
-    cut("providerSupportsTest"),
-    cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
-    cut("showFetchedModelsPicker"), cutPage("showRefusedSettings"), cut("showProviderTestReport"),
+    cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testModel"),
+    cut("testModelInUse"), cut("testSubscription"), cut("keepStatedFacts"), cut("readStatedFacts"),
+    cut("showFetchedModelsPicker"), cut("showProviderTestReport"),
     cut("reasoningModels"), cut("reasoningCapableProviders"),
     "return AskGPT",
 }, "\n")
@@ -130,7 +123,11 @@ local configuration = {}  -- configuration.lua, as main.lua holds it
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, configuration,
     { isWifiOn = function() return wifi_on end },
     { getWidth = function() return 1072 end, getHeight = function() return 1448 end },
-    require("koassistant.ui.settings_schema"))
+    require("koassistant.ui.settings_schema"), require("koassistant.core.constants"))
+AskGPT.showRefusedSettings = require("koassistant.ui.provider_pages").showRefusedSettings
+-- (what a tap on a message leads to comes after KOReader has closed it)
+local saved_next_tick = UIManager.nextTick
+UIManager.nextTick = function(_um, fn) fn() end
 
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
@@ -148,12 +145,13 @@ local function plugin(at)
             return { id = STUB.id, name = STUB.name, base_url = STUB.base_url,
                 default_model = STUB.default_model, is_custom = true }
         end,
-        providerSupportsTest = function() return true end,
+        isProviderConfigured = function() return true end,
+        getProviderDisplayName = function(_self, id) return id == STUB.id and STUB.name or id end,
         getCustomProviders = function() return { STUB } end,
         getCustomProvider = function() return not at and STUB or nil end,
         getCustomModels = function() return at and at.custom_models or {} end,
-        showProviderTestReport = function(_self, provider, model, results, closing)
-            reports[#reports + 1] = { provider = provider, model = model, results = results, closing = closing }
+        showProviderTestReport = function(_self, provider, model, results, closing, on_close)
+            reports[#reports + 1] = { provider = provider, model = model, results = results, closing = closing, on_close = on_close }
         end,
         showFetchedModelsPicker = function(_self, provider_id, ids, _filter, _on_change, facts)
             pickers[#pickers + 1] = { provider = provider_id, ids = ids, facts = facts }
@@ -176,8 +174,8 @@ local function topText()
     return w and tostring(w.text) or "nothing"
 end
 
--- ------------------------------------------------------------------ Fetch models
-TestRunner:test("Fetch models: the list is asked for off the loop, behind a message, then the picker", function()
+-- ------------------------------------------------------------------ All Models at…
+TestRunner:test("All Models at…: the list is asked for off the loop, behind a message, then the picker", function()
     reset()
     local p = plugin()
     p:startFetchModels("custom_stub")
@@ -193,7 +191,7 @@ TestRunner:test("Fetch models: the list is asked for off the loop, behind a mess
     TestRunner:assertEqual(table.concat(pickers[1].ids, ","), "alpha,zeta", "with the ids sorted, each once")
 end)
 
-TestRunner:test("Fetch models: a tap on the message stops the fetch", function()
+TestRunner:test("All Models at…: a tap on the message stops the fetch", function()
     reset()
     local p = plugin()
     p:startFetchModels("custom_stub")
@@ -203,7 +201,7 @@ TestRunner:test("Fetch models: a tap on the message stops the fetch", function()
     TestRunner:assertEqual(#pickers, 0)
 end)
 
-TestRunner:test("Fetch models: a list that cannot be fetched says why", function()
+TestRunner:test("All Models at…: a list that cannot be fetched says why", function()
     reset()
     local p = plugin()
     p:startFetchModels("custom_stub")
@@ -248,24 +246,23 @@ end)
 -- tools go to the region of the settings, and say which that is
 local QWEN = { id = "qwen", base_url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
     model = "qwen4-max" }
-local REGION = "(Qwen Region: International)"
+local REGION = "the region International (Singapore), as set in Settings → Model & Keys → Providers & Keys → Qwen → Region."
 
-TestRunner:test("Fetch models and Test provider name the region on a refused key", function()
+TestRunner:test("All Models at… and Test Model name the region on a refused key", function()
     reset()
     local p = plugin(QWEN)
     p:startFetchModels("qwen")
     answer(1, 401, '{"error":{"message":"Invalid API-key provided."}}')
-    TestRunner:assertTrue(topText():find(REGION, 1, true) ~= nil, "Fetch models: " .. topText())
-    TestRunner:assertTrue(topText():find("Settings → Model & Keys → Provider Settings", 1, true) ~= nil, "with the place")
+    TestRunner:assertTrue(topText():find(REGION, 1, true) ~= nil, "All Models at…: " .. topText())
     reset()
     p:startFetchModels("qwen")
     answer(1, 500, "")
-    TestRunner:assertTrue(topText():find("Region", 1, true) == nil, "not on a server's fault: " .. topText())
+    TestRunner:assertTrue(topText():find("region", 1, true) == nil, "not on a server's fault: " .. topText())
     reset()
-    p:testProvider("qwen")
+    p:testModel("qwen", QWEN.model)
     answer(1, 401, '{"error":{"message":"Invalid API-key provided."}}')
     TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
-    TestRunner:assertTrue(reports[1].results[1].detail:find(REGION, 1, true) ~= nil, "Test provider: " .. reports[1].results[1].detail)
+    TestRunner:assertTrue(reports[1].results[1].detail:find(REGION, 1, true) ~= nil, "Test Model: " .. reports[1].results[1].detail)
 end)
 
 TestRunner:test("with an address of the reader's own in configuration.lua neither names a region", function()
@@ -278,12 +275,12 @@ TestRunner:test("with an address of the reader's own in configuration.lua neithe
         local p = plugin(QWEN)
         p:startFetchModels("qwen")
         answer(1, 401, "{}")
-        TestRunner:assertTrue(topText():find("Region", 1, true) == nil, "Fetch models: " .. topText())
+        TestRunner:assertTrue(topText():find("region", 1, true) == nil, "All Models at…: " .. topText())
         reset()
-        p:testProvider("qwen")
+        p:testModel("qwen", QWEN.model)
         TestRunner:assertEqual(sent[1].url, own.qwen.base_url, "the test goes to that address")
         answer(1, 401, "{}")
-        TestRunner:assertTrue(reports[1].results[1].detail:find("Region", 1, true) == nil, "Test provider: " .. reports[1].results[1].detail)
+        TestRunner:assertTrue(reports[1].results[1].detail:find("region", 1, true) == nil, "Test Model: " .. reports[1].results[1].detail)
     end)
     ConfigHelper.setFileProviderSettings(nil)
     configuration.provider_settings = nil
@@ -305,7 +302,7 @@ local function withStore(fn)
     if not ok then error(err, 0) end
 end
 
--- ------------------------------------------------------------------ Test provider
+-- ------------------------------------------------------------------ Test Model
 -- What is asked and what the answers mean is test_provider_probe's; here, that the
 -- requests go out one at a time behind one message for each thing that is tried, and
 -- what becomes of what was found.
@@ -339,12 +336,12 @@ local function lineOf(report, label)
     error("no line " .. label)
 end
 
-TestRunner:test("Test provider: one request at a time, one message for each thing that is tried", function()
+TestRunner:test("Test Model: one request at a time, one message for each thing that is tried", function()
     reset()
     RateLimits.forget("custom_stub", "stub-model")
     withStore(function()
         local p = plugin()
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         local order, messages, i = {}, {}, 0
         while #reports == 0 do
             i = i + 1
@@ -361,11 +358,14 @@ TestRunner:test("Test provider: one request at a time, one message for each thin
         TestRunner:assertEqual(#messages, 6, "a message for each thing, not for each request")
         local shown = 0
         for _idx, w in ipairs(ui.shown) do
-            if tostring(w.text):find("^Testing ") then shown = shown + 1 end
+            if tostring(w.text):find("Testing stub-model\n", 1, true) then shown = shown + 1 end
         end
         TestRunner:assertEqual(shown, 6, "which stays up between them (no flash)")
-        TestRunner:assertTrue(messages[1]:find("^Testing 1/6: Answers") ~= nil, messages[1])
-        TestRunner:assertTrue(messages[6]:find("^Testing 6/6: Pictures") ~= nil, messages[6])
+        TestRunner:assertEqual(messages[1]:match("^[^\n]+\n[^\n]+"), "Testing stub-model\n1 of 6: Answers")
+        TestRunner:assertTrue(messages[1]:find("It answers", 1, true) == nil, "nothing is known yet: " .. messages[1])
+        TestRunner:assertTrue(messages[2]:find("It answers: your key and the address work.\nTap to stop; the results so far are shown.\n\n"
+            .. "Testing stub-model\n2 of 6: Streaming", 1, true) == 1, "from then on what most tests are for: " .. messages[2])
+        TestRunner:assertTrue(messages[6]:find("6 of 6: Pictures", 1, true) ~= nil, messages[6])
         TestRunner:assertEqual(#ui.stack, 0, "the last message is closed")
         local r = reports[1]
         TestRunner:assertEqual(r.model, "stub-model")
@@ -387,12 +387,12 @@ TestRunner:test("Test provider: one request at a time, one message for each thin
     end)
 end)
 
-TestRunner:test("Test provider: the report in the reader's words", function()
+TestRunner:test("Test Model: the report in the reader's words", function()
     reset()
     withStore(function()
         local p = plugin()
         p.showProviderTestReport = AskGPT.showProviderTestReport
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         for i = 1, 12 do serve(i) end
         TestRunner:assertEqual(topText(), table.concat({
             "Test results: Stub",
@@ -413,41 +413,76 @@ TestRunner:test("Test provider: the report in the reader's words", function()
     end)
 end)
 
-TestRunner:test("Test provider: a refused key ends it at the first step, and nothing is kept", function()
+TestRunner:test("Test Model: a refused key ends it at the first step, and nothing is kept", function()
     reset()
     withStore(function()
         local p = plugin()
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         answer(1, 401, '{"error":{"message":"bad key"}}')
         TestRunner:assertEqual(#sent, 1, "nothing more is sent")
         TestRunner:assertEqual(#reports, 1)
         TestRunner:assertEqual(reports[1].results[1].ok, false)
         TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
-        TestRunner:assertEqual(reports[1].closing, nil, "nothing follows from it")
+        TestRunner:assertEqual(reports[1].closing, "", "nothing follows from it")
         TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
         TestRunner:assertEqual(#ui.stack, 0)
     end)
 end)
 
-TestRunner:test("Test provider: a tap on the message stops the test, and nothing is kept", function()
+TestRunner:test("Test Model: a tap on the message stops the test; what its whole parts found is shown and kept", function()
     reset()
     withStore(function()
         local p = plugin()
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         serve(1)
         serve(2)
-        TestRunner:assertTrue(topText():find("^Testing 3/6: ") ~= nil, topText())
+        TestRunner:assertTrue(topText():find("3 of 6: ", 1, true) ~= nil, topText())
         serve(3)  -- (the second request behind this message)
         tapMessage(ui:top())
         TestRunner:assertTrue(sent[4].cancelled, "the running request is stopped")
         TestRunner:assertEqual(#sent, 4, "nothing more is sent")
-        TestRunner:assertEqual(#reports, 0, "and there is no report")
-        TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
         TestRunner:assertEqual(#ui.stack, 0)
+        TestRunner:assertEqual(#reports, 1, "what is known by then")
+        local lines = {}
+        for i, line in ipairs(reports[1].results) do lines[i] = line.label .. ": " .. tostring(line.ok) end
+        TestRunner:assertEqual(table.concat(lines, ", "), "Answers: true, Streaming: true")
+        TestRunner:assertEqual(reports[1].closing, "You stopped the test here: the rest was not tried.\n"
+            .. "KOAssistant keeps this for this model and asks it accordingly from now on.")
+        local tested = ModelOverrides.tested("custom_stub", "stub-model")
+        TestRunner:assertTrue(tested ~= nil and tested.temperature == true, "kept")
+        TestRunner:assertEqual(tested.reasoning, nil, "nothing of the part it was in the middle of")
+        TestRunner:assertEqual(tested.efforts, nil)
     end)
 end)
 
-TestRunner:test("Test provider: the pause of a busy server is waited for behind the message, and a tap ends it", function()
+TestRunner:test("Test Model: stopped before the first answer it ends without a word", function()
+    reset()
+    withStore(function()
+        local p, back = plugin(), 0
+        p:testModel("custom_stub", "stub-model", { on_close = function() back = back + 1 end })
+        tapMessage(ui:top())
+        TestRunner:assertTrue(sent[1].cancelled)
+        TestRunner:assertEqual(#reports, 0, "nothing is known: no report")
+        TestRunner:assertEqual(#ui.stack, 0)
+        TestRunner:assertEqual(back, 1, "the window it was started from is back")
+        TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
+    end)
+end)
+
+TestRunner:test("Test Model: the window it was started from comes back once the report is closed, and never before", function()
+    reset()
+    withStore(function()
+        local p, back = plugin(), 0
+        p.showProviderTestReport = AskGPT.showProviderTestReport
+        p:testModel("custom_stub", "stub-model", { on_close = function() back = back + 1 end })
+        for i = 1, 12 do serve(i) end
+        TestRunner:assertEqual(back, 0, "the report is up")
+        tapMessage(ui:top())
+        TestRunner:assertEqual(back, 1)
+    end)
+end)
+
+TestRunner:test("Test Model: the pause of a busy server is waited for behind the message, and a tap ends it", function()
     reset()
     local waiting, stopped = {}, {}
     local real_in, real_un = UIManager.scheduleIn, UIManager.unschedule
@@ -455,12 +490,12 @@ TestRunner:test("Test provider: the pause of a busy server is waited for behind 
     UIManager.unschedule = function(_um, fn) stopped[#stopped + 1] = fn end
     local ok, err = pcall(withStore, function()
         local p = plugin()
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         waiting = {}
         answer(1, 429, '{"error":{"message":"Rate limit reached. Please try again in 6s"}}')
         TestRunner:assertEqual(#sent, 1, "not sent again yet")
         TestRunner:assertEqual(waiting[1] and waiting[1].seconds, 6, "in the time the server named")
-        TestRunner:assertTrue(topText():find("^Testing 1/6: ") ~= nil, "the message is still up: " .. topText())
+        TestRunner:assertTrue(topText():find("1 of 6: ", 1, true) ~= nil, "the message is still up: " .. topText())
         waiting[1].fn()
         TestRunner:assertEqual(#sent, 2, "then the same question once more")
         TestRunner:assertEqual(askedBy(sent[2]), "easy")
@@ -470,17 +505,17 @@ TestRunner:test("Test provider: the pause of a busy server is waited for behind 
         tapMessage(ui:top())
         TestRunner:assertEqual(stopped[#stopped], waiting[1].fn, "a tap during the pause takes the request off")
         TestRunner:assertEqual(#sent, 3)
-        TestRunner:assertEqual(#reports, 0)
+        TestRunner:assertEqual(#reports, 1, "what the first part found is shown")
     end)
     UIManager.scheduleIn, UIManager.unschedule = real_in, real_un
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("Test provider: a request that cannot be sent is a line of the report, never a silent stop", function()
+TestRunner:test("Test Model: a request that cannot be sent is a line of the report, never a silent stop", function()
     reset()
     withStore(function()
         local p = plugin()
-        p:testProvider("custom_stub")
+        p:testModel("custom_stub", "stub-model")
         local real = BaseHandler.fetchAsync
         BaseHandler.fetchAsync = function()
             BaseHandler.fetchAsync = real
@@ -489,7 +524,7 @@ TestRunner:test("Test provider: a request that cannot be sent is a line of the r
         serve(1)
         TestRunner:assertEqual(#sent, 2, "the second sent nothing; the third is out")
         TestRunner:assertEqual(askedBy(sent[2]), "levels")
-        TestRunner:assertTrue(topText():find("^Testing 3/6: ") ~= nil, topText())
+        TestRunner:assertTrue(topText():find("3 of 6: ", 1, true) ~= nil, topText())
         while #reports == 0 do serve(#sent) end
         local second = lineOf(reports[1], "Streaming")
         TestRunner:assertEqual(second.ok, false)
@@ -498,34 +533,116 @@ TestRunner:test("Test provider: a request that cannot be sent is a line of the r
     end)
 end)
 
--- The Setup Wizard offers it at whatever provider a new reader picked: at Claude, Gemini,
--- Perplexity and Ollama its button used to say that the test does not cover them
-TestRunner:test("Test provider: every provider has it but the OpenAI Subscription", function()
+-- It stands on Model & Keys, in the Setup Wizard and on every model's long press, so there
+-- is no provider it has nothing for: at Claude, Gemini, Perplexity and Ollama the wizard's
+-- button used to say that the test does not cover them
+TestRunner:test("Test Model: every provider has it, and the first request is about the model it was started from", function()
     local ConfigHelper = require("koassistant.core.config_helper")
-    local function has(id, url)
-        url = url or ConfigHelper.chatUrl(id, {})
-        return AskGPT.providerSupportsTest({ getProviderDescriptor = function()
-            return url and { id = id, base_url = url } or nil
-        end }, id)
-    end
-    TestRunner:assertEqual(has("custom_lab", "http://127.0.0.1:1/api"), true, "a server of the reader's own, whatever its address")
-    for _idx, provider in ipairs(require("koassistant.request.model_lists").getAllProviders()) do
-        TestRunner:assertEqual(has(provider), provider ~= "openai_codex", provider)
-    end
-    for _idx, choice in ipairs(require("koassistant.ui.setup_wizard").PROVIDER_CHOICES) do
-        TestRunner:assertEqual(has(choice.id), true, "the Setup Wizard's " .. choice.id)
-    end
-    TestRunner:assertEqual(has("gone"), false, "a provider that is no more")
+    local ModelLists = require("koassistant.request.model_lists")
+    withStore(function()
+        for _idx, id in ipairs(ModelLists.getAllProviders()) do
+            reset()
+            local model = ModelLists[id][#ModelLists[id]]
+            local p, subscription = plugin({ id = id, base_url = ConfigHelper.chatUrl(id, {}), model = model }), nil
+            p.testSubscription = function(_self, provider, name) subscription = provider.id .. " " .. name end
+            p:testModel(id, model)
+            if id == "openai_codex" then
+                TestRunner:assertEqual(subscription .. " / " .. #sent, "openai_codex " .. model .. " / 0", "signed in, not by a key")
+            else
+                TestRunner:assertEqual(#sent, 1, id .. ": " .. topText())
+                TestRunner:assertTrue((sent[1].url .. sent[1].opts.body):find(model, 1, true) ~= nil, id .. ": about " .. model)
+            end
+        end
+    end)
+    reset()
+    local gone = plugin()
+    gone.getProviderDescriptor = function() return nil end
+    gone:testModel("gone", "m")
+    TestRunner:assertEqual(#sent + #ui.stack, 0, "a provider that is no more")
 end)
 
-TestRunner:test("Test provider at Ollama: no key is asked for, and it is asked in its own format", function()
+TestRunner:test("Test Model on Model & Keys: the model in use; with none, or a retired one, what a chat would do", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.getCurrentProvider, p.getCurrentModel = function() return "custom_stub" end, function() return "in-use" end
+        p:testModelInUse()
+        TestRunner:assertTrue(sent[1].opts.body:find('"in-use"', 1, true) ~= nil, sent[1].opts.body)
+        reset()
+        p.getCurrentModel = function() return "" end
+        local back = 0
+        p:testModelInUse()
+        TestRunner:assertEqual(#sent, 0)
+        TestRunner:assertEqual(topText(), "There is no model to test yet.\n\nPick one in Settings → Model & Keys → Model → Stub first.")
+        reset()
+        p:testModel("custom_stub", nil, { on_close = function() back = back + 1 end })
+        tapMessage(ui:top())
+        TestRunner:assertEqual(back, 1, "the window it was started from is back")
+        -- a pick its provider retired is asked as its replacement, as every request is
+        reset()
+        local ModelLists = require("koassistant.request.model_lists")
+        local old, new
+        for id in pairs(ModelLists._retired.anthropic or {}) do
+            old, new = id, ModelLists.retiredReplacement("anthropic", id)
+            if new then break end
+        end
+        TestRunner:assertTrue(new ~= nil, "the premise: one of Claude's models is retired")
+        plugin(({ id = "anthropic", base_url = "http://127.0.0.1:1/anthropic/v1/messages", model = old })):testModel("anthropic", old)
+        TestRunner:assertTrue(sent[1].opts.body:find('"' .. new .. '"', 1, true) ~= nil, "not " .. old)
+    end)
+end)
+
+-- The OpenAI Subscription has no key and no address a request of the test's could go to: one
+-- request through the router, as a chat sends it
+TestRunner:test("Test Model at the OpenAI Subscription: one request, as a chat sends it but without the web", function()
+    reset()
+    local saved_query, asked = package.loaded["koassistant.request.gpt_query"], nil
+    package.loaded["koassistant.request.gpt_query"] = { query = function(messages, config, done) asked = { messages, config, done } end }
+    local shared = { provider = "openai", features = { enable_web_search = true, enable_streaming = true, _quick_answer_active = true,
+        default_temperature = 0.4 } }
+    for key, value in pairs(shared) do configuration[key] = value end
+    local ok, err = pcall(function()
+        local p, back = plugin({ id = "openai_codex", base_url = "https://host/codex" }), 0
+        p:testModel("openai_codex", "gpt-6-luna", { on_close = function() back = back + 1 end })
+        local config = asked[2]
+        TestRunner:assertEqual(config.provider .. " " .. config.model, "openai_codex gpt-6-luna")
+        TestRunner:assertTrue(config.enable_web_search == false and config.features.enable_web_search == false, "a short question needs no web")
+        TestRunner:assertEqual(config.features.enable_streaming, false, "nor a window")
+        TestRunner:assertTrue(config.features._quick_answer_active == nil, "nothing a run left behind")
+        TestRunner:assertEqual(config.features.default_temperature, 0.4)
+        TestRunner:assertTrue(configuration.provider == "openai" and configuration.features.enable_web_search == true,
+            "the shared configuration is as it was")
+        asked[3](true, "ok")
+        TestRunner:assertEqual(#reports, 1)
+        TestRunner:assertTrue(reports[1].results[1].ok and reports[1].results[1].detail == '"ok"')
+        asked[3](false, nil, "HTTP 401: signed out")
+        TestRunner:assertTrue(not reports[2].results[1].ok and reports[2].results[1].detail == "HTTP 401: signed out")
+        asked[3](false, nil, "Request cancelled by user.")
+        TestRunner:assertEqual(#reports, 2, "a tap on its message is no result")
+        TestRunner:assertEqual(back, 1)
+        -- signed out: said, with the place, and nothing is sent
+        reset()
+        asked = nil
+        p.isProviderConfigured = function() return false end
+        p.getProviderDescriptor = function() return { id = "openai_codex", name = "OpenAI Subscription", base_url = "x" } end
+        p:testModel("openai_codex", "gpt-6-luna")
+        TestRunner:assertEqual(asked, nil)
+        TestRunner:assertEqual(topText(), "You are not signed in to OpenAI Subscription.\n\n"
+            .. "That is done in Settings → Model & Keys → Providers & Keys → OpenAI Subscription, then test again.")
+    end)
+    for key in pairs(shared) do configuration[key] = nil end
+    package.loaded["koassistant.request.gpt_query"] = saved_query
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Test Model at Ollama: no key is asked for, and it is asked in its own format", function()
     reset()
     withStore(function()
         local real_key = BaseHandler.getApiKey
         BaseHandler.getApiKey = function() return nil end
         local ok, err = pcall(function()
             local p = plugin({ id = "ollama", base_url = "http://localhost:11434/api/chat", model = "qwen2.5:0.5b" })
-            p:testProvider("ollama")
+            p:testModel("ollama", "qwen2.5:0.5b")
             TestRunner:assertEqual(#sent, 1, topText())
             while #reports == 0 do
                 local body = json.decode(sent[#sent].opts.body)
@@ -550,19 +667,34 @@ TestRunner:test("Test provider at Ollama: no key is asked for, and it is asked i
     TestRunner:assertEqual(reports[1].results[2].ok, true, tostring(reports[1].results[2].detail))
     reset()
     local no_key = plugin({ id = "gemini", base_url = "http://127.0.0.1:1/v1beta/models", model = "gemini-4-hydrogen" })
-    local real_key = BaseHandler.getApiKey
-    BaseHandler.getApiKey = function() return nil end
-    no_key:testProvider("gemini")
-    BaseHandler.getApiKey = real_key
+    no_key.isProviderConfigured = function() return false end
+    no_key:testModel("gemini", "gemini-4-hydrogen")
     TestRunner:assertEqual(#sent, 0, "the others do need one")
-    TestRunner:assertTrue(topText():find("No API key configured", 1, true) ~= nil, topText())
+    TestRunner:assertEqual(topText(), "No API key configured for gemini.\n\n"
+        .. "Add one in Settings → Model & Keys → Providers & Keys → gemini, then test again.")
 end)
 
-TestRunner:test("Test provider: a model the plugin has tried keeps the plugin's settings", function()
+TestRunner:test("Test Model: a server that needs no key is asked without one, and the message says no word of a key", function()
+    reset()
+    withStore(function()
+        local real_key = BaseHandler.getApiKey
+        BaseHandler.getApiKey = function() return nil end
+        local ok, err = pcall(function()
+            plugin():testModel("custom_stub", "stub-model")
+            TestRunner:assertEqual(sent[1].opts.headers["Authorization"], nil)
+            serve(1)
+            TestRunner:assertTrue(topText():find("It answers: the address works.\n", 1, true) == 1, topText())
+        end)
+        BaseHandler.getApiKey = real_key
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("Test Model: a model the plugin has tried keeps the plugin's settings", function()
     reset()
     withStore(function()
         local p = plugin(QWEN)
-        p:testProvider("qwen")
+        p:testModel("qwen", QWEN.model)
         while #reports == 0 do serve(#sent) end
         TestRunner:assertEqual(#reports[1].results, 3, "answers, streaming, Text Search")
         TestRunner:assertTrue(reports[1].closing:find("stay as they are", 1, true) ~= nil, tostring(reports[1].closing))
@@ -590,7 +722,7 @@ local function notices()
     return out
 end
 
-TestRunner:test("Fetch models: what the list states goes to the picker, and a tap keeps it for the model added", function()
+TestRunner:test("All Models at…: what the list states goes to the picker, and a tap keeps it for the model added", function()
     reset()
     withStore(function()
         local p = plugin(OPENROUTER)
@@ -622,7 +754,7 @@ TestRunner:test("Fetch models: what the list states goes to the picker, and a ta
     end)
 end)
 
-TestRunner:test("Fetch models: Add all keeps what the list states of the models it added", function()
+TestRunner:test("All Models at…: Add all keeps what the list states of the models it added", function()
     reset()
     withStore(function()
         local p = plugin(OPENROUTER)
@@ -932,31 +1064,19 @@ TestRunner:test("a pick: an answer that cannot be read changes nothing and says 
     end
 end)
 
-TestRunner:test("Refresh model capabilities: the list again, kept for the custom models it names", function()
+TestRunner:test("All Models at…: the models the reader added are kept from the list at once, as it is now", function()
     reset()
     withStore(function()
-        local p = plugin(OPENROUTER)
-        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3", "newlab/gone", "meta-llama/llama-3.3-70b-instruct" })
-        TestRunner:assertEqual(#sent, 1, "one request: the list")
-        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/openrouter/v1/models")
+        ModelOverrides.recordStated("openrouter", { ["nvidia/nemotron-3-ultra-550b-a55b"] = { context = 5 } })
+        local p = plugin({ id = "openrouter", base_url = OPENROUTER.base_url,
+            custom_models = { "nvidia/nemotron-3-ultra-550b-a55b", "newlab/gone", "rekaai/reka-edge" } })
+        p:startFetchModels("openrouter")
         TestRunner:assertEqual(sent[1].opts.redirect, false, "which follows no redirect")
-        TestRunner:assertTrue(topText():find("^Fetching model list") ~= nil, "behind the message that moves: " .. topText())
         answer(1, 200, fixtureText("openrouter.json"))
-        TestRunner:assertEqual(#ui.stack, 1, "the message is closed, the result is up")
-        TestRunner:assertEqual(topText(), "Capabilities updated for 2 of 3 model(s)", "how many the list named")
-        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "moonshotai/kimi-k3") ~= nil)
-        TestRunner:assertEqual(ModelOverrides.stated("openrouter", "meta-llama/llama-3.3-70b-instruct").reasoning, false)
+        local kept = ModelOverrides.stated("openrouter", "nvidia/nemotron-3-ultra-550b-a55b")
+        TestRunner:assertEqual(kept and kept.context, 262144, "what an older list said of it is written over")
+        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "rekaai/reka-edge") ~= nil, "each of them")
         TestRunner:assertEqual(ModelOverrides.stated("openrouter", "newlab/gone"), nil, "a model the list lacks keeps none")
-        reset()
-        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3" })
-        answer(1, 503, "busy")
-        TestRunner:assertTrue(topText():find("Could not fetch models: HTTP 503", 1, true) ~= nil,
-            "a list that cannot be fetched says why: " .. topText())
-        reset()
-        p:refreshStatedFacts("openrouter", { "moonshotai/kimi-k3" })
-        tapMessage(ui:top())
-        TestRunner:assertTrue(sent[1].cancelled, "a tap on the message stops it")
-        TestRunner:assertEqual(#ui.stack, 0, "and nothing is shown")
     end)
 end)
 
@@ -1005,9 +1125,7 @@ TestRunner:test("the reasoning pages: the reader's own servers and models too, w
 end)
 
 TestRunner:test("neither flow holds the loop for a request", function()
-    -- the list's fetch is one function: Fetch models and Refresh model
-    -- capabilities both go through it
-    for _idx, name in ipairs({ "fetchModelListAsync", "testProvider" }) do
+    for _idx, name in ipairs({ "fetchModelListAsync", "testModel" }) do
         local body = cut(name)
         TestRunner:assertTrue(body:find("fetchAsync", 1, true) ~= nil, name .. " hands its requests to the fetch off the loop")
         TestRunner:assertTrue(body:find("fetchInSubprocess", 1, true) == nil and body:find("fetchProviderModels", 1, true) == nil,
@@ -1015,12 +1133,10 @@ TestRunner:test("neither flow holds the loop for a request", function()
         TestRunner:assertTrue(body:find('require("koassistant.ui.waiting").message{', 1, true) ~= nil,
             name .. " waits behind the message that moves")
     end
-    for _idx, name in ipairs({ "startFetchModels", "refreshStatedFacts" }) do
-        local body = cut(name)
-        TestRunner:assertTrue(body:find("self:fetchModelListAsync(", 1, true) ~= nil, name .. " asks through the one fetch")
-        TestRunner:assertTrue(body:find("fetchInSubprocess", 1, true) == nil and body:find("fetchProviderModels", 1, true) == nil,
-            name .. " sends none while the loop waits")
-    end
+    local start = cut("startFetchModels")
+    TestRunner:assertTrue(start:find("self:fetchModelListAsync(", 1, true) ~= nil, "All Models at… asks through the one fetch")
+    TestRunner:assertTrue(start:find("fetchInSubprocess", 1, true) == nil and start:find("fetchProviderModels", 1, true) == nil,
+        "and sends none while the loop waits")
     -- a model's own entry, read at a pick: off the loop too, and behind no
     -- message (the pick itself is done; a failure says nothing)
     local read = cut("readStatedFacts")
@@ -1031,9 +1147,9 @@ end)
 
 -- ------------------------------------------------------------------ what refusals taught (B953)
 -- A provider's refusal of a setting is kept per model (ModelOverrides.learned,
--- tests/unit/test_setting_refusal.lua). The provider's model menu lists what
--- was kept and forgets it: the one way back in the app.
-TestRunner:test("Forget refused settings: what was learned, in words, and a question before it is forgotten", function()
+-- tests/unit/test_setting_refusal.lua). The provider's page lists what was
+-- kept and forgets it: the one way back in the app.
+TestRunner:test("Forget Refused Settings: what was learned, in words, and a question before it is forgotten", function()
     reset()
     withStore(function()
         ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { can_disable = false, efforts = { "low", "high" } })
@@ -1100,7 +1216,7 @@ end)
 -- What this lesson does (the running count of a Claude 5.6 model's thinking, asked
 -- for no more) is test_setting_refusal's; here, that the reader can see it and take
 -- it back like the others.
-TestRunner:test("Forget refused settings: a model that no longer sends a running count of its thinking", function()
+TestRunner:test("Forget Refused Settings: a model that no longer sends a running count of its thinking", function()
     reset()
     withStore(function()
         ModelOverrides.recordLearned("anthropic", "claude-sonnet-5-6", { thinking_count = false })
@@ -1112,7 +1228,7 @@ TestRunner:test("Forget refused settings: a model that no longer sends a running
     end)
 end)
 
-TestRunner:test("Forget refused settings: a long list names six models and counts the rest", function()
+TestRunner:test("Forget Refused Settings: a long list names six models and counts the rest", function()
     reset()
     withStore(function()
         for i = 1, 8 do
@@ -1128,56 +1244,11 @@ TestRunner:test("Forget refused settings: a long list names six models and count
     end)
 end)
 
-TestRunner:test("the model menu lists the model a server of the reader's own was set up with", function()
-    -- the list's own lines of buildModelMenu
-    local block = cutPage("buildModelMenu"):match("\n(  local all_models = {}\n.-)\n  if provider == \"ollama\" then\n    %-%- Keep the SELECTED")
-    TestRunner:assertTrue(block ~= nil, "buildModelMenu has the list's block, before Ollama's own")
-    local build = assert(load("local is_custom_provider, system_default, custom_models, models = ...\n" .. block
-        .. "\nreturn all_models", "=the list (cut)"))
-    local function rows(...)
-        local out = {}
-        for i, m in ipairs(build(...)) do out[i] = (m.is_custom and "* " or "") .. m.name end
-        return table.concat(out, ", ")
-    end
-    TestRunner:assertEqual(rows(true, "llama-at-home", { "lab/b" }, {}), "llama-at-home, * lab/b",
-        "after another model was added there is a way back to it")
-    TestRunner:assertEqual(rows(true, "llama-at-home", {}, {}), "llama-at-home", "and it is there from the start")
-    TestRunner:assertEqual(rows(true, "lab/b", { "lab/a", "lab/b" }, {}), "* lab/a, * lab/b", "added too: one row, where it was")
-    TestRunner:assertEqual(rows(true, "", { "lab/a" }, {}), "* lab/a", "none was typed in")
-    TestRunner:assertEqual(rows(false, "gpt", { "mine" }, { "gpt", "mini" }), "* mine, gpt, mini", "a built-in provider's as before")
-end)
-
-TestRunner:test("the model menu shows the row while there is a lesson, and only then", function()
-    -- the row's own lines of buildModelMenu, run on a stand-in menu
-    local body = cutPage("buildModelMenu")
-    local row = body:match("\n(    local taught = #require%(\"koassistant%.request%.model_overrides\"%)%.learnedModels%(provider%)\n"
-        .. ".-\n    end)\n    %-%- Tier GUI")
-    TestRunner:assertTrue(row ~= nil, "buildModelMenu has the row's block, before Model tiers")
-    local build = assert(load("local items, provider, self_ref, menuRefresher, T, _ = ...\n" .. row, "=the row (cut)"))
-    local function rowsFor(provider)
-        local items, asked = {}, {}
-        build(items, provider, { showRefusedSettings = function(_self, id, refresh) asked[#asked + 1] = { id, refresh } end },
-            function(menu) return "refresh of " .. tostring(menu) end, T, _)
-        return items, asked
-    end
-    withStore(function()
-        TestRunner:assertEqual(#rowsFor("openrouter"), 0, "nothing learned: no row")
-        ModelOverrides.recordLearned("openrouter", "newlab/reasoner-1", { can_disable = false })
-        ModelOverrides.recordLearned("openrouter", "claude-listed", { temperature = false })
-        local items, asked = rowsFor("openrouter")
-        TestRunner:assertEqual(#items, 1, "one row")
-        TestRunner:assertEqual(items[1].text, "Forget refused settings (2)...", "which counts the models")
-        TestRunner:assertEqual(items[1].keep_menu_open, true, "the menu stays open under the question")
-        items[1].callback("the menu")
-        TestRunner:assertEqual(asked[1][1], "openrouter", "the question is about this provider")
-        TestRunner:assertEqual(asked[1][2], "refresh of the menu", "and a forget builds the menu again")
-        TestRunner:assertEqual(#rowsFor("anthropic"), 0, "another provider's menu has none")
-    end)
-end)
-
 -- everything replaced goes back: one Lua process runs the whole suite
 BaseHandler.fetchAsync, BaseHandler.fetchInSubprocess, BaseHandler.getApiKey = saved_async, saved_sync, saved_key
+UIManager.nextTick = saved_next_tick
 ModelOverrides._user, ModelOverrides._derived = saved_user, saved_derived
 ui:restore()
+package.loaded["koassistant.ui.provider_pages"] = nil  -- (it holds the windows this file had)
 
 return TestRunner:summary()

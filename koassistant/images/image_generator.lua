@@ -81,7 +81,7 @@ local _ = require("koassistant.core.gettext")
 local T = ffiutil.template
 
 --- Where one of the settings is, for a text that sends the reader there.
-local function settingPath(id) return require("koassistant.ui.settings_schema").pathOf(id) end
+local function settingPath(...) return require("koassistant.ui.settings_schema").pathOf(...) end
 
 local ImageGenerator = {}
 
@@ -172,11 +172,11 @@ local function httpOrigin(url)
 end
 
 --- A custom provider's image endpoint (B845, PR #130): the OpenAI-style
---- images route beside the chat route the reader typed for it
---- (".../v1/chat/completions" or ".../v1" give ".../v1/images/generations"),
---- so the key is only ever sent to the server it was entered for. nil for an
---- id that is no custom provider, and for an address that gives no such route
---- (a query string, a path that ends elsewhere, an address httpOrigin
+--- images route beside its chat route (ConfigHelper.serverChatUrl, from the
+--- address the reader typed: ".../v1/chat/completions", ".../v1" and the bare
+--- server give ".../v1/images/generations"), so the key is only ever sent to the
+--- server it was entered for. nil for an id that is no custom provider, and for
+--- an address that gives no such route (a query string, an address httpOrigin
 --- refuses). Pure.
 --- @return table|nil { url, key_header, open = true, key_required, custom_provider (its settings entry),
 ---   origin, origin_key }
@@ -186,15 +186,12 @@ function ImageGenerator.customEndpoint(provider, features)
     for _idx, entry in ipairs(type(features) == "table" and type(features.custom_providers) == "table"
             and features.custom_providers or {}) do
         if type(entry) == "table" and entry.id == provider and type(entry.base_url) == "string" then
-            local url = entry.base_url:match("^%s*(.-)%s*$"):gsub("/+$", "")
+            local url = require("koassistant.core.config_helper").serverChatUrl(entry.base_url):gsub("/+$", "")
             local origin, origin_key = httpOrigin(url)
             if origin and not url:find("[?#]") then
-                local root, count = url:gsub("/chat/completions$", "")
-                if count > 0 or url:match("/v1$") then
-                    return { url = root .. "/images/generations", key_header = "Authorization",
-                        open = true, key_required = entry.api_key_required ~= false,
-                        custom_provider = entry, origin = origin, origin_key = origin_key }
-                end
+                return { url = url:gsub("/chat/completions$", "") .. "/images/generations", key_header = "Authorization",
+                    open = true, key_required = entry.api_key_required ~= false,
+                    custom_provider = entry, origin = origin, origin_key = origin_key }
             end
         end
     end
@@ -474,8 +471,8 @@ end
 --- answer decides who is billed. `choices` = askChoices' rows; one without a
 --- key is worded as in every list of providers and opens the key's box first,
 --- and a key saved there is the pick. The Provider list's last row follows
---- them, Another provider… (the reader's other providers and Add custom
---- provider...: ImageOptions.pickOther; with a plugin to show it through).
+--- them, Another provider… (the reader's other providers and Your Own Server
+--- or Service…: ImageOptions.pickOther; with a plugin to show it through).
 --- That list, or the key's box, closed without a pick comes back here.
 --- on_pick(provider) after a pick; Cancel and a tap outside save nothing, so
 --- the next tap asks again (opts.on_cancel: what to go back to then).
@@ -2063,7 +2060,8 @@ function ImageGenerator.replicateHint(code)
     code = tonumber(code)
     local hint
     if code == 401 then
-        hint = T(_("Replicate did not accept the API token. Check it under %1 → Replicate."), settingPath("api_keys"))
+        hint = T(_("Replicate did not accept the API token. Check it in %1."),
+            settingPath("api_keys", require("koassistant.request.model_lists").providerName("replicate")))
     elseif code == 404 then
         hint = _("Replicate has nothing at this model's address. Check the model ID (owner/name).")
     elseif code == 500 then

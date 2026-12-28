@@ -23,7 +23,7 @@
 --
 -- The plugin uses the first key in the list unless you pick another one.
 -- To see all your keys and pick which one is used, open:
---     Settings > Model & Keys > API Keys & Auth > (tap the provider)
+--     Settings > Model & Keys > Providers & Keys > (tap the provider) > API Key
 -- Keys entered inside the app take priority over keys from this file.
 --
 -- If you only have one key per provider, ignore all of this: keep writing
@@ -67,7 +67,7 @@ return {
     openrouter = "YOUR_OPENROUTER_API_KEY",
 
     -- Amazon Bedrock API key (a Bedrock API key, not an AWS access key; the
-    -- region is a setting: Settings > Model & Keys > Provider Settings)
+    -- region is a setting: Settings > Model & Keys > Providers & Keys > Amazon Bedrock)
     -- Get from: https://console.aws.amazon.com/bedrock/ (API keys)
     bedrock = "YOUR_BEDROCK_API_KEY",
 
@@ -87,14 +87,14 @@ return {
     -- Get from: https://modelstudio.console.alibabacloud.com/ (International, the default)
     --       or: https://dashscope.console.aliyun.com/ (China)
     -- Keys are NOT interchangeable between regions: pick the matching one in
-    -- Settings > Model & Keys > Provider Settings > Qwen Region.
+    -- Settings > Model & Keys > Providers & Keys > Qwen > Region.
     qwen = "YOUR_QWEN_API_KEY",
 
     -- Kimi/Moonshot API key
     -- Get from: https://platform.kimi.ai/ (International, the default)
     --       or: https://platform.moonshot.cn/ (China)
     -- Keys are NOT interchangeable between the two platforms — pick the
-    -- matching region in Settings > Model & Keys > Provider Settings > Kimi Region.
+    -- matching region in Settings > Model & Keys > Providers & Keys > Kimi > Region.
     kimi = "YOUR_KIMI_API_KEY",
 
     -- Together AI API key

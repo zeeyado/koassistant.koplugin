@@ -33,7 +33,7 @@ The test suite must run from within a **KOReader installation** where KOAssistan
 2. **Clone KOAssistant** from GitHub (release zips don't include tests)
 3. **Copy to plugins folder** or create a symlink
 4. **Launch KOReader once** to create the settings file
-5. **Add your API keys** via Settings → Model & Keys → API Keys & Auth (or create `apikeys.lua`)
+5. **Add your API keys** via Settings → Model & Keys → Providers & Keys → Add Provider… (or create `apikeys.lua`)
 6. **Run tests** from the plugin directory
 
 **Pro tip:** If you already have KOAssistant configured on your e-reader, use [Backups and Updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates) to export your settings and import them on your computer.
@@ -301,7 +301,7 @@ The 104 files, with what each one pins:
 - `test_pinned_manager_parity.lua` - pinned save/load long-string round-trip against adversarial content
 - `test_prompt_building.lua` - MessageBuilder, ContextExtractor privacy gating and cache flow end to end
 - `test_prompt_chars.lua` - `RateLimits.promptChars` stays the router's own prompt-size arithmetic
-- `test_provider_probe.lua` - Test provider's steps are built by the provider's own handler: DeepSeek and Kimi tool steps switch thinking off, OpenAI and xAI tool steps take the Responses endpoint, web search stays off, the region and a configuration.lua base_url reach the probe
+- `test_provider_probe.lua` - Test Model's steps are built by the provider's own handler: DeepSeek and Kimi tool steps switch thinking off, OpenAI and xAI tool steps take the Responses endpoint, web search stays off, the region and a configuration.lua base_url reach the probe
 - `test_provider_regions.lua` - the Z.AI, Qwen and Kimi region settings reach the wire; a configuration.lua `base_url` still wins; every built-in keeps its default URL
 - `test_quick_preset_forces.lua` - `Dialogs.quickPresetForces`, the quick-preset facet-off rule
 - `test_quick_reply_overrides.lua` - reply-time re-derivation of web / tools / model / reasoning from the Quick baseline
@@ -496,7 +496,7 @@ sudo luarocks install dkjson
 1. **Configure API keys** - Test suite uses API keys from two sources (same priority as plugin):
 
    **Option A: GUI-entered keys** (recommended for regular users)
-   - Keys entered via Settings → Model & Keys → API Keys & Auth in KOReader
+   - Keys entered via Settings → Model & Keys → Providers & Keys in KOReader
    - Automatically used by test suite/web inspector
    - **Highest priority** (overrides apikeys.lua)
 
@@ -734,8 +734,8 @@ Desktop KOReader:
 
 1. Settings > Answer Windows > Streaming > **Enable Streaming** OFF. The decode being tested
    lives in the NON-streaming path; with streaming on the request never reaches it.
-2. Settings > Model & Keys > Model > Add custom provider, base URL
-   `http://127.0.0.1:8766/v1/chat/completions`, no API key, any model id.
+2. Settings > Model & Keys > Providers & Keys > Add Provider… > Your Own Server or Service… > Another Server or Service…, address
+   `127.0.0.1:8766`, any model id; then turn API Key Required off on its page.
 3. Run any action nine times against `--cycle`, one per shape.
 
 Expect, in order: `empty`, `headers-only`, `whitespace` and `hangup` say "Empty response
@@ -786,15 +786,15 @@ marker on a 413 and on a 200 SSE stream, parent-side sizing, the capped request 
 On macOS this exercises the http.request path (the one devices use); the macOS raw-SSL
 path is covered by any real https request on the desktop build.
 
-Desktop KOReader: Settings > Model & Keys > Model > Add custom provider, base URL
-`http://127.0.0.1:8765/v1/chat/completions`, no API key, any model id. Then:
+Desktop KOReader: Settings > Model & Keys > Providers & Keys > Add Provider… > Your Own Server or Service… > Another Server or Service…, address
+`127.0.0.1:8765`, any model id, and API Key Required off on its page. Then:
 
 1. Send any chat. Stub log: first request `REFUSE` (max_tokens 32768), second `ok`
    with a budget near 7,500. Plugin log (Console Debug on): "per-minute allowance 8000
    refused budget 32768 - resending at N".
 2. Send another chat. Stub log: `ok` on the FIRST try; plugin log: "answer budget capped
    to N by the plan's per-minute allowance 8000".
-3. Run "Test provider" on a fresh session, then send a chat: no refusal at all (the
+3. Run "Test Model" on a fresh session, then send a chat: no refusal at all (the
    probe learned the plan). Plugin log: "test probe learned per-minute allowance 8000".
 4. Paste ~40K characters into a chat: one refusal, no resend, and the error dialog says
    the request itself is larger than the allowance (scope advice), staying on screen.

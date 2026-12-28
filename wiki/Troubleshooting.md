@@ -85,26 +85,26 @@ Every window stays in your view mode whatever the language; plain text is your c
 
 ## "No API key found"
 
-Add the key for the selected provider in **Settings → Model & Keys → API Keys & Auth** or in `apikeys.lua`. A key still set to a placeholder from `apikeys.lua.sample` (such as `YOUR_GEMINI_API_KEY`) counts as no key. Pasted keys are cleaned on read: spaces, line breaks (including one in the middle of the key, which is how a key copied from a wrapped text file usually fails) and invisible characters are dropped, so a key saved with them starts working without re-entering it; saving a key in Settings says how many stray characters it removed.
+Add the key for the selected provider in **Settings → Model & Keys → Providers & Keys** or in `apikeys.lua`. A key still set to a placeholder from `apikeys.lua.sample` (such as `YOUR_GEMINI_API_KEY`) counts as no key. Pasted keys are cleaned on read: spaces, line breaks (including one in the middle of the key, which is how a key copied from a wrapped text file usually fails) and invisible characters are dropped, so a key saved with them starts working without re-entering it; saving a key in Settings says how many stray characters it removed.
 
-Once any provider has a key, the provider pickers (inside the **Settings → Model & Keys → Model** row and in Quick Settings) list only the providers that have one, plus keyless ones such as Ollama and the current provider marked "(no key)"; **Show all providers** at the end of the list shows the rest. A provider missing from the list has no key yet.
+The lists of providers (**Settings → Model & Keys → Model**, Quick Settings, **More models…**) show only the ones you have set up, plus Ollama, which needs no key, and the current provider, marked "(no key)" when it has none. One that is missing has no key yet: add it under **Settings → Model & Keys → Providers & Keys → Add Provider…**.
 
 ## "API key not valid"
 
 The provider did not recognize the key it was sent. Under such an error, KOAssistant names the key that was sent: its name if you gave it one, whether it was added in the app or comes from `apikeys.lua`, its first 3 characters and its length. Compare them with your key:
 
 - **The start differs?** A key copied from a file opened in KOReader often loses its start. KOReader's selection starts at the start of the letters and digits under your finger, and a dot, dash or underscore ends them, so a selection that does not begin on the key's first character leaves out its first few characters (the `AQ.` of a Gemini key, the `sk-` of an OpenAI key). What is left still looks like a key, so it saves without complaint. Hold the key's first character and drag to its end and check the start after pasting (the key window's gray note says the same), or tap **From a file…** in the key window: it reads the key from the text file itself, whole.
-- **Not the key you meant?** The key in use is the one marked ● in the provider's key list (**Settings → Model & Keys → API Keys & Auth**, then the provider). A key you save in the app becomes the one in use; a key you add to `apikeys.lua` does not replace one entered in the app, so tap it in the list.
-- **Made for another region?** Z.AI, Qwen, Kimi and Amazon Bedrock have a server for each region, and a key made for one region can be refused by the others. The error then names the region your request went to; pick the one your key was made for in **Settings → Model & Keys → Provider Settings**.
+- **Not the key you meant?** The key in use is the one marked ● in the provider's key list (**Settings → Model & Keys → Providers & Keys**, then the provider, then **API Key**). A key you save in the app becomes the one in use; a key you add to `apikeys.lua` does not replace one entered in the app, so tap it in the list.
+- **Made for another region?** Z.AI, Qwen, Kimi and Amazon Bedrock have a server for each region, and a key made for one region can be refused by the others. The error then names the region your request went to; pick the one your key was made for under **Region** on the provider's page (**Settings → Model & Keys → Providers & Keys**, then the provider).
 
 ## No response or a timeout
 
 1. Check the internet connection.
 2. Read the error: a provider's refusal names the provider and the model, keeps the provider's own sentence with its HTTP status (such as "HTTP 429"), and when the cause is a known one (a rate limit, an account out of credits, a request too large for the model) one tip says what to do. An error stays on screen until you tap it (cancelling a request is the one brief message); a rate limit, an overloaded model or an account out of credits comes with a **Try again** button where a retry makes sense. **Settings → Advanced → Debug → Console Debug** also writes the provider's own error text to `crash.log`.
 3. "Cannot reach https://…" means that the server gave no answer at all. The words after it say why: "host or service not provided, or not known" when the device has no internet (or the address of a server of your own is mistyped), "connection refused" when nothing answers at that address (a local server that is not running, or listens on another port), "timeout" when no answer came in time.
-4. Try **Settings → Model & Keys → Test Connection**.
+4. Try **Settings → Model & Keys → Test Model**.
 5. Be patient with very long requests: the plugin waits up to 15 minutes for the provider to send something, so a big X-Ray or a full-document run on a slow model is not cut off early.
-6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Model & Keys → Provider Settings → Content Filter**.
+6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Model & Keys → Content Filter**.
 7. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
 
 ## The e-reader goes to sleep in the middle of a long run
@@ -123,7 +123,7 @@ These can still stop until you touch the screen:
 
 - **KOReader's start.** KOReader draws nothing while it starts, so a start that takes longer than those few seconds goes on only when the device wakes. Every plugin adds a little to the start.
 - **Work in the background.** X-Ray updates while you read, checkpoint builds, AI merges and a picture or an answer sent to the background ([Background tasks](Chat-Windows#background-tasks)) go on at each page turn. For a checkpoint build, leave its window open instead: the window keeps moving.
-- **Work that holds the screen still.** An update's install, an index rebuild and Ollama's **Refresh installed models** show nothing moving while they run.
+- **Work that holds the screen still.** An update's install, an index rebuild and Ollama's **Refresh Installed Models** show nothing moving while they run.
 
 What helps is a touch: tap the screen once when a start or a wait seems stuck. KOReader's own **Keep screen on** (gear menu → Screen → Screen timeout) does not stop this sleep: on the Boox where it was tried, starts stayed as slow with it, while touching the screen during a start cut it from 30 seconds or more to about 10. A start that finishes within those few seconds is never interrupted, which is why the same device starts in 3 seconds one time and in a minute the next. Your device may have a power-saving option of its own for the app. The background is in [issue #126](https://github.com/zeeyado/koassistant.koplugin/issues/126).
 

@@ -702,7 +702,7 @@ TestRunner:test("Ollama's own word about a model on the server", function()
     end
     TestRunner:assertEqual(record({ completion = true, vision = true, tools = true }), true, "it names vision")
     TestRunner:assertEqual(record({ completion = true, tools = true }), false, "it names everything but vision")
-    TestRunner:assertEqual(record({ tools = true }), nil, "a record of Test provider says nothing of pictures")
+    TestRunner:assertEqual(record({ tools = true }), nil, "a record of Test Model says nothing of pictures")
     TestRunner:assertEqual(record({ completion = true }, 0), nil, "nor does one that was never fetched")
 end)
 

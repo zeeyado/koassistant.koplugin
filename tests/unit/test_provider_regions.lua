@@ -8,6 +8,9 @@
 -- override the user set reaches config.base_url now; every handler falls back
 -- to its own default.
 --
+-- And the address of a server of the reader's own: as typed, in every way people
+-- write one, and where its chat requests, its list of models and its test go.
+--
 -- Run: lua tests/run_tests.lua --unit
 
 local function setupPaths()
@@ -100,6 +103,62 @@ TestRunner:test("every built-in provider keeps its default URL, and the merge se
         TestRunner:assertTrue(type(url) == "string" and url:sub(1, #default) == default,
             provider .. " wire url " .. tostring(url))
     end
+end)
+
+-- A server of the reader's own (ConfigHelper.serverChatUrl)
+
+-- An address as it is typed, and where a chat request to that server goes
+local TYPED = {
+    -- one server at home, in every way its papers and readers write it
+    { "192.168.1.20:1234", "http://192.168.1.20:1234/v1/chat/completions" },
+    { "192.168.1.20:1234/", "http://192.168.1.20:1234/v1/chat/completions" },
+    { "192.168.1.20:1234/v1", "http://192.168.1.20:1234/v1/chat/completions" },
+    { "http://192.168.1.20:1234", "http://192.168.1.20:1234/v1/chat/completions" },
+    { "http://192.168.1.20:1234/v1/", "http://192.168.1.20:1234/v1/chat/completions" },
+    { " HTTP://192.168.1.20:1234/v1/chat/completions ", "http://192.168.1.20:1234/v1/chat/completions" },
+    -- and a service on the internet
+    { "api.example.com", "https://api.example.com/v1/chat/completions" },
+    { "api.example.com/v1", "https://api.example.com/v1/chat/completions" },
+    { "https://api.example.com", "https://api.example.com/v1/chat/completions" },
+    { "https://api.example.com/v1/chat/completions", "https://api.example.com/v1/chat/completions" },
+    -- without a scheme: a computer at home is asked without encryption, a service with it
+    { "localhost:8080", "http://localhost:8080/v1/chat/completions" },
+    { "desktop:1234", "http://desktop:1234/v1/chat/completions" },
+    { "Study.local:1234", "http://Study.local:1234/v1/chat/completions" },
+    { "[fd00::20]:1234", "http://[fd00::20]:1234/v1/chat/completions" },
+    { "api.example.com:8443", "https://api.example.com:8443/v1/chat/completions" },
+    { "https://192.168.1.20:1234", "https://192.168.1.20:1234/v1/chat/completions" },
+    -- a path of its own is kept, and one that says all is left as it is
+    { "https://api.example.com/openai/v2", "https://api.example.com/openai/v2/chat/completions" },
+    { "https://api.example.com/openai/chat/completions/", "https://api.example.com/openai/chat/completions/" },
+    -- what follows the ? stays behind the path
+    { "https://api.example.com/v1?version=2", "https://api.example.com/v1/chat/completions?version=2" },
+    { "api.example.com?version=2", "https://api.example.com/v1/chat/completions?version=2" },
+}
+
+TestRunner:test("an address typed for a server of one's own means the same however it is written", function()
+    for _idx, case in ipairs(TYPED) do
+        TestRunner:assertEqual(ConfigHelper.serverChatUrl(case[1]), case[2], case[1])
+        TestRunner:assertEqual(ConfigHelper.serverChatUrl(case[2]), case[2], case[1] .. ": asked again it changes nothing")
+    end
+    for _idx, none in ipairs({ "", "  ", "https://", "/v1/chat/completions" }) do
+        TestRunner:assertEqual(ConfigHelper.serverChatUrl(none), none, "names no server: " .. none)
+    end
+    TestRunner:assertEqual(ConfigHelper.serverChatUrl(nil), nil)
+end)
+
+TestRunner:test("chat requests, the list of its models and the test go to that one address", function()
+    local handler = require("koassistant.api.custom_openai")
+    local ProviderPlugin = require("provider_plugin")
+    for _idx, case in ipairs(TYPED) do
+        TestRunner:assertEqual(handler:buildRequestBody({ { role = "user", content = "hi" } },
+            { provider = "custom_example", model = "some-model", base_url = case[1], api_key = "x", features = {} }).url,
+            case[2], "a chat request, typed as " .. case[1])
+        local plugin = ProviderPlugin.new({ custom_providers = { { id = "custom_example", name = "Example", base_url = case[1] } } })
+        TestRunner:assertEqual(plugin:getProviderDescriptor("custom_example").base_url, case[2], "the list and the test, typed as " .. case[1])
+        TestRunner:assertEqual(plugin.data.features.custom_providers[1].base_url, case[1], "what was typed is what is stored")
+    end
+    ProviderPlugin.done()
 end)
 
 return TestRunner:summary()

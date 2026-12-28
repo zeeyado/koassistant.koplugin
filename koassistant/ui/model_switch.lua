@@ -6,7 +6,7 @@ The button is the `model_switch` pseudo-action (koassistant/prompts/actions.lua)
 ordered in the Highlight Menu Actions and Dictionary Popup Actions editors like
 any action; main.lua draws it. It shows your model. A tap lists your favorites
 and recent picks, then "More models…"; a pick switches your model for good
-(AskGPT:switchModel, the model menu's own switch) and the button relabels in
+(AskGPT:switchModel, as on the page Model) and the button relabels in
 place, so the menu and the selection stay open. Actions with their own model
 keep it: this changes what "your model" is, while an action's long-press menu
 runs it once on another one.
@@ -211,11 +211,11 @@ function ModelSwitch.show(plugin, on_switched, opts)
                     if on_switched then on_switched() end
                 end
             end,
-            -- Long-press: add to or remove from the favorites, as in every picker
+            -- (the window of a model's long press, as in every list of models)
             hold_callback = function()
                 UIManager:close(dialog)
-                RunOptions.toggleFavorite(plugin, entry.provider, entry.model)
-                ModelSwitch.show(plugin, on_switched, opts)
+                require("koassistant.ui.provider_pages").holdModel(plugin, entry.provider, entry.model,
+                    function() ModelSwitch.show(plugin, on_switched, opts) end)
             end,
         }})
     end

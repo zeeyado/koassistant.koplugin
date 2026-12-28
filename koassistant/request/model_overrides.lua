@@ -7,12 +7,12 @@
 --           koassistant/request/model_constraints.lua chokepoint and in ModelLists.getModelForTier.
 --   DERIVED <settings_dir>/koassistant_model_caps.lua — machine-owned cache of
 --           provider-reported metadata, per exact model id: `params` (the wire
---           parameters Ollama reports, and those Test provider recorded before
+--           parameters Ollama reports, and those Test Model recorded before
 --           v0.27; consulted AFTER the curated lists), `max_output` (learned from
 --           a refusal), `learned`
 --           (what a refusal of a setting taught: ModelOverrides.learned), `stated`
 --           (what the provider's own model list states, koassistant/request/
---           model_facts.lua) and `tested` (what Test provider found out by trying,
+--           model_facts.lua) and `tested` (what Test Model found out by trying,
 --           koassistant/api/provider_probe.lua). The last two are used for a model
 --           the plugin has not tried, BEFORE any guess from its name:
 --           ModelConstraints.statedFacts.
@@ -464,7 +464,7 @@ function ModelOverrides.recordStated(provider, facts_by_model)
     return persistDerived(derived)
 end
 
---- What Test provider found out about this exact id by trying (the fields:
+--- What Test Model found out about this exact id by trying (the fields:
 --- TESTED_FIELDS above), or nil. Whether it applies: ModelConstraints.statedFacts.
 --- @return table|nil
 function ModelOverrides.tested(provider, model)

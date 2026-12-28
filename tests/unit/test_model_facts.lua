@@ -403,7 +403,7 @@ TestRunner:test("what was read comes back from its file, every field", function(
     ModelOverrides._setDerivedForTests(false)
     if not ok then error(err, 0) end
 end)
--- What Test provider found out by trying (koassistant/api/provider_probe.lua) stands
+-- What Test Model found out by trying (koassistant/api/provider_probe.lua) stands
 -- beside what the list states, in a record of its own.
 TestRunner:test("what a test found comes back from its file, every field, beside the list's word", function()
     local saved = package.loaded["datastorage"]

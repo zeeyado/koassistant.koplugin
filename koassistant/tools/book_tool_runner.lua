@@ -1200,7 +1200,7 @@ function BookToolRunner.unavailableText(reason, provider)
         return T(_("There is no text to search here: the pages are pictures (a scan or a comic). %1 sends the picture of a page instead."),
             require("koassistant.ui.page_picker").NAME)
     end
-    return T(_("Text Search isn't available for %1.\n\nIt needs a provider and a model that can use tools (Test provider shows whether yours can)."),
+    return T(_("Text Search isn't available for %1.\n\nIt needs a provider and a model that can use tools (Test Model shows whether yours can)."),
         provider or _("this provider"))
 end
 

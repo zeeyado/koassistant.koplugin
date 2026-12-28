@@ -33,8 +33,9 @@ Usage:
 Then in KOAssistant (desktop build):
   1. Settings > Answer Windows > Streaming > Enable Streaming OFF. The crash lives in
      the NON-streaming path; with streaming on the request never reaches it.
-  2. Settings > Model & Keys > Model > Add custom provider, base URL
-     http://127.0.0.1:8766/v1/chat/completions, no API key, any model name.
+  2. Settings > Model & Keys > Providers & Keys > Add Provider… > Your Own Server or
+     Service… > Another Server or Service…, address 127.0.0.1:8766, any model name;
+     then turn API Key Required off on its page.
   3. Run any action.
 Expected per shape: "Empty response from <provider>. Please try again." for empty,
 headers-only, whitespace and hangup; "Failed to parse response from <provider>" for

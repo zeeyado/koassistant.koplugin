@@ -459,7 +459,7 @@ S.tap("Another provider…")
 do
     local rows = S.texts()
     S.check(S.top().title == "Your other providers (not tested for images):"
-        and rows[#rows] == "Close" and rows[#rows - 1] == "Add custom provider...",
+        and rows[#rows] == "Close" and rows[#rows - 1] == "Your Own Server or Service…",
         "a tap lists the reader's other providers, then the way to add one: " .. table.concat(rows, " | "))
 end
 S.shot("provider_question_others")

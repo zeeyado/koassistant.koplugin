@@ -153,7 +153,7 @@ ModelOverrides._setUserForTests(false)
 
 -- The reasoning-headroom net (dialogs.ensureReasoningHeadroom) must fire for
 -- models we do not RECOGNIZE, not just models we know reason: anything from
--- "Fetch models", any custom/local provider model, gets the passthrough profile
+-- "All Models at …", any custom/local provider model, gets the passthrough profile
 -- and reports mode "off", so a mode-only gate skipped exactly the models most
 -- likely to starve (#98). `profile.unknown` is that seam — it must be set for
 -- unrecognized models and NOT set for a curated axis="none" entry, which is a

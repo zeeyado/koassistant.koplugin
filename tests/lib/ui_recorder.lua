@@ -28,7 +28,7 @@ local Recorder = {}
 local WIDGETS = {
     "ui/widget/buttondialog", "ui/widget/inputdialog", "ui/widget/confirmbox",
     "ui/widget/multiconfirmbox", "ui/widget/infomessage", "ui/widget/notification",
-    "ui/widget/textviewer", "ui/widget/checkbutton",
+    "ui/widget/textviewer", "ui/widget/checkbutton", "ui/widget/multiinputdialog",
 }
 
 -- KOReader's dialogs that take widgets of ours under their text

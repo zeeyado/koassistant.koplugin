@@ -17,7 +17,7 @@ Wire facts (probed 2026-09-05 with a Zen key, both endpoints):
     (GLM, DeepSeek, Kimi, MiniMax, Qwen, MiMo, grok...). GPT models answer
     only on /responses and Claude/Gemini only on /messages, each a 500
     ("Internal server error") on the chat door. Those doors are v2 work
-    (docs/prompt_caching_plan.md D5); "Fetch models" imports their ids,
+    (docs/prompt_caching_plan.md D5); "All Models at…" imports their ids,
     which then fail politely.
   - A Zen key opens the Go endpoint too (kimi-k2.6 answered on
     /zen/go/v1 without a Go subscription).

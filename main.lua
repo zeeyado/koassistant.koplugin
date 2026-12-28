@@ -1923,33 +1923,36 @@ function AskGPT:saveCustomModel(provider, model)
   return true
 end
 
--- Helper: Remove a custom model for a provider
-function AskGPT:removeCustomModel(provider, model)
+--- Take models the reader added out of a provider's list again. One that no list has any
+--- more is no longer the provider's default either, nor the model in use: nothing would
+--- lead back to it.
+--- @param models table|nil  their ids; nil: every one they added there
+--- @return boolean whether any was there
+function AskGPT:removeCustomModels(provider, models)
   local features = self.settings:readSetting("features") or {}
-  if not features.custom_models or not features.custom_models[provider] then
-    return false
+  local list = features.custom_models and features.custom_models[provider]
+  if not list then return false end
+  local in_use = self:getCurrentProvider() == provider and self:getCurrentModel()
+  local gone, kept = {}, {}
+  for _idx, id in ipairs(models or list) do gone[id] = true end
+  for _idx, id in ipairs(list) do
+    if not gone[id] then kept[#kept + 1] = id end
   end
-
-  for i, existing in ipairs(features.custom_models[provider]) do
-    if existing == model then
-      table.remove(features.custom_models[provider], i)
-      self.settings:saveSetting("features", features)
-      self.settings:flush()
-
-      -- If removed model was selected, reset to effective default
-      if self:getCurrentProvider() == provider and self:getCurrentModel() == model then
-        features.model = self:getEffectiveDefaultModel(provider)
-        -- Baked a default, not a user pick: clear the explicitness flag so future
-        -- default bumps can still refresh it (defaults_propagation_plan.md §3).
-        if features.model_explicit then features.model_explicit[provider] = nil end
-        self.settings:saveSetting("features", features)
-        self.settings:flush()
-        self:updateConfigFromSettings()
-      end
-      return true
-    end
+  if #kept == #list then return false end
+  features.custom_models[provider] = kept
+  for _idx, ids in ipairs({ self:pickableModels(provider), provider == "ollama" and self:getOllamaCachedModels() or {} }) do
+    for _i, id in ipairs(ids) do gone[id] = nil end
   end
-  return false
+  local defaults = features.provider_default_models
+  if defaults and defaults[provider] and gone[defaults[provider]] then defaults[provider] = nil end
+  self.settings:saveSetting("features", features)
+  if in_use and gone[in_use] then
+    require("koassistant.request.model_lists").putInUse(features, provider, self:getEffectiveDefaultModel(provider))
+    self.settings:saveSetting("features", features)
+  end
+  self.settings:flush()
+  self:updateConfigFromSettings()
+  return true
 end
 
 -- Fetch OpenRouter's per-model metadata (supported_parameters) and record it in the
@@ -1979,7 +1982,7 @@ end
 
 -- Cached installed-model list for the ACTIVE server, or nil (never fetched /
 -- fetched from a different server). Ollama can only run PULLED models, so this
--- live list is what the model menu renders — never the curated seed array.
+-- live list is what its models are listed from — never the curated seed array.
 function AskGPT:getOllamaCachedModels()
   local features = self.settings:readSetting("features") or {}
   local cache = features.ollama_live_models
@@ -2111,9 +2114,7 @@ function AskGPT:showOllamaServerManager(on_change)
         and new_eps.active or default_root
       local mem = type(new_eps.models) == "table" and new_eps.models[root] or nil
       if type(mem) == "string" and mem ~= "" and mem ~= f.model then
-        f.model = mem
-        f.model_explicit = f.model_explicit or {}
-        f.model_explicit.ollama = true
+        require("koassistant.request.model_lists").putInUse(f, "ollama", mem, true)
         restored = mem
       end
     end
@@ -2128,7 +2129,7 @@ function AskGPT:showOllamaServerManager(on_change)
         timeout = 1.5,
       })
       -- Grab the new server's installed list right away; failure is silent
-      -- (the model menu shows its "no models listed" hint and the refresh row)
+      -- (its models say "No models yet", above the row that reads them again)
       UIManager:scheduleIn(0.2, function()
         self_ref:refreshOllamaModels({ timeout = 5 })
         if on_change then on_change() end
@@ -2328,7 +2329,7 @@ function AskGPT:fetchDerivedModelCaps(provider, model)
     return ModelOverrides.recordDerived(provider, model, params)
   end
   -- Every other provider: what its own model list states is read by
-  -- readStatedFacts (a pick) and keepStatedFacts (Fetch models), B953.
+  -- readStatedFacts (a pick) and keepStatedFacts (All Models at…), B953.
   return false
 end
 
@@ -2378,8 +2379,8 @@ end
 --- goes out as its provider describes it (whether reasoning can be turned off,
 --- the levels, tools, the longest answer) and not as its name suggests. Asked
 --- off the UI loop, at the address of that one model where there is one, else in
---- the list; once per model (a model with a record is left alone; Refresh model
---- capabilities and Fetch models read again). A failure changes nothing and says
+--- the list; once per model (a model with a record is left alone; All Models at…
+--- reads again). A failure changes nothing and says
 --- nothing, and with Wi-Fi off nothing is asked (the next pick asks). Never at a
 --- send.
 --- @param opts table|nil { quiet = true: nobody picked this model just now, so no notice }
@@ -2439,8 +2440,8 @@ function AskGPT:getProviderDescriptor(provider_id)
   local cp = self:getCustomProvider(provider_id)
   if cp then
     return {
-      id = provider_id, name = cp.name, base_url = cp.base_url,
-      default_model = cp.default_model, is_custom = true,
+      id = provider_id, name = cp.name, is_custom = true,
+      base_url = require("koassistant.core.config_helper").serverChatUrl(cp.base_url),
     }
   end
   local Defaults = require("koassistant.api.defaults")
@@ -2465,7 +2466,6 @@ function AskGPT:getProviderDescriptor(provider_id)
     id = provider_id,
     name = self:getProviderDisplayName(provider_id),
     base_url = base_url,
-    default_model = self:getEffectiveDefaultModel(provider_id) or pd.model,
     is_custom = false,
   }
 end
@@ -2474,13 +2474,6 @@ function AskGPT:providerSupportsFetch(provider_id)
   if provider_id == "openai_codex" then return false end  -- no models endpoint
   local d = self:getProviderDescriptor(provider_id)
   return d ~= nil and type(d.base_url) == "string" and d.base_url ~= ""
-end
-
--- Every provider has the test but the OpenAI Subscription (Test Connection, in
--- the Advanced settings, sends that one a message). Which questions it is
--- asked depends on the format it speaks: provider_probe.lua.
-function AskGPT:providerSupportsTest(provider_id)
-  return provider_id ~= "openai_codex" and self:getProviderDescriptor(provider_id) ~= nil
 end
 
 -- The request for a provider's live model list (18g; universal since REVISION 2
@@ -2595,8 +2588,9 @@ function AskGPT:parseModelList(req, code, body, read)
     local msg = T(_("HTTP %1 from %2"), tostring(code), req.url:gsub("key=[^&]+", "key=***"))
     local n = tonumber(code)
     if n == 401 or n == 403 then
+      local its_page = SettingsSchema.pathOf("api_keys", self:getProviderDisplayName(req.provider))
       if req.key_sent then
-        msg = msg .. "\n" .. T(_("The provider did not accept your API key. Check it in %1."), SettingsSchema.pathOf("api_keys"))
+        msg = msg .. "\n" .. T(_("The provider did not accept your API key. Check it in %1."), its_page)
         local features = self.settings:readSetting("features") or {}
         local region = require("koassistant.request.model_constraints").regionTip(req.provider, {
           features = features,
@@ -2604,7 +2598,7 @@ function AskGPT:parseModelList(req, code, body, read)
         })
         if region then msg = msg .. "\n\n" .. region end
       else
-        msg = msg .. "\n" .. T(_("This provider needs an API key. Add one in %1."), SettingsSchema.pathOf("api_keys"))
+        msg = msg .. "\n" .. T(_("This provider needs an API key. Add one in %1."), its_page)
       end
     end
     return nil, msg
@@ -2673,37 +2667,11 @@ function AskGPT:startFetchModels(provider_id, on_change)
   end)
 end
 
---- Read a provider's model list again and keep what it states about `models`
---- (Manage custom models: Refresh model capabilities; B953), for the models
---- added before the list was read and the ones added offline.
-function AskGPT:refreshStatedFacts(provider_id, models)
-  local self_ref = self
-  self:fetchModelListAsync(provider_id, function(ids, facts)
-    if not ids then
-      UIManager:show(InfoMessage:new{
-        text = T(_("Could not fetch models: %1"), facts or _("unknown error")),
-      })
-      return
-    end
-    local found = {}
-    if type(facts) == "table" then
-      for _idx, model in ipairs(models) do
-        if type(facts[model]) == "table" then found[#found + 1] = model end
-      end
-    end
-    local updated = self_ref:keepStatedFacts(provider_id, facts, found) and #found or 0
-    UIManager:show(Notification:new{
-      text = T(_("Capabilities updated for %1 of %2 model(s)"), updated, #models),
-      timeout = 2,
-    })
-  end)
-end
-
 -- Tap-to-add picker over a fetched model list (18g). Tapping a model adds it to the
 -- provider's custom-models list; the picker re-opens so added rows show a check mark.
 -- Big lists are capped at 30 visible rows — the filter narrows them.
--- @param on_change function: optional, fired after each add so the model menu
---        behind the picker refreshes its rows in place
+-- @param on_change function: optional, fired after each add so the list behind
+--        the picker refreshes its rows in place
 -- @param facts table: optional, what the fetched list states about each model
 --        (parseModelList's second value): kept for the models the reader adds
 function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change, facts)
@@ -2833,75 +2801,50 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change,
   UIManager:show(self._fetched_models_dialog)
 end
 
--- Test provider (providerSupportsTest says who has it): a few to about a dozen
--- small requests, one after the other.
--- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
--- this sends them, shows what is being tried, keeps what was found for a model
--- the plugin has not tried (ModelOverrides.recordTested: requests to it are set
--- up accordingly) and shows the report.
-function AskGPT:testProvider(provider_id)
+--- Test Model: one model, a few to about a dozen small requests, one after the other.
+--- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
+--- this sends them, shows what is being tried, keeps what was found for a model
+--- the plugin has not tried (ModelOverrides.recordTested: requests to it are set
+--- up accordingly) and shows the report. A tap on the message stops it: once the
+--- model has answered, what was found until then is kept and shown.
+--- @param provider_id string
+--- @param model string|nil  nil or "": there is none yet, and the reader is told where to pick one
+--- @param opts table|nil { on_close = function: run when all of it is off the screen again
+---   (the report, what was said in place of a test, the message of a stopped one) }
+function AskGPT:testModel(provider_id, model, opts)
   local self_ref = self
+  local on_close = opts and opts.on_close
   local provider = self:getProviderDescriptor(provider_id)
-  if not provider or not self:providerSupportsTest(provider_id) then return end
-  -- Probe the model the next request will really dispatch under (audit B3
-  -- follow-up): tapping a model row writes features.model, always for the ACTIVE
-  -- provider, and per-minute allowances differ per model (Groq publishes 8,000 a
-  -- minute on the gpt-oss models and 12,000 on llama-3.3-70b), so a header
-  -- recorded under the provider's default model would be a lie.
-  local probe_features = self.settings:readSetting("features") or {}
-  local model = provider.default_model
-  if provider_id == probe_features.provider then
-    -- The active provider: exactly what dispatch resolves for it, the picked
-    -- model or, with none picked, the provider's shipped default (the user's
-    -- per-provider default only reaches the wire through a provider switch,
-    -- which writes it into features.model).
-    model = require("koassistant.request.model_constraints").dispatchModel({
-      provider = provider_id, model = probe_features.model,
-      features = { custom_providers = self:getCustomProviders() },
-    }) or model
+  if not provider then return end
+  local function tell(text)
+    UIManager:show(InfoMessage:new{ text = text, dismiss_callback = on_close })
   end
   -- A stored pick the provider retired goes out as its replacement (the
-  -- router maps it the same way), so the probe tests what a request sends
+  -- router maps it the same way), so what is tested is what a request sends
   model = require("koassistant.request.model_lists").retiredReplacement(provider_id, model) or model
-  if not model or model == "" then
-    model = self:getCustomModels(provider_id)[1]
+  if type(model) ~= "string" or model == "" then
+    return tell(T(_("There is no model to test yet.\n\nPick one in %1 first."),
+      SettingsSchema.pathOf("provider_model", provider.name)))
   end
-  if not model or model == "" then
-    UIManager:show(InfoMessage:new{
-      text = _("Add a model first (Fetch models from provider, or add one manually), then test."),
-    })
-    return
+  -- No request to learn that there is no key
+  if not self:isProviderConfigured(provider_id) then
+    local its_page = SettingsSchema.pathOf("api_keys", provider.name)
+    if provider_id == "openai_codex" then
+      return tell(T(_("You are not signed in to %1.\n\nThat is done in %2, then test again."), provider.name, its_page))
+    end
+    return tell(T(_("No API key configured for %1.\n\nAdd one in %2, then test again."), provider.name, its_page))
   end
-
-  -- One model id per request (audit B3): the key the plan allowance is recorded
-  -- under comes from the SAME resolver the dispatch path reads it with, so the
-  -- probe's record and the first real request provably share one memo key.
-  local key_model = require("koassistant.request.model_constraints").dispatchModel({
-    provider = provider_id, model = model,
-    features = { custom_providers = self:getCustomProviders() },
-  })
+  if provider_id == "openai_codex" then return self:testSubscription(provider, model, on_close) end
 
   local BaseHandler = require("koassistant.api.base")
   local key = BaseHandler.getApiKey(provider_id, self.settings)
   if type(key) ~= "string" or key == "" or BaseHandler.isPlaceholderKey(key) then key = nil end
-  -- Pre-flight: no request to learn that there's no key (Ollama and custom
-  -- providers marked key-not-required are exempt — local servers)
-  local cp = self:getCustomProvider(provider_id)
-  local needs_key = provider_id ~= "ollama" and not (cp and cp.api_key_required == false)
-  if needs_key and not key then
-    UIManager:show(InfoMessage:new{
-      text = T(_("No API key configured for %1.\n\nAdd one in %2, then test again."),
-        provider.name or provider_id, SettingsSchema.pathOf("api_keys")),
-    })
-    return
-  end
-
   -- Each request comes from the provider's own handler, on the config the
   -- router builds: the defaults merge carries the region and a
   -- configuration.lua base_url, a custom provider its own URL.
   local base = require("koassistant.core.config_helper"):mergeWithDefaults({
     provider = provider_id, model = model, api_key = key,
-    features = probe_features, provider_settings = configuration.provider_settings,
+    features = self.settings:readSetting("features") or {}, provider_settings = configuration.provider_settings,
   })
   if provider.is_custom then base.base_url = provider.base_url end
   local ModelOverrides = require("koassistant.request.model_overrides")
@@ -2920,17 +2863,27 @@ function AskGPT:testProvider(provider_id)
     UIManager:close(note)
     note = nil
   end
-  local function finish()
+  local function finish(stopped)
     closeNote()
-    local closing
+    local found = stopped and run.kept or run.found
+    local closing = {}
+    if stopped then closing[1] = _("You stopped the test here: the rest was not tried.") end
     if run.answered and run.tried then
-      closing = _("KOAssistant knows this model: its settings for it stay as they are.")
-    elseif run.answered then
-      closing = ModelOverrides.recordTested(provider_id, model, run.found)
+      closing[#closing + 1] = _("KOAssistant knows this model: its settings for it stay as they are.")
+    elseif run.answered and next(found) then
+      closing[#closing + 1] = ModelOverrides.recordTested(provider_id, model, found)
         and _("KOAssistant keeps this for this model and asks it accordingly from now on.")
         or _("KOAssistant asks this model accordingly until you close KOReader: it could not be saved.")
     end
-    self_ref:showProviderTestReport(provider, model, run.results, closing)
+    self_ref:showProviderTestReport(provider, model, run.results, table.concat(closing, "\n"), on_close)
+  end
+  -- What is being tried; above it, once the first part is through, what most
+  -- tests are for, so nobody has to wait for the rest to know it
+  local function words(req)
+    local text = T(_("Testing %1"), model) .. "\n" .. T(_("%1 of %2: %3"), req.stage, req.stages, req.label)
+    if not run.answered then return text end
+    return (key and _("It answers: your key and the address work.") or _("It answers: the address works."))
+      .. "\n" .. _("Tap to stop; the results so far are shown.") .. "\n\n" .. text
   end
   -- One request after the other, off the UI loop (B709: a blocked loop can show
   -- nothing that moves, and a device that sleeps between screen updates stopped
@@ -2942,8 +2895,18 @@ function AskGPT:testProvider(provider_id)
       closeNote()
       shown = req.stage
       note = require("koassistant.ui.waiting").message{
-        text = T(_("Testing %1/%2: %3"), req.stage, req.stages, req.label),
-        dismiss_callback = function() if stop then stop() end end,
+        text = words(req),
+        dismiss_callback = function()
+          note = nil
+          if stop then stop() end
+          UIManager:nextTick(function()
+            if run.kept then
+              finish(true)
+            elseif on_close then
+              on_close()
+            end
+          end)
+        end,
       }
       UIManager:show(note)
     end
@@ -2960,10 +2923,11 @@ function AskGPT:testProvider(provider_id)
         -- Per-minute admission limits (docs/tpm_admission_plan.md): the response
         -- headers name the plan's tokens-per-minute allowance, so the first real
         -- request is already sized to fit (Groq free: 8K/min against a 32K default
-        -- budget refused every request until this was learned).
-        if RL.record(provider_id, key_model, limits, "probe") then
+        -- budget refused every request until this was learned). Kept under the
+        -- model that was asked, which is what a request to it reads them by.
+        if RL.record(provider_id, model, limits, "probe") then
           logger.dbg("KOAssistant: test probe learned per-minute allowance",
-            RL.known(provider_id, key_model).limit_tokens, "for", provider_id, key_model)
+            RL.known(provider_id, model).limit_tokens, "for", provider_id, model)
         end
         done({ code = code, body = body })
       end)
@@ -2981,8 +2945,45 @@ function AskGPT:testProvider(provider_id)
   step()
 end
 
--- `closing`: what follows from it, under the lines (nil: nothing does)
-function AskGPT:showProviderTestReport(provider, model, results, closing)
+--- The model in use (Settings → Model & Keys → Test Model)
+function AskGPT:testModelInUse()
+  self:testModel(self:getCurrentProvider(), self:getCurrentModel())
+end
+
+--- The test of the OpenAI Subscription: one question, asked as a chat asks it, through
+--- the router and behind its waiting box. Its sign-in is renewed on the way to a request,
+--- which the test's own requests know nothing of.
+function AskGPT:testSubscription(provider, model, on_close)
+  local config = {}
+  for k, v in pairs(configuration) do config[k] = v end
+  config.features = {}
+  for k, v in pairs(configuration.features or {}) do
+    -- (what a run left on the shared table is none of the test's)
+    if tostring(k):sub(1, 1) ~= "_" then config.features[k] = v end
+  end
+  config.provider, config.model, config.api_params = provider.id, model, {}
+  config.system = { text = "You are a helpful assistant." }  -- (a chat always sends some)
+  config.enable_web_search, config.features.enable_web_search = false, false
+  config.features.enable_streaming = false
+  local question = { { role = "user", content = require("koassistant.api.provider_probe").SHORT } }
+  require("koassistant.request.gpt_query").query(question, config, function(success, answer, err)
+    if not success and Constants.isUserCancel(err) then
+      if on_close then on_close() end
+      return
+    end
+    local answers = success and type(answer) == "string" and not answer:match("^Error:")
+    self:showProviderTestReport(provider, model, { {
+      label = _("Answers"), ok = answers,
+      detail = answers and "\"" .. require("koassistant.request.scope_resolver").utf8Head(answer, 60) .. "\""
+        or err or type(answer) == "string" and answer or _("Unexpected response format"),
+    } }, nil, on_close)
+  end, self.settings)
+end
+
+--- The report of a test.
+--- @param closing string|nil  what follows from it, under the lines
+--- @param on_close function|nil  run when it is closed
+function AskGPT:showProviderTestReport(provider, model, results, closing, on_close)
   local lines = {
     T(_("Test results: %1"), provider.name or provider.id),
     T(_("Model tested: %1"), model),
@@ -2992,7 +2993,7 @@ function AskGPT:showProviderTestReport(provider, model, results, closing)
     local mark = (r.ok == true and "✓") or (r.ok == nil and "-") or "✗"
     table.insert(lines, mark .. " " .. (r.detail and T(_("%1: %2"), r.label, r.detail) or r.label))
   end
-  if closing then
+  if closing and closing ~= "" then
     table.insert(lines, "")
     table.insert(lines, closing)
   end
@@ -3002,6 +3003,7 @@ function AskGPT:showProviderTestReport(provider, model, results, closing)
     text = table.concat(lines, "\n"),
     show_icon = false,
     width = math.floor(math.min(Screen:getWidth(), Screen:getHeight()) * 0.9),
+    dismiss_callback = on_close,
   }
   UIManager:show(self._provider_test_dialog)
 end
@@ -3050,36 +3052,7 @@ function AskGPT:getProviderDisplayName(provider_id)
   if custom then
     return custom.name
   end
-  if provider_id == "openai_codex" then
-    return _("OpenAI Subscription")
-  end
-  -- Ids whose name is not first-letter-capitalize, as the brands write them
-  -- (the pages and the README use these; B524)
-  local special = {
-    openai = "OpenAI",
-    deepseek = "DeepSeek",
-    xai = "xAI",
-    zai = "Z.AI",
-    openrouter = "OpenRouter",
-    bedrock = "Amazon Bedrock",
-    sambanova = "SambaNova",
-    nvidia = "NVIDIA",
-    minimax = "MiniMax",
-    deepinfra = "DeepInfra",
-    novita = "Novita AI",
-    nebius = "Nebius Token Factory",
-    vercel = "Vercel AI Gateway",
-    nanogpt = "NanoGPT",
-    opencode = "OpenCode Zen",
-    opencode_go = "OpenCode Go",
-    a2agent = "A2Agent",
-    -- no AI provider: KOReader's translator, where one stands as who
-    -- answered or who is sent to (B785)
-    google_translate = "Google Translate",
-  }
-  if special[provider_id] then return special[provider_id] end
-  -- Built-in provider: capitalize first letter
-  return provider_id:gsub("^%l", string.upper)
+  return require("koassistant.request.model_lists").providerName(provider_id)
 end
 
 -- Settings action row (Quick Answer → Model override): opens the shared
@@ -3185,7 +3158,7 @@ function AskGPT:saveCustomProvider(config)
     return false, _("Provider name is required")
   end
   if not config.base_url or config.base_url == "" then
-    return false, _("Base URL is required")
+    return false, _("Address is required")
   end
 
   local features = self.settings:readSetting("features") or {}
@@ -3252,8 +3225,7 @@ function AskGPT:removeCustomProvider(provider_id)
 
       -- If removed provider was selected, reset to default (anthropic)
       if features.provider == provider_id then
-        features.provider = "anthropic"
-        features.model = nil  -- Reset model too
+        require("koassistant.request.model_lists").putInUse(features, "anthropic", nil)
       end
 
       -- Also remove any custom models for this provider
@@ -3370,120 +3342,100 @@ function AskGPT:refreshTouchMenu(touchmenu_instance, rebuild)
 end
 
 -------------------------------------------------------------------------------
--- THE MENUS OF PROVIDERS, MODELS, TIERS AND KEYS, AND THE WINDOWS BEHIND THEM
--- (koassistant/ui/provider_pages.lua): the names by which the settings' rows,
--- the panels, the wizard and the picture windows call them.
+-- MODEL & KEYS: THE LISTS OF PROVIDERS, MODELS, TIERS AND KEYS, AND THE WINDOWS
+-- BEHIND THEM (koassistant/ui/provider_pages.lua): the names by which the settings'
+-- rows, the panels, the wizard and the picture windows call them.
 -------------------------------------------------------------------------------
 
-function AskGPT:buildProviderMenu(...)
-  return require("koassistant.ui.provider_pages").buildProviderMenu(self, ...)
+function AskGPT:buildModelPage(...)
+  return require("koassistant.ui.provider_pages").buildModelPage(self, ...)
 end
 
-function AskGPT:buildProviderModelHub(...)
-  return require("koassistant.ui.provider_pages").buildProviderModelHub(self, ...)
-end
-
-function AskGPT:showCustomProviderOptions(...)
-  return require("koassistant.ui.provider_pages").showCustomProviderOptions(self, ...)
-end
-
-function AskGPT:showLocalProviderPresets(...)
-  return require("koassistant.ui.provider_pages").showLocalProviderPresets(self, ...)
-end
-
-function AskGPT:showAddCustomProviderDialog(...)
-  return require("koassistant.ui.provider_pages").showAddCustomProviderDialog(self, ...)
-end
-
-function AskGPT:showEditCustomProviderDialog(...)
-  return require("koassistant.ui.provider_pages").showEditCustomProviderDialog(self, ...)
-end
-
-function AskGPT:showManageCustomProvidersMenu(...)
-  return require("koassistant.ui.provider_pages").showManageCustomProvidersMenu(self, ...)
-end
-
-function AskGPT:buildModelMenu(...)
-  return require("koassistant.ui.provider_pages").buildModelMenu(self, ...)
-end
-
-function AskGPT:buildTierMenu(...)
-  return require("koassistant.ui.provider_pages").buildTierMenu(self, ...)
+function AskGPT:buildProvidersPage(...)
+  return require("koassistant.ui.provider_pages").buildProvidersPage(self, ...)
 end
 
 function AskGPT:buildGlobalTierMenu(...)
   return require("koassistant.ui.provider_pages").buildGlobalTierMenu(self, ...)
 end
 
-function AskGPT:showRefusedSettings(...)
-  return require("koassistant.ui.provider_pages").showRefusedSettings(self, ...)
+function AskGPT:buildProviderMenu(...)
+  return require("koassistant.ui.provider_pages").buildProviderMenu(self, ...)
 end
 
-function AskGPT:showManageCustomModelsMenu(...)
-  return require("koassistant.ui.provider_pages").showManageCustomModelsMenu(self, ...)
+function AskGPT:buildModelMenu(...)
+  return require("koassistant.ui.provider_pages").buildModelMenu(self, ...)
 end
 
-function AskGPT:buildApiKeysMenu(...)
-  return require("koassistant.ui.provider_pages").buildApiKeysMenu(self, ...)
+function AskGPT:showAddCustomProviderDialog(...)
+  return require("koassistant.ui.provider_pages").showAddCustomProviderDialog(self, ...)
 end
 
 function AskGPT:showApiKeyDialog(...)
   return require("koassistant.ui.provider_pages").showApiKeyDialog(self, ...)
 end
 
-function AskGPT:showApiKeyManager(...)
-  return require("koassistant.ui.provider_pages").showApiKeyManager(self, ...)
-end
-
---- Switch the model for good: the model menu's tap, and the model button in the
---- highlight menu and the dictionary popup (#86, koassistant/ui/model_switch.lua).
-function AskGPT:switchModel(provider, model, provider_display_name)
-  if not provider_display_name then
-    local cp = self:getCustomProvider(provider)
-    provider_display_name = (cp and cp.name) or self:getProviderDisplayName(provider)
-  end
+--- Switch the model for good, its provider together with it: a tap on a model in any list
+--- of them, and the model button in the highlight menu and the dictionary popup
+--- (#86, koassistant/ui/model_switch.lua).
+--- @param opts table|nil { default = true: a provider was tapped, and this is the model it
+---   starts with. No pick of the reader's: a default that changes later still
+---   reaches them (ModelLists.putInUse); back = run after the box for a key, where
+---   the provider has none yet }
+function AskGPT:switchModel(provider, model, opts)
+  local as_default = opts and opts.default == true
+  local name = self:getProviderDisplayName(provider)
   local switching = self:getCurrentProvider() ~= provider
   local f = self.settings:readSetting("features") or {}
-  -- Hub one-tap switch (maintainer 2026-08-14): picking a model under a
-  -- non-active provider sets provider + model TOGETHER — the old
-  -- switch-provider/back/reopen-models dance collapses into this tap.
-  if switching then f.provider = provider end
-  f.model = model
-  -- Mark this as a DELIBERATE pick so default bumps never overwrite it
-  -- (defaults_propagation_plan.md §3 — features.model alone can't tell an
-  -- explicit choice from one auto-baked on provider switch).
-  f.model_explicit = f.model_explicit or {}
-  f.model_explicit[provider] = true
+  require("koassistant.request.model_lists").putInUse(f, provider, model, not as_default)
   self.settings:saveSetting("features", f)
   self.settings:flush()
   self:updateConfigFromSettings()
+  local has_model = type(model) == "string" and model ~= ""
   UIManager:show(Notification:new{
-    text = switching
-      and T(_("Provider: %1, model: %2"), provider_display_name, model)
+    text = not has_model and T(_("Provider: %1"), name)
+      or switching and T(_("Provider: %1, model: %2"), name, model)
       or T(_("Model: %1"), model),
     timeout = 1.5,
   })
-  -- Ollama: derive this model's capabilities from /api/show (tools gate —
-  -- local model names can't be curated). Deferred so the notification
-  -- paints first; server-down failure is silent, retried on next pick.
-  if provider == "ollama" then
+  if provider ~= "ollama" then
+    -- A model the plugin has not tried: what its provider's own list states
+    -- about it, once, in the background (B953)
+    self:readStatedFacts(provider, model, { quiet = as_default })
+  elseif not as_default then
+    -- Ollama: derive this model's capabilities from /api/show (tools gate —
+    -- local model names can't be curated). Deferred so the notification
+    -- paints first; server-down failure is silent, retried on next pick.
     self:recordOllamaModelPick(model)
     UIManager:scheduleIn(0.2, function()
       self:fetchDerivedModelCaps("ollama", model)
     end)
-  else
-    -- A model the plugin has not tried: what its provider's own list states
-    -- about it, once, in the background (B953)
-    self:readStatedFacts(provider, model)
   end
-  -- Same key-setup offer as the provider picker (the selection stands
-  -- either way — Cancel just leaves the key for later).
+  -- (the selection stands either way: Cancel just leaves the key for later)
   if switching and not self:isProviderConfigured(provider) then
-    if provider == "openai_codex" then
-      require("koassistant.api.openai_codex_oauth").showManageDialog(self)
-    else
-      self:showApiKeyDialog(provider, provider_display_name, false)
-    end
+    self:offerKey(provider, opts and opts.back)
+  end
+end
+
+--- Put a provider in use, with the model it starts with: a tap on a provider in a list of
+--- them (B530). The one that is in use already keeps its model.
+--- @param back function|nil  run after the box for a key, where the provider has none yet
+function AskGPT:useProvider(provider, back)
+  if self:getCurrentProvider() ~= provider then
+    self:switchModel(provider, self:getEffectiveDefaultModel(provider), { default = true, back = back })
+  elseif not self:isProviderConfigured(provider) then
+    self:offerKey(provider, back)
+  end
+end
+
+--- What a provider that is not set up asks for: its key, or the sign-in of the OpenAI
+--- Subscription.
+--- @param back function|nil  run when that is off the screen again, whatever came of it
+function AskGPT:offerKey(provider, back)
+  if provider == "openai_codex" then
+    require("koassistant.api.openai_codex_oauth").showManageDialog(self, back)
+  else
+    self:showApiKeyDialog(provider, self:getProviderDisplayName(provider), false, back, nil, back)
   end
 end
 
@@ -5662,7 +5614,7 @@ function AskGPT:imageStyleItems(after)
 end
 
 -- OpenRouter's image catalog (no key needed), fetched in the background,
--- then a filterable list like the chat models' Fetch models. on_pick(model,
+-- then a filterable list like that of All Models at… on_pick(model,
 -- caps) with the parameters the model takes; on_close() on every exit
 -- without a pick (the image settings panel comes back, S9).
 function AskGPT:showOpenRouterImageCatalog(on_pick, on_close)
@@ -17659,68 +17611,6 @@ end
 function AskGPT:showBackgroundTasks()
   require("koassistant.ui.background_tasks").show()
   return true
-end
-
-function AskGPT:testProviderConnection()
-  local InfoMessage = require("ui/widget/infomessage")
-  local UIManager = require("ui/uimanager")
-  local GptQuery = require("koassistant.request.gpt_query")
-  local queryChatGPT = GptQuery.query
-  local isStreamingInProgress = GptQuery.isStreamingInProgress
-  local MessageHistory = require("koassistant.request.message_history")
-
-  UIManager:show(InfoMessage:new{
-    text = _("Testing connection..."),
-    timeout = 2,
-  })
-
-  -- Create a simple test message
-  local test_message_history = MessageHistory:new()
-  test_message_history:addUserMessage("Hello, this is a connection test. Please respond with 'Connection successful'.")
-
-  -- The configuration every request uses (a custom endpoint from
-  -- configuration.lua, the Ollama server picked in the menu, a Z.AI, Qwen or
-  -- Kimi region ride on it; a two-field config tested the shipped endpoint,
-  -- B477), copied so the test's overrides touch nothing shared
-  local test_config = {}
-  for k, v in pairs(configuration) do test_config[k] = v end
-  test_config.features = {}
-  for k, v in pairs(configuration.features or {}) do test_config.features[k] = v end
-  -- A cap the handlers read (api_params; loose fields on the config are read
-  -- by nothing, so the test used to spend the full default budget). 512
-  -- tokens leave room for a model that reasons before it answers.
-  test_config.api_params = {}
-  for k, v in pairs(configuration.api_params or {}) do test_config.api_params[k] = v end
-  test_config.api_params.max_tokens = 512
-  test_config.enable_web_search = false
-  test_config.features.enable_web_search = false
-  test_config.features.enable_streaming = false -- keep the test simple
-
-  -- Perform the test query asynchronously with callback
-  UIManager:scheduleIn(0.1, function()
-    queryChatGPT(test_message_history:getMessages(), test_config, function(success, response, err)
-      if success and response and type(response) == "string" then
-        -- The result stays until tapped: a 5-second toast hid the reason
-        if response:match("^Error:") then
-          -- Connection failed
-          UIManager:show(InfoMessage:new{
-            text = T(_("Connection test failed:\n%1"), response),
-          })
-        else
-          -- Connection successful
-          UIManager:show(InfoMessage:new{
-            text = T(_("Connection test successful!\n\nProvider: %1\nModel: %2\n\nResponse: %3"),
-              test_config.provider, test_config.model or "default", response:sub(1, 100)),
-          })
-        end
-      else
-        -- Connection failed with error
-        UIManager:show(InfoMessage:new{
-          text = T(_("Connection test failed: %1"), err or _("Unexpected response format")),
-        })
-      end
-    end, self.settings)
-  end)
 end
 
 --- Action Manager gesture handler

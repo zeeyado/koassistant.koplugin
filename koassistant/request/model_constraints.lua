@@ -1026,7 +1026,7 @@ ModelConstraints._context_windows = {
         ["gpt-5.4"]      = 922000,  -- [inferred]
         ["gpt-5.4-mini"] = 272000,  -- [docs] 400K window / 272K max input
         ["gpt-5.4-nano"] = 272000,  -- [docs]
-        -- Guards for ids a "Fetch models" run can surface (not curated):
+        -- Guards for ids "All Models at…" can surface (not curated):
         ["gpt-4.1"]      = 1000000, -- [docs] 1M context family
         ["gpt-4o"]       = 128000,  -- [docs]
     },
@@ -1117,7 +1117,7 @@ ModelConstraints._context_windows = {
         -- same list states max_completion_tokens = the output caps above).
         ["openai/gpt-oss"] = 131072, -- 120b, 20b (and the safeguard-20b id)
         ["groq/compound"]  = 131072, -- compound, compound-mini
-        -- Guards for the two ids a "Fetch models" run surfaces (not curated):
+        -- Guards for the two ids "All Models at…" surfaces (not curated):
         ["qwen/qwen3.6-27b"] = 131072,
         ["qwen/qwen3.8-27b"] = 131072,
     },
@@ -1966,7 +1966,7 @@ ModelConstraints.reasoning_profiles = {
         -- Probed live 2026-09-05 (Zen key, chat door, reasoning_effort wire):
         -- every seed model reasons by DEFAULT. GLM rejects "none" AND "minimal"
         -- (cannot disable; low..max only — the glm- family entry covers the
-        -- older 5.x ids "Fetch models" brings in). deepseek-v4-flash + kimi-k3
+        -- older 5.x ids "All Models at…" brings in). deepseek-v4-flash + kimi-k3
         -- accept minimal..max and "none"; deepseek-v4-pro, kimi-k2.6 and both
         -- minimax accept low..max and "none". NO provider-wide catch-all on
         -- purpose: an unprobed id (GPT/Claude/Gemini ids from the Zen list, a
@@ -2501,7 +2501,7 @@ local TOOLS_END_THINKING = { kimi = true, qwen = true }
 
 --- Whether a model can look things up in the open text while it works on its answer, as
 --- its request is built (B1073). Not where declaring our tools would cost the answer its
---- thinking (so Test provider may have found it too: tools_end_thinking), nor, with the
+--- thinking (so Test Model may have found it too: tools_end_thinking), nor, with the
 --- web search on, where a request cannot hold the provider's own search beside them:
 --- Claude's can, and OpenAI's and xAI's through their Responses address.
 --- @param provider string|nil
@@ -2634,7 +2634,7 @@ end
 
 --- What is known about a model the plugin has not tried (B953, B892; ModelFacts'
 --- shape): what the provider's own model list states (read when the model was
---- added, picked or first used), and over it what Test provider found out by
+--- added, picked or first used), and over it what Test Model found out by
 --- trying (ModelOverrides.recordTested; `tried` = the reasoning fields are a
 --- test's). nil for a model the plugin has tried (isProbed), whose own rows come
 --- first, and for a model nothing is known of.
@@ -2677,7 +2677,7 @@ end
 
 -- Capabilities that can be granted by derived provider metadata after a curated
 -- miss, mapped to the wire-parameter name the metadata reports (Ollama's
--- capabilities; what Test provider recorded before v0.27). Derived data never overrides a
+-- capabilities; what Test Model recorded before v0.27). Derived data never overrides a
 -- curated grant.
 local DERIVED_PARAM_FOR_CAP = {
     tools = "tools",
@@ -2966,7 +2966,7 @@ function ModelConstraints.apply(provider, model, params)
 
     -- A temperature this model's provider refused (B953; the lesson of a
     -- refusal, ModelOverrides.learned) or that a model the plugin has not tried
-    -- does not take (its provider's list, or what Test provider found out): left
+    -- does not take (its provider's list, or what Test Model found out): left
     -- out, on every wire, unless the reader's own file sets one
     if params.temperature ~= nil and type(model) == "string"
             and not (user_constraints and user_constraints.temperature ~= nil) then
@@ -3089,7 +3089,7 @@ end
 --- max_completion_tokens and reject max_tokens outright. ONE rule for every
 --- body that names the output budget: the OpenAI handler and custom providers
 --- (a user-defined endpoint serving these ids, or serving them under names of
---- its own: Test provider then finds it out).
+--- its own: Test Model then finds it out).
 --- @param model string|nil
 --- @param provider string|nil  a custom provider's id
 --- @return boolean
@@ -3411,7 +3411,7 @@ local function refusesReasoningParam(l)
 end
 
 --- The reasoning levels a refusal lists as the ones it takes, lowest first, or
---- nil. For a request whose level alone was wrong on purpose (Test provider):
+--- nil. For a request whose level alone was wrong on purpose (Test Model):
 --- not every server says which setting it means ("Invalid value: 'x'. Supported
 --- values are: 'none', 'low', ...").
 --- @param err_text string|nil
@@ -3649,7 +3649,7 @@ function ModelConstraints.pictureRefusal(err_text, provider, model)
     end
     if err_text:find(ModelConstraints.HINT_HEADS.picture, 1, true) then return err_text, true end
     return err_text .. "\n\n" .. ModelConstraints.HINT_HEADS.picture
-        .. ". Pick another one in the model menu and try again: most current models read them.", true
+        .. ". Pick another one and try again: most current models read them.", true
 end
 
 -- How a refusal of tools reads: "No endpoints found that support tool use", "Function calling
@@ -4332,7 +4332,7 @@ function ModelConstraints.maybeAppendSubscriptionPlanHint(err_msg, provider, mod
     local tip = "Tip: your ChatGPT plan's Codex access does not include this model, so the request " ..
         "never ran. Every plan serves the Luna models (" .. default_id .. " is the default), free " ..
         "accounts included; the Terra, Sol and Astra models need a paid plan (Plus and up). Pick " ..
-        "one your plan includes in the model menu."
+        "one your plan includes."
     return err_msg .. "\n\n" .. tip
 end
 
@@ -4347,7 +4347,7 @@ ModelConstraints.HINT_HEADS = {
     -- and every per-minute wording that states no numbers)
     burst = "own rate limit, not a plugin error",
     -- a refused key at a provider with a server for each region (regionTip)
-    region = "went to the region in your settings",
+    region = "Tip: the request went to the region",
     -- context window overflow with a computable resend
     context = "this model's context window is",
     -- the book-text tip: a size error that is not a per-minute refusal
@@ -4382,22 +4382,23 @@ end
 --- The line that names the region a request went to, for the providers with a
 --- server for each region (B614): a key made for another region is refused there
 --- in the provider's ordinary words for a wrong key, so nothing in the refusal
---- points at the setting. Named as its row in Settings names itself
---- (Constants.providerRegionLabel). nil for a provider with one server, and with
+--- points at the setting. Named in the words of its row in Settings
+--- (SettingsSchema.regionOf). nil for a provider with one server, and with
 --- an address of the reader's own (config.base_url), where the setting decides
 --- nothing. Whoever shows a refused key asks this: the request's own error
---- (maybeAppendRegionHint), Fetch models, Test provider.
+--- (maybeAppendRegionHint), All Models at…, Test Model.
 --- @param provider string|nil
 --- @param config table|nil: `base_url` and `features` are read
 --- @return string|nil
 function ModelConstraints.regionTip(provider, config)
     config = type(config) == "table" and config or {}
     if config.base_url then return nil end
-    local label = require("koassistant.core.constants").providerRegionLabel(provider, config.features)
-    if not label then return nil end
+    local SettingsSchema = require("koassistant.ui.settings_schema")
+    local region = SettingsSchema.regionOf(provider, config.features)
+    if not region then return nil end
     local _ = require("koassistant.core.gettext")
-    return require("ffi/util").template(_("Tip: the request went to the region in your settings (%1). If your key was made for another region, pick that one in %2."),
-        label, require("koassistant.ui.settings_schema").pathOf("provider_settings"))
+    return require("ffi/util").template(_("Tip: the request went to the region %1, as set in %2. If your key was made for another region, pick that one there."),
+        region, SettingsSchema.pathOf(provider .. "_region"))
 end
 
 --- Append regionTip to a refused key's message, once.
@@ -4507,7 +4508,7 @@ local DOCUMENTED_WIRE = {
 }
 
 --- The ways a request may tell this provider's models to reason or not (the
---- wires of api/openai_compatible.lua), the likeliest first: Test provider tries
+--- wires of api/openai_compatible.lua), the likeliest first: Test Model tries
 --- them one after the other. nil for a provider with a way of its own, whose
 --- branch of applyReasoningParams is the only one it has.
 --- @param provider string
@@ -4972,7 +4973,7 @@ ModelConstraints.REASONING_HEADROOM_FLOOR = 16384
 --- as it is). The tool choice and the temperature need no such step: the body
 --- builders ask supportsCapability and apply() at each request.
 --- A request with tools for a model that takes them only while it does not
---- reason (Test provider found it) goes out with its reasoning off.
+--- reason (Test Model found it) goes out with its reasoning off.
 --- @param provider string
 --- @param model string  the exact id the request goes out under
 --- @param api_params table|nil  the baked parameters (never changed); nil for a

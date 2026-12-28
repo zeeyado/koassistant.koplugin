@@ -98,7 +98,7 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Favorites: a long-press on a model row in any model picker adds or removes
--- it; ♥ marks it there (★ already marks a custom model in the model menu).
+-- it; ♥ marks it there (★ already marks a model the reader added).
 -- ---------------------------------------------------------------------------
 
 RunOptions.FAVORITE_MARK = "\u{2665} "

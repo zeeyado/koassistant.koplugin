@@ -59,7 +59,7 @@
 --       "thinking"             thinking = { type = "disabled" } for off
 --     Often not needed: where the provider's model list says that a model
 --     reasons, a way is picked by itself, and dropped if the provider refuses
---     it. Fetch models, or picking the model, reads that list.
+--     it. All Models at…, or picking the model, reads that list.
 --
 --   constraints[provider][prefix] = { param = forced_value }
 --     e.g. { temperature = 1.0 } for models that reject other temperatures.

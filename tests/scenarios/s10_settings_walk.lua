@@ -30,9 +30,9 @@ end
 
 -- rows never tapped: they reach the network or restart the app
 local SKIP = {
-    ["Test Connection"] = true,
+    ["Test Model"] = true,
 }
-local SKIP_PATTERNS = { "Plugin UI Language", "^Language", "Check for [Uu]pdate", "[Tt]est [Pp]rovider", "Restart", "Fetch models", "Refresh" ,
+local SKIP_PATTERNS = { "Plugin UI Language", "^Language", "Check for [Uu]pdate", "Restart", "^All Models at ", "Refresh" ,
     "Sign in", "Sign out", "Install", "Uninstall", "Download" }
 
 local function skipped(t)
@@ -143,7 +143,7 @@ end
 
 local stubbed = {}
 local function stubNetwork(plugin)
-    for _, name in ipairs({ "fetchProviderModels", "startFetchModels", "testProvider", "testProviderConnection",
+    for _, name in ipairs({ "fetchProviderModels", "startFetchModels", "testModel", "testModelInUse", "testSubscription",
             "checkForUpdates", "fetchDerivedModelCaps", "refreshOllamaModels", "fetchOllamaModels" }) do
         if type(plugin[name]) == "function" then
             plugin[name] = function()
@@ -171,6 +171,14 @@ local function run(mode)
     pcall(S.closeAll)
 end
 
+-- Every provider set up (a made-up key each): the pages of Model & Keys list those alone
+local function everyProviderSetUp()
+    local keys = {}
+    for _, id in ipairs(require("koassistant.request.model_lists").getAllProviders()) do keys[id] = "scenario-key-" .. id end
+    S.features({ api_keys = keys, custom_providers = { { id = "custom_at_home", name = "At Home",
+        base_url = "127.0.0.1:9", default_model = "local-model", api_key_required = false } } })
+end
+everyProviderSetUp()
 S.open("Mock Series 3")
 run("reader")
 S.close()

@@ -173,12 +173,7 @@ Gen.DYNAMIC_LABELS = {
     image_gen_writer_model = "Prompt writer: Chat model / Fast model / Another model…",
     image_gen_style = "Style: Book illustration / Watercolor / Ink drawing / Pencil sketch / Woodcut / Photographic / Film still / Comic / None / Custom…",
     image_gen_layout = "Layout: One scene / Storyboard / Map or diagram",
-    zai_region = "Z.AI Region: International / China",
-    zai_search_engine = "Z.AI Search Engine: …",
     gemini_safety = "Content Filter: Least strict / Provider default",
-    qwen_region = "Qwen Region: International / China / US",
-    kimi_region = "Kimi Region: International / China",
-    bedrock_region = "Amazon Bedrock Region: us-east-1 and 13 other AWS regions",
     text_along = "Send with Every Request: Nothing / Current chapter / Up to current position / Full document",
     tool_lookup_effort = "Search Depth: Quick / Standard / Thorough",
     tool_whole_text = "Read Short Texts Whole: Off / Small / Medium / Large",
@@ -289,7 +284,9 @@ function Gen.generate(schema)
             bucket[#bucket + 1] = { path = path .. label(item), owner = own, item = item }
             if item.items then walk(item.items, path .. schema.nameOf(item) .. " → ", own, bucket) end
             for _i, row in ipairs(not item.door and item.foot_rows or {}) do
-                bucket[#bucket + 1] = { path = path .. schema.nameOf(item) .. " → " .. label(row), owner = own, item = row }
+                -- (a provider's own row stands on that provider's page)
+                local page = row.provider and require("koassistant.request.model_lists").providerName(row.provider) .. " → " or ""
+                bucket[#bucket + 1] = { path = path .. schema.nameOf(item) .. " → " .. page .. label(row), owner = own, item = row }
             end
         end
     end

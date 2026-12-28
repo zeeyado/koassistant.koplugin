@@ -860,8 +860,9 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
 
 Ollama read about %1% of it (%2 tokens) and answered from that part. The rest, usually the earliest book text, was cut to fit the context window.
 
-To send more, raise Ollama's context window: set OLLAMA_CONTEXT_LENGTH on the server, or add PARAMETER num_ctx to the model. KOAssistant can also size it per request (model menu, "Context window"). A larger window uses more memory on the machine running Ollama.]]),
-                tostring(pct), tostring(input_truncation.evaluated))
+To send more, raise Ollama's context window: set OLLAMA_CONTEXT_LENGTH on the server, or add PARAMETER num_ctx to the model. KOAssistant can also size it per request: %3. A larger window uses more memory on the machine running Ollama.]]),
+                tostring(pct), tostring(input_truncation.evaluated),
+                require("koassistant.api.ollama").windowSetting())
         else
             text = T(_([[Only part of this request reached the model.
 

@@ -388,7 +388,7 @@ end
 --
 -- Fires when the model IS reasoning, OR when we do not recognize the model at
 -- all. That second case is the one that matters in practice: anything pulled in
--- via "Fetch models", any custom/local provider model, gets the passthrough
+-- via "All Models at…", any custom/local provider model, gets the passthrough
 -- profile, which reports mode "off" — so gating on mode alone skipped exactly
 -- the models most likely to need this. The asymmetry justifies it: guessing
 -- "might reason" costs a larger response than asked for, guessing the other way
@@ -1422,19 +1422,27 @@ end
 --          only|nil: function(provider, model) -> boolean, the models listed }
 local function pickProviderModel(opts)
     local ButtonDialog = require("ui/widget/buttondialog")
-    local ModelLists = require("koassistant.request.model_lists")
+    local ProviderPages = require("koassistant.ui.provider_pages")
     local plugin = opts.plugin
     local current = opts.current
     local pickProvider
     local RunOptions = require("koassistant.request.run_options")
+
+    -- A model's long press, as in every list of models; `reopen` = this list again
+    local function hold(provider, model, close, reopen)
+        return function()
+            close()
+            ProviderPages.holdModel(plugin, provider, model, reopen)
+        end
+    end
 
     -- The favorites (B345), any provider with a key, as the first rows of a
     -- screen: more of them than the long-press menus' model spots hold stay one
     -- tap away. `here` = the provider whose models follow (its own need no name).
     local function favoriteRows(close, reopen, here)
         local rows = {}
-        local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
-        local filter = plugin and plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
+        local features = plugin.settings:readSetting("features") or {}
+        local filter = plugin:hasAnyRealApiKey()
         for _idx, fav in ipairs(RunOptions.favoriteModels(features)) do
             local f = fav
             if (not filter or plugin:isProviderConfigured(f.provider))
@@ -1442,10 +1450,7 @@ local function pickProviderModel(opts)
                 local is_current = current and current.provider == f.provider and current.model == f.model
                 local label = (is_current and "● " or "○ ") .. RunOptions.FAVORITE_MARK .. f.model
                 if f.provider ~= here then
-                    local cp = plugin.getCustomProvider and plugin:getCustomProvider(f.provider)
-                    label = label .. " · " .. ((cp and (cp.name or f.provider))
-                        or (plugin.getProviderDisplayName and plugin:getProviderDisplayName(f.provider))
-                        or f.provider)
+                    label = label .. " · " .. plugin:getProviderDisplayName(f.provider)
                 end
                 table.insert(rows, {{
                     text = label,
@@ -1453,63 +1458,35 @@ local function pickProviderModel(opts)
                         close()
                         opts.on_pick(f.provider, f.model)
                     end,
-                    hold_callback = function()
-                        close()
-                        RunOptions.toggleFavorite(plugin, f.provider, f.model)
-                        reopen()
-                    end,
+                    hold_callback = hold(f.provider, f.model, close, reopen),
                 }})
             end
         end
         return rows
     end
 
-    local function pickModelFor(provider_id, provider_label, provider_row)
+    local pickModelFor
+    pickModelFor = function(provider_id, provider_label, provider_row)
         local sub
-        -- Built-in list, or for custom providers their default model + saved
-        -- customs
-        local models
-        local custom = plugin and plugin.getCustomProvider and plugin:getCustomProvider(provider_id)
-        if custom then
-            models = {}
-            if custom.default_model and custom.default_model ~= "" then
-                table.insert(models, custom.default_model)
-            end
-            for _idx, m in ipairs(plugin:getCustomModels(provider_id)) do
-                if m ~= custom.default_model then
-                    table.insert(models, m)
-                end
-            end
-        else
-            models = ModelLists[provider_id] or {}
-        end
-        if opts.only then
-            local fitting = {}
-            for _idx, m in ipairs(models) do
-                if opts.only(provider_id, m) then table.insert(fitting, m) end
-            end
-            models = fitting
-        end
+        local function close() UIManager:close(sub) end
+        local function reopen() pickModelFor(provider_id, provider_label, provider_row) end
         local buttons = {}
         if provider_row then
             table.insert(buttons, {{
                 text = _("Other provider…"),
                 callback = function()
                     UIManager:close(sub)
-                    pickProvider(false)
+                    pickProvider()
                 end,
             }})
             -- "More models…": every favorite first, then this provider's list
-            if plugin then
-                local favs = favoriteRows(function() UIManager:close(sub) end,
-                    function() pickModelFor(provider_id, provider_label, provider_row) end, provider_id)
-                for _idx, r in ipairs(favs) do table.insert(buttons, r) end
-                -- KOReader's group separator (an empty row)
-                if #favs > 0 then table.insert(buttons, {}) end
-            end
+            local favs = favoriteRows(close, reopen, provider_id)
+            for _idx, r in ipairs(favs) do table.insert(buttons, r) end
+            -- KOReader's group separator (an empty row)
+            if #favs > 0 then table.insert(buttons, {}) end
         end
-        local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
         if opts.any_model then
+            local features = plugin.settings:readSetting("features") or {}
             local its = ModelConstraints.dispatchModel({ provider = provider_id, features = features })
             local is_current = current and current.provider == provider_id and not current.model
             table.insert(buttons, {{
@@ -1520,27 +1497,25 @@ local function pickProviderModel(opts)
                 end,
             }})
         end
-        for _idx, m in ipairs(models) do
-            local model_name = m
-            local is_current = current and current.provider == provider_id
-                and current.model == model_name
-            table.insert(buttons, {{
-                text = (is_current and "● " or "○ ")
-                    .. RunOptions.favoriteMark(features, provider_id, model_name) .. model_name,
-                callback = function()
-                    UIManager:close(sub)
-                    opts.on_pick(provider_id, model_name)
-                end,
-                -- Long-press: add to or remove from the favorites (B345)
-                hold_callback = plugin and function()
-                    UIManager:close(sub)
-                    RunOptions.toggleFavorite(plugin, provider_id, model_name)
-                    pickModelFor(provider_id, provider_label, provider_row)
-                end or nil,
-            }})
+        local listed = false
+        for _idx, row in ipairs(ProviderPages.modelRows(plugin, provider_id)) do
+            local model_name = row.model
+            if not opts.only or opts.only(provider_id, model_name) then
+                listed = true
+                local is_current = current and current.provider == provider_id
+                    and current.model == model_name
+                table.insert(buttons, {{
+                    text = (is_current and "● " or "○ ") .. row.text,
+                    callback = function()
+                        UIManager:close(sub)
+                        opts.on_pick(provider_id, model_name)
+                    end,
+                    hold_callback = hold(provider_id, model_name, close, reopen),
+                }})
+            end
         end
-        if #buttons == 0 then
-            table.insert(buttons, {{ text = _("No models listed for this provider"), enabled = false }})
+        if not listed then
+            table.insert(buttons, {{ text = _("No models yet"), enabled = false }})
         end
         if opts.any_model then
             table.insert(buttons, {{ text = _("Type a model's name…"), callback = function()
@@ -1548,7 +1523,7 @@ local function pickProviderModel(opts)
                 local box
                 local function again()
                     UIManager:close(box)
-                    pickModelFor(provider_id, provider_label, provider_row)
+                    reopen()
                 end
                 box = require("ui/widget/inputdialog"):new{
                     title = T(_("Model · %1"), provider_label),
@@ -1581,7 +1556,7 @@ local function pickProviderModel(opts)
         UIManager:show(sub)
     end
 
-    pickProvider = function(show_all)
+    pickProvider = function()
         local sub
         local buttons = {}
         for _idx, row in ipairs(opts.top_rows or { opts.top_row }) do
@@ -1594,60 +1569,23 @@ local function pickProviderModel(opts)
             }})
         end
         -- A model pick (not the provider-only one): the favorites first
-        if plugin and not opts.on_provider and not opts.no_favorites then
-            local favs = favoriteRows(function() UIManager:close(sub) end,
-                function() pickProvider(show_all) end, nil)
+        if not opts.on_provider and not opts.no_favorites then
+            local favs = favoriteRows(function() UIManager:close(sub) end, function() pickProvider() end, nil)
             for _idx, r in ipairs(favs) do table.insert(buttons, r) end
             if #favs > 0 then table.insert(buttons, {}) end
         end
-        local all_providers = {}
-        for _idx, provider in ipairs(ModelLists.getAllProviders()) do
-            local name = plugin and plugin.getProviderDisplayName
-                and plugin:getProviderDisplayName(provider)
-                or provider:gsub("^%l", string.upper)
-            table.insert(all_providers, { id = provider, name = name })
-        end
-        if plugin and plugin.getCustomProviders then
-            for _idx, cp in ipairs(plugin:getCustomProviders()) do
-                if cp.id then
-                    table.insert(all_providers, { id = cp.id, name = cp.name or cp.id, is_custom = true, config = cp })
-                end
-            end
-        end
-        table.sort(all_providers, function(a, b) return a.name:lower() < b.name:lower() end)
-        local has_real_key = plugin and plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
-        local hidden_count = 0
-        for _idx, prov in ipairs(all_providers) do
-            local configured = not has_real_key
-                or plugin:isProviderConfigured(prov.id, prov.config)
-            local is_current = current and current.provider == prov.id
-            if configured or show_all or is_current then
-                local label = prov.is_custom and ("★ " .. prov.name) or prov.name
-                if not configured then
-                    label = T(_("%1 (no key)"), label)
-                end
-                local prov_id, prov_name = prov.id, prov.name
-                table.insert(buttons, {{
-                    text = label,
-                    callback = function()
-                        UIManager:close(sub)
-                        if opts.on_provider then
-                            opts.on_provider(prov_id, prov_name)
-                        else
-                            pickModelFor(prov_id, prov_name)
-                        end
-                    end,
-                }})
-            else
-                hidden_count = hidden_count + 1
-            end
-        end
-        if hidden_count > 0 then
+        for _idx, provider in ipairs(ProviderPages.setUp(plugin, current and current.provider)) do
+            local id = provider.id
             table.insert(buttons, {{
-                text = T(_("Show all providers (%1 more)…"), hidden_count),
+                text = provider.text,
                 callback = function()
                     UIManager:close(sub)
-                    pickProvider(true)
+                    local name = plugin:getProviderDisplayName(id)
+                    if opts.on_provider then
+                        opts.on_provider(id, name)
+                    else
+                        pickModelFor(id, name)
+                    end
                 end,
             }})
         end
@@ -1664,14 +1602,9 @@ local function pickProviderModel(opts)
     end
 
     if opts.start_provider then
-        local p = opts.start_provider
-        local custom = plugin and plugin.getCustomProvider and plugin:getCustomProvider(p)
-        local name = (custom and (custom.name or p))
-            or (plugin and plugin.getProviderDisplayName and plugin:getProviderDisplayName(p))
-            or p
-        pickModelFor(p, name, true)
+        pickModelFor(opts.start_provider, plugin:getProviderDisplayName(opts.start_provider), true)
     else
-        pickProvider(false)
+        pickProvider()
     end
 end
 

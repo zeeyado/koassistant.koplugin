@@ -245,8 +245,8 @@ end
 --- (a level of the Settings menu, the picture popup's list swapped, the first
 --- tap's question): every other provider the reader has set up whose address
 --- gives an images route (ImageGenerator.otherProviders: asked as a custom
---- provider is, at the reader's word, never tested here), then Add custom
---- provider..., the model menu's own dialog. A pick is saved as Provider and
+--- provider is, at the reader's word, never tested here), then Your Own Server
+--- or Service…, the box of Add Provider. A pick is saved as Provider and
 --- asks for the model's ID at once where none is stored for it: such a
 --- provider's model is the ID the reader types. A server added here is that
 --- pick (the reader came to say who makes the images), unless images cannot
@@ -290,7 +290,7 @@ function ImageOptions.otherItems(plugin, after, back)
     end
     list[#list].separator = true
     list[#list + 1] = {
-        text = _("Add custom provider..."),
+        text = _("Your Own Server or Service…"),
         keep_menu_open = true,
         opens_dialog = true,
         callback = function(touchmenu_instance)
@@ -302,7 +302,7 @@ function ImageOptions.otherItems(plugin, after, back)
                 end
                 if back then back() end
                 require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
-                    text = T(_("%1 was added, but it cannot be used for images. That takes an OpenAI-style address, one ending in /v1 or /chat/completions."), name),
+                    text = T(_("%1 was added, but it cannot be used for images. That takes a plain address, such as https://api.example.com/v1, with nothing behind it."), name),
                 })
             end, back)
         end,

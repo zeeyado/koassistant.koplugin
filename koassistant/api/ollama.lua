@@ -100,6 +100,11 @@ local function contextBucket(chars, features)
     return bucket
 end
 
+--- Where the reader sets how big a window Ollama is asked for, as a way through the menu.
+function OllamaHandler.windowSetting()
+    return require("koassistant.ui.settings_schema").pathOf("api_keys", "Ollama → " .. _("Context Window"))
+end
+
 -- Said BEFORE the request goes out, because that is when it is worth anything:
 -- a truncated whole-book prompt on a local model streams for minutes, and a
 -- notice at the end arrives after the reader has already read a confident
@@ -118,15 +123,15 @@ local function warnBeforeSend(window, est_tokens, fitted)
 
 It is about %1 tokens and the limit set here is %2, so roughly %3% of it gets through. The rest, usually the earliest book text, is cut by Ollama.
 
-Raise the limit in the model menu ("Context window") if the machine running Ollama has the memory, or ask about a smaller part of the book.]]),
-            tostring(est_tokens), tostring(window), tostring(pct))
+Raise the limit in %4 if the machine running Ollama has the memory, or ask about a smaller part of the book.]]),
+            tostring(est_tokens), tostring(window), tostring(pct), OllamaHandler.windowSetting())
     else
         text = T(_([[Only part of this request will reach the model.
 
 It is about %1 tokens and your Ollama server allows %2, so roughly %3% of it gets through. The rest, usually the earliest book text, is cut by Ollama.
 
-Raise Ollama's context window (OLLAMA_CONTEXT_LENGTH, or PARAMETER num_ctx on the model), or let KOAssistant set it per request in the model menu ("Context window").]]),
-            tostring(est_tokens), tostring(window), tostring(pct))
+Raise Ollama's context window (OLLAMA_CONTEXT_LENGTH, or PARAMETER num_ctx on the model), or let KOAssistant set it per request in %4.]]),
+            tostring(est_tokens), tostring(window), tostring(pct), OllamaHandler.windowSetting())
     end
     UIManager:scheduleIn(0.8, function()
         UIManager:show(InfoMessage:new{ text = text })  -- no timeout: tap to dismiss

@@ -70,7 +70,8 @@ local function keyDialog()
     local s = src:find("function ProviderPages.showApiKeyDialog(self", 1, true)
     local e = src:find("\nend\n", s, true)
     local body = src:sub(s, e + 4)
-    local chunk = "local ProviderPages, UIManager, InfoMessage, T, _, maskApiKey, hasFileApiKey, hasAnyApiKeys, firstKeySwitches = ...\n" .. body
+    local chunk = "local ProviderPages, UIManager, InfoMessage, T, _, maskApiKey, hasFileApiKey, hasAnyApiKeys, firstKeySwitches = ...\n"
+        .. "local ModelLists = require('koassistant.request.model_lists')\n" .. body
     local fn = assert(load(chunk, "=showApiKeyDialog"))
     local pages = {}
     fn(pages, require("ui/uimanager"), require("ui/widget/infomessage"), require("ffi/util").template,
@@ -100,7 +101,7 @@ TestRunner:test("a key entry cancelled from the wizard's provider list comes bac
         },
         getProviderDisplayName = function(_p, id) return id end,
         updateConfigFromSettings = function() end,
-        testProvider = function() end,
+        testModel = function() end,
         isProviderConfigured = function() return false end,
         getCurrentProvider = function() return "anthropic" end,
         getEffectiveDefaultModel = function() return "m" end,
@@ -149,9 +150,10 @@ local function providerPlugin(features, has_key)
         },
         getProviderDisplayName = function(_p, id) return ({ anthropic = "Anthropic", deepseek = "DeepSeek", ollama = "Ollama" })[id] or id end,
         updateConfigFromSettings = function() end,
-        testProvider = function() end,
+        testModel = function() end,
         isProviderConfigured = function(_p, id) return has_key and has_key(id) or (store.features.api_keys or {})[id] ~= nil end,
         getCurrentProvider = function() return store.features.provider or "anthropic" end,
+        getCurrentModel = function() return store.features.model end,
         getEffectiveDefaultModel = function(_p, id) return id .. "-default" end,
         showApiKeyDialog = keyDialog(),
     }, store
@@ -204,15 +206,19 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     TestRunner:assertEqual(#ui.stack, 1, "one window is up")
     TestRunner:assertTrue(ui:top().title:find("AI provider\nDeepSeek API key saved.", 1, true) == 1
         and ui:top().title:find("A few small requests show whether it works.", 1, true) ~= nil, "it says what was done: " .. ui:top().title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Test provider | Continue")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Test Model | Continue")
     TestRunner:assertEqual(store.features.provider, "deepseek", "the first key picks its provider")
     TestRunner:assertEqual(store.features.model, "deepseek-default")
     -- the test's own window comes over this one, which stays for a second try
     local tested
-    plugin.testProvider = function(_p, id) tested = id end
-    ui:tap("Test provider")
-    TestRunner:assertEqual(tested, "deepseek")
+    plugin.testModel = function(_p, id, model) tested = id .. ": " .. tostring(model) end
+    ui:tap("Test Model")
+    TestRunner:assertEqual(tested, "deepseek: deepseek-default", "the model in use")
     TestRunner:assertTrue(ui:has("Continue"), "still there after a test")
+    store.features.provider, store.features.model = "gemini", "another-one"
+    ui:tap("Test Model")
+    TestRunner:assertEqual(tested, "deepseek: deepseek-default", "where another provider answers: the one it would start with")
+    store.features.provider, store.features.model = "deepseek", "deepseek-default"
     ui:tap("Continue")
     TestRunner:assertEqual(advanced, 1)
     TestRunner:assertEqual(ui:top(), nil)
@@ -259,7 +265,7 @@ TestRunner:test("Ollama needs no key: it is picked at once, and its window has t
     TestRunner:assertEqual(store.features.model, nil, "another provider's model goes")
     TestRunner:assertTrue(ui:top().title:find("Ollama needs no API key.", 1, true) ~= nil
         and ui:top().title:find("localhost:11434", 1, true) ~= nil, "it says where it is looked for: " .. ui:top().title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Set its address… | Test provider | Continue")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Set its address… | Test Model | Continue")
     ui:tap("Set its address…")
     TestRunner:assertEqual(asked, 1)
     TestRunner:assertTrue(ui:has("Continue"), "the window waits under it")

@@ -27,7 +27,7 @@ function ConfigHelper.setFileProviderSettings(provider_settings)
     file_provider_settings = type(provider_settings) == "table" and provider_settings or nil
 end
 
--- The Ollama server picked in the model menu's server manager, as a chat
+-- The Ollama server picked on its page (the row Server), as a chat
 -- address (nil without one): Settings UI > configuration.lua > default
 local function ollamaServerUrl(features)
     local eps = type(features) == "table" and features.ollama_endpoints
@@ -37,7 +37,7 @@ local function ollamaServerUrl(features)
 end
 
 --- The reader's own address for a built-in provider: the Ollama server picked
---- in the model menu, else configuration.lua's base_url; nil without one. With
+--- on its page, else configuration.lua's base_url; nil without one. With
 --- one a provider's Region setting decides nothing.
 function ConfigHelper.ownAddress(provider, features)
     local url = provider == "ollama" and ollamaServerUrl(features) or nil
@@ -65,6 +65,44 @@ function ConfigHelper.chatUrl(provider, features)
         if type(hooked) == "string" and hooked ~= "" then url = hooked end
     end
     return type(url) == "string" and url ~= "" and url or nil
+end
+
+--- The address the chat requests to a server of the reader's own go to, made
+--- from the one they typed (B1125): services and servers write theirs in
+--- many ways, and all of these come out as the same one:
+---   192.168.1.20:1234 · http://192.168.1.20:1234/ · http://192.168.1.20:1234/v1 ·
+---   http://192.168.1.20:1234/v1/chat/completions
+--- Without "http://" or "https://" it is https, and http for a number address, a
+--- computer's bare name (localhost, desktop:1234) and a .local one: a server at
+--- home. Without a path it is /v1/chat/completions; a path that does not end in
+--- /chat/completions gets that added; one that does is left as it is. What
+--- follows a "?" stays at the end. What is typed is what is stored: whoever
+--- sends something there asks this (the router, the handler, the list of its
+--- models and the test, the pictures). Asked again it changes nothing. Pure.
+--- @param typed string|nil
+--- @return string|nil the address; `typed` as it is where it names no server
+function ConfigHelper.serverChatUrl(typed)
+    if type(typed) ~= "string" then return typed end
+    local url = typed:match("^%s*(.-)%s*$")
+    local scheme, rest = url:match("^(%a[%w+.-]*)://(.*)$")
+    rest = rest or url
+    local query
+    rest, query = rest:match("^([^?]*)(.*)$")
+    local host, path = rest:match("^([^/]*)(.*)$")
+    if host == "" then return typed end
+    if not scheme then
+        local name = host:gsub(":%d+$", ""):lower()
+        local at_home = name:match("^%[.*%]$") or name:match("^%d+%.%d+%.%d+%.%d+$")
+            or not name:find(".", 1, true) or name:match("%.local$")
+        scheme = at_home and "http" or "https"
+    end
+    local bare = path:gsub("/+$", "")
+    if bare == "" then
+        path = "/v1/chat/completions"
+    elseif not bare:match("/chat/completions$") then
+        path = bare .. "/chat/completions"
+    end
+    return scheme:lower() .. "://" .. host .. path .. query
 end
 
 function ConfigHelper:mergeWithDefaults(config, provider)
@@ -117,7 +155,7 @@ function ConfigHelper:mergeWithDefaults(config, provider)
     end
 
     -- Ollama GUI server endpoint (Settings UI > configuration.lua > default):
-    -- the model menu's server manager stores a normalized ROOT url in
+    -- the list behind the row Server stores a normalized ROOT url in
     -- features.ollama_endpoints.active; the chat path is appended here so the
     -- handler and every wire consumer see one canonical base_url.
     if provider == "ollama" then

@@ -186,7 +186,7 @@ end
 
 --- Remember what a provider told us. Only a limit that could be real is worth
 --- keeping, and where two sources disagree the more reliable one wins: a header
---- (or the "Test provider" probe) is the provider stating the plan, while a
+--- (or the "Test Model" probe) is the provider stating the plan, while a
 --- refusal is prose the plugin read numbers out of.
 --- @param provider string
 --- @param model string|nil

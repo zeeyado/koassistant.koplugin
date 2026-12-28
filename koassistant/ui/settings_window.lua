@@ -24,14 +24,21 @@ local function schema() return require("koassistant.ui.settings_schema") end
 --- The rows to tap on the way to what is asked for, by their ids, the outermost first:
 --- a page or a list is opened, a row that runs something is run, as a tap on it does
 --- (Search Settings… from a panel); for a switch or a number the page it stands on. Pure.
--- @param id string|nil a row's or a page's id; nil, or none of ours: the first page
+-- @param id string|nil a row's or a page's id, or a provider's row (SettingsSchema.providerRow:
+--   its page under Providers & Keys); nil, or none of ours: the first page
 function SettingsWindow.wayTo(id)
+    if type(id) == "string" and id:sub(1, #schema().PROVIDER_ROW) == schema().PROVIDER_ROW then
+        local way = SettingsWindow.wayTo("api_keys")
+        way[#way + 1] = id
+        return way
+    end
     local item = type(id) == "string" and schema():getItemById(id)
     local way = {}
     if not item then return way end
     -- (a setting that another row stands for: that row)
     if schema().holder[id] then item = schema().holder[id] end
     for i, page in ipairs(schema().above[item.id] or {}) do way[i] = page.id end
+    if item.provider then way[#way + 1] = schema().providerRow(item.provider) end
     if item.type == "action" or item.type == "submenu" or item.options then way[#way + 1] = item.id end
     return way
 end

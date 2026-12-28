@@ -420,9 +420,9 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 
 ### 3. Add an API key
 
-- **In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and type or paste its key, or tap **From a file…** and pick a text file with the key in it, copied over from a computer. Keys are shown masked afterwards; several per provider are kept.
+- **In the plugin:** **Tools → KOAssistant → Model & Keys → Providers & Keys**, tap your provider (it is under **Add Provider…** when the list does not have it yet) and type or paste its key, or tap **From a file…** and pick a text file with the key in it, copied over from a computer. Keys are shown masked afterwards; several per provider are kept.
 - **In a file:** copy `apikeys.lua.sample` to `apikeys.lua`, fill it in and restart KOReader; keys entered in the plugin take priority over it.
-- **A ChatGPT plan, no key:** **Settings → Model & Keys → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
+- **A ChatGPT plan, no key:** **Settings → Model & Keys → Providers & Keys → Add Provider… → Makers of Models → OpenAI Subscription**, then **Connect**, shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
 
 ## First steps
 
@@ -499,7 +499,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **OpenCode Go** | The monthly subscription with its own model list; the same account key, entered under `opencode_go` | Tested | [opencode.ai/docs/go](https://opencode.ai/docs/go/) |
 | **A2Agent** | Gateway to Chinese models (DeepSeek, GLM, Kimi, Qwen, MiniMax) behind one key | Tested | [a2agent.me](https://a2agent.me/) |
 
-\* *Tested* providers are covered by the maintainer's own keys and probe tooling. *Docs-based* providers are implemented from their documentation and user reports; they should work the same way, but regressions can go unnoticed until someone reports them. You can promote one: run **Test provider...** in its model menu and open an issue with the report, or donate a limited-spend, revocable key to the contact email on the maintainer's GitHub profile.
+\* *Tested* providers are covered by the maintainer's own keys and probe tooling. *Docs-based* providers are implemented from their documentation and user reports; they should work the same way, but regressions can go unnoticed until someone reports them. You can promote one: long-press one of its models, run **Test Model** and open an issue with the report, or donate a limited-spend, revocable key to the contact email on the maintainer's GitHub profile.
 
 </details>
 
@@ -519,7 +519,7 @@ Manual updates, what is safe during an update, update checking, backups, restore
 
 **Quick checks when something does not work:**
 - **An action ignores your highlights, notes or the book's text.** Each kind is asked for the first time an action wants it, and "Not for this book" sets the book's value to Never: check Book Settings → Privacy & Data for the book and **Settings → Privacy & Data** for all books. With spoiler protection on, highlights and notes from pages after the one you are on are left out too.
-- **"No API key found".** Add the key for the selected provider in **Settings → Model & Keys → API Keys & Auth** or in `apikeys.lua`; a sample placeholder such as "your-key-here" counts as no key.
+- **"No API key found".** Add the key for the selected provider in **Settings → Model & Keys → Providers & Keys** or in `apikeys.lua`; a sample placeholder such as "your-key-here" counts as no key.
 - **No response or a timeout.** Check the connection and read the error: it names the provider and model and adds one tip.
 - **Menu icons show as boxes.** KOReader ships no emoji font; **Settings → Menus & Buttons → Emoji & Icons → Emoji Font** installs the bundled one (a restart follows), and the rows below it turn the icons off.
 - **Highlight menu or bypass actions do not appear.** In a book: KOReader's gear menu → Taps and gestures → Long-press on text; the action must be "Ask with popup dialog" for the highlight menu to open. A bypass that is on runs whatever is chosen there, except under "Do nothing", where it says so and offers to change it.

@@ -99,26 +99,47 @@ end
 -- key; REVISION 2) have NO tier placements by design: tier features no-op for
 -- them until the keys pipeline promotes them. Their ids, when someone does add
 -- a placement, are still validated by the array-membership loop above.
--- META ROUTERS are exempt the other way (maintainer ruling 2026-08-17): a
--- router's curated ladder would hop sub-vendors on a tier hint, so openrouter
--- (curated) and requesty (community) carry NO curated placements — asserted
--- absent below; users add router tiers via the GUI/custom_models override layer.
-local META_ROUTERS = { openrouter = true, requesty = true, opencode = true, opencode_go = true, a2agent = true,
-    perplexity = true, nanogpt = true }  -- opencode Zen/Go: curated 2026-09-05, meta routers; a2agent #108; perplexity: Agent API gateway 2026-09-28; nanogpt 2026-12-24
+-- ROUTERS (ModelLists.providerKind: many makers behind one key) are exempt the
+-- other way (maintainer ruling 2026-08-17): a router's curated ladder would hop
+-- sub-vendors on a tier hint, so not one of them carries a curated placement —
+-- asserted absent below; users add router tiers via the GUI/custom_models
+-- override layer.
+local function isRouter(provider) return ModelLists.providerKind(provider) == "router" end
 for _idx, tier_name in ipairs({ "flagship", "standard", "fast", "ultrafast" }) do
     for _pidx, provider in ipairs(ModelLists.getAllProviders()) do
-        if not ModelLists.isCommunity(provider) and not META_ROUTERS[provider] then
+        if not ModelLists.isCommunity(provider) and not isRouter(provider) then
             TestRunner.assert(ModelLists._tiers[tier_name][provider] ~= nil,
                 string.format("curated provider %s missing from tier %s", provider, tier_name))
         end
     end
 end
-for router in pairs(META_ROUTERS) do
-    for tier_name, tier_map in pairs(ModelLists._tiers) do
-        TestRunner.assert(tier_map[router] == nil,
-            string.format("meta router %s must have no curated %s placement (2026-08-17 ruling)",
-                router, tier_name))
+for tier_name, tier_map in pairs(ModelLists._tiers) do
+    for provider in pairs(tier_map) do
+        TestRunner.assert(not isRouter(provider),
+            string.format("router %s must have no curated %s placement (2026-08-17 ruling)",
+                provider, tier_name))
     end
+end
+
+print("== what kind of provider each one is ==")
+
+-- One fact for the groups under Add Provider… and the rule above: a provider
+-- added later cannot go without it, or no group would list it
+do
+    local KINDS, builtin, routers = { maker = true, router = true, host = true }, {}, 0
+    for _idx, list in ipairs({ ModelLists.getAllProviders(), ModelLists.getImageOnlyProviders() }) do
+        for _pidx, provider in ipairs(list) do
+            builtin[provider] = true
+            TestRunner.assert(KINDS[ModelLists.providerKind(provider)],
+                provider .. " has no kind (ModelLists._kinds): no group of Add Provider… lists it")
+            if isRouter(provider) then routers = routers + 1 end
+        end
+    end
+    TestRunner.assert(routers >= 9, "the routers: " .. routers)
+    for provider in pairs(ModelLists._kinds) do
+        TestRunner.assert(builtin[provider], "a kind for " .. tostring(provider) .. ", which is no provider")
+    end
+    TestRunner.assert(ModelLists.providerKind("custom_lab") == nil, "a server of the reader's own is of none")
 end
 
 -- The relabeling is honest but must not LOSE placements that already exist:
@@ -375,23 +396,35 @@ print("== The model menu's tier tags follow the tiers requests use (B362) ==")
 
 -- The tags ("· fast/ultrafast") read the curated table only, so a reader's own
 -- tier pick showed in the action editor and the Fast button but the tag stayed
--- on the curated model, and the two screens disagreed
+-- on the curated model, and the two screens disagreed. The rows are made once
+-- for every list of models (test_provider_pages.lua has the rest of a row)
 do
-    local plugin_dir = select(1, setupPaths())
-    local f = assert(io.open(plugin_dir .. "/koassistant/ui/provider_pages.lua", "r"))
-    local pages_src = f:read("*a")
-    f:close()
-    local loop = pages_src:match('local model_tiers = {}\n(.-)\n  end\n')
-    TestRunner.assert(loop ~= nil, "the tag loop is found")
-    TestRunner.assert(loop and loop:find("ModelLists.getModelForTier(provider, tier_name, false)", 1, true) ~= nil,
-        "the tags resolve through getModelForTier (GUI and custom_models.lua picks included)")
-    TestRunner.assert(loop and not loop:find("ModelLists._tiers", 1, true),
-        "the tags never read the curated table directly")
+    local ProviderPages = require("koassistant.ui.provider_pages")
+    local function none() return nil end
+    local plugin = {
+        settings = { readSetting = none },
+        getCustomProvider = none, getCustomModels = function() return {} end, getOllamaCachedModels = none,
+        getCurrentProvider = none, getCurrentModel = none, getEffectiveDefaultModel = none, getUserDefaultModel = none,
+    }
+    local function tagOf(model)
+        for _idx, row in ipairs(ProviderPages.modelRows(plugin, "gemini")) do
+            if row.model == model then return row.text:match(" · ([%a/]+)") end
+        end
+    end
+    local function tagged(model, tier) return ("/" .. tostring(tagOf(model)) .. "/"):find("/" .. tier .. "/", 1, true) ~= nil end
+    local flagship, fast = ModelLists.getModelForTier("gemini", "flagship", false), ModelLists.getModelForTier("gemini", "fast", false)
+    TestRunner.assert(flagship ~= fast and tagged(flagship, "flagship") and tagged(fast, "fast") and not tagged(flagship, "fast"),
+        "the plugin's own picks have the tags: " .. tostring(tagOf(flagship)) .. ", " .. tostring(tagOf(fast)))
+    ModelOverrides.setGuiTiers({ gemini = { fast = flagship } })
+    TestRunner.assert(tagged(flagship, "fast") and tagged(flagship, "flagship"),
+        "a pick of the reader's is what the tag names: " .. tostring(tagOf(flagship)))
+    TestRunner.assert(not tagged(fast, "fast"), "and the plugin's no longer has it")
+    ModelOverrides.setGuiTiers(nil)
+    ModelOverrides._setUserForTests({ tiers = { gemini = { frontier = fast } } })
+    TestRunner.assert(tagged(fast, "frontier"), "one of custom_models.lua too: " .. tostring(tagOf(fast)))
+    ModelOverrides._setUserForTests(false)
+    package.loaded["koassistant.ui.provider_pages"] = nil  -- (it holds the windows this file had)
 end
-ModelOverrides.setGuiTiers({ gemini = { fast = "gemini-gui-fast" } })
-TestRunner.assert(ModelLists.getModelForTier("gemini", "fast", false) == "gemini-gui-fast",
-    "a GUI tier pick is what the tag names")
-ModelOverrides.setGuiTiers(nil)
 
 print("== subscription catalogue includes current Codex models ==")
 do

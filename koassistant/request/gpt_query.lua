@@ -705,8 +705,8 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
                     handler = handlers["custom_openai"]
                     is_custom_provider = true
                     custom_provider_config = cp
-                    -- Set base_url from custom provider config
-                    config.base_url = cp.base_url
+                    -- Its address, from the one the reader typed
+                    config.base_url = ConfigHelper.serverChatUrl(cp.base_url)
                     break
                 end
             end
@@ -769,7 +769,8 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         local OAuth = require("koassistant.api.openai_codex_oauth")
         if not settings or not OAuth.isConfigured(settings) then
             local err = require("ffi/util").template(
-                _("OpenAI Subscription is not connected. Connect it in %1."), require("koassistant.ui.settings_schema").pathOf("api_keys"))
+                _("OpenAI Subscription is not connected. Connect it in %1."),
+                require("koassistant.ui.settings_schema").pathOf("api_keys", require("koassistant.request.model_lists").providerName(provider)))
             if on_complete then
                 on_complete(false, nil, err)
                 return STREAMING_IN_PROGRESS
@@ -777,9 +778,11 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             return "Error: " .. err
         end
     elseif not config.api_key and api_key_required then
+        local name = custom_provider_config and custom_provider_config.name
+            or require("koassistant.request.model_lists").providerName(provider)
         local err = require("ffi/util").template(
-            _("No API key found for provider %1. Set it in %2 or apikeys.lua"), provider,
-            require("koassistant.ui.settings_schema").pathOf("api_keys"))
+            _("No API key found for provider %1. Set it in %2 or apikeys.lua"), name,
+            require("koassistant.ui.settings_schema").pathOf("api_keys", name))
         if on_complete then
             on_complete(false, nil, err)
             return STREAMING_IN_PROGRESS
@@ -799,7 +802,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- room, the 400 states its numbers — parse them, resend at what they leave,
     -- and (for output caps) persist the ceiling into the derived caps cache so
     -- every later request on this model resolves right the first time. Curated
-    -- data can't cover an open-ended model space ("Fetch models", custom
+    -- data can't cover an open-ended model space ("All Models at…", custom
     -- providers); this converts each wrong guess into one extra second,
     -- permanently. Runs from both completion paths' failure branches, AFTER the
     -- user-cancel checks. One resend a query, two where the second refusal says
@@ -1099,7 +1102,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     heal.params = config.api_params
 
     -- Plan-fit budget: when this session already knows the plan's per-minute
-    -- allowance (headers of an earlier response, the "Test provider" probe, or
+    -- allowance (headers of an earlier response, the "Test Model" probe, or
     -- a refusal), shrink the answer budget so prompt + budget is admitted.
     -- Only ever shrinks; unknown plan = request untouched (Config Copy Pattern).
     do

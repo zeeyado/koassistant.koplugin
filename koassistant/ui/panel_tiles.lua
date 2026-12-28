@@ -234,11 +234,11 @@ local function listDial(name, value, title, build)
 end
 
 -- Something that opens in the place of the window and of the panel.
--- `shown` = function(ctx): false while there is nothing to open
+-- `text` may be a function(ctx); `shown` = function(ctx): false while there is nothing to open
 local function door(text, run, shown)
     return function(ctx, win)
         if shown and not shown(ctx) then return nil end
-        return { { text = text, callback = function()
+        return { { text = type(text) == "function" and text(ctx) or text, callback = function()
             win.leave(function() run(ctx.plugin, ctx) end)
         end } }
     end
@@ -261,7 +261,11 @@ local function bookHasResults(ctx)
 end
 local function bookHasGroup(ctx) return ctx.ui ~= nil and ctx.plugin:_inBookGroup(ctx.ui.document.file) end
 
-local keysRow = door(_("API Keys & Auth…"), function(plugin, ctx) plugin:onKOAssistantSettings("api_keys", ctx.reopen) end)
+-- The page with every provider that is set up, under its own name
+local keysRow = door(function()
+    local Schema = require("koassistant.ui.settings_schema")
+    return Schema.nameOf(Schema:getItemById("api_keys")) .. "…"
+end, function(plugin, ctx) plugin:onKOAssistantSettings("api_keys", ctx.reopen) end)
 
 local function bookLanguagesRow(ctx, win)
     if not ctx.ui then return nil end
@@ -273,13 +277,18 @@ end
 
 local function providerName(ctx) return ctx.plugin:getProviderDisplayName((target(ctx))) end
 
+-- The page of the provider in use: its key, its models, its tiers, its own settings
+local providerRow = door(function(ctx) return T(_("%1 Settings…"), providerName(ctx)) end, function(plugin, ctx)
+    plugin:onKOAssistantSettings(require("koassistant.ui.settings_schema").providerRow((target(ctx))), ctx.reopen)
+end)
+
 -- The provider's list, and the one of its models, which another provider leads to
 local function showProviders(ctx, done)
-    showList(ctx, _("Provider"), ctx.plugin:buildProviderMenu(true), done)
+    showList(ctx, _("Provider"), ctx.plugin:buildProviderMenu(), done)
 end
 local function showModels(ctx, done)
     local plugin = ctx.plugin
-    local items = plugin:buildModelMenu(true)
+    local items = plugin:buildModelMenu(nil, function() showModels(ctx, done) end)
     table.insert(items, 1, {
         text = T(_("%1: %2"), _("Provider"), plugin:getProviderDisplayName(plugin:getCurrentProvider())) .. " ▾",
         opens_dialog = true,
@@ -378,7 +387,7 @@ local SETTINGS = {
     {
         id = "provider", name = _("Provider"), emoji = "\u{1F517}", short = true,
         about = _("The company or server whose models answer you."),
-        rows = { keysRow, setting("test_connection") },
+        rows = { providerRow, keysRow },
         settings = "model_and_keys",
         value = providerName,
         tap = opens(function(_plugin, ctx) showProviders(ctx, ctx.reopen) end),
@@ -389,6 +398,7 @@ local SETTINGS = {
         rows = {
             dial(_("Provider"), providerName, showProviders),
             dial(_("Reasoning"), reasoningNow, function(ctx, done) ctx.plugin:showReasoningQuickPopup(done) end),
+            setting("test_connection"),
             keysRow,
         },
         settings = "model_and_keys",
@@ -1483,7 +1493,7 @@ function PanelTiles.settingsPage(plugin, page)
     end
     local function names(of, into)
         for _idx, item in ipairs(of.items) do
-            for _i, row in ipairs(rowsOf(item)) do into[#into + 1] = nameOf(plugin, row) end
+            for _i, row in ipairs(rowsOf(item)) do into[#into + 1] = row.quick_text or nameOf(plugin, row) end
             if item.items then names(item, into) end
         end
         return into

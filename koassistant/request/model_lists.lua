@@ -143,7 +143,7 @@ local ModelLists = {
         -- gemini-3.1-pro-preview left the picker 2026-11-18 (one previous frontier: Argon).
         -- The 2.5 models left the picker 2026-10-14 (maintainer: one previous version per
         -- line). Google serves them only to accounts that used them before (2026-09-18);
-        -- an explicit pick is kept (resolveModelRefresh) and Fetch models adds them back.
+        -- an explicit pick is kept (resolveModelRefresh) and All Models at… adds them back.
     },
 
     ollama = {
@@ -330,7 +330,7 @@ local ModelLists = {
         -- Amazon Bedrock (PR #113, community): the Converse API; ids as Bedrock
         -- spells them (a vendor prefix, a version suffix on the older ones; the
         -- global./us./eu. prefixes are cross-region inference profiles). The key
-        -- selects what the account and the region serve: "Fetch models" lists
+        -- selects what the account and the region serve: "All Models at…" lists
         -- them. A short seed, one or two per vendor, from the contributor's
         -- ~90-id list probed 2026-09-19; "tools probed" is their probe.
         -- Every id read on its card in Amazon's user guide, 2026-12-27 (no key): each
@@ -530,7 +530,7 @@ local ModelLists = {
     },
 
     -- Perplexity (Agent API, B078): a gateway to its own Sonar and other
-    -- companies' models (/v1/models, 49 ids on 2026-09-28; "Fetch models"
+    -- companies' models (/v1/models, 49 ids on 2026-09-28; "All Models at…"
     -- brings the rest). With web search on each model answers inside the fast
     -- preset, which searches and cites (koassistant/api/perplexity.lua); every
     -- id below searched and cited that way (probed 2026-09-28). Presets are not
@@ -579,7 +579,7 @@ local ModelLists = {
     -- COMMUNITY SET (M1, model_management_strategy.md "End-state REVISION 2"):
     -- docs-based providers, no maintainer key yet. SEED lists only — 1-2
     -- documented ids so the provider is usable out of the box; the real path is
-    -- "Fetch models from provider" (per-user live list). No tier placements
+    -- "All Models at…" (per-user live list). No tier placements
     -- (tier features no-op). Promotion to curated = keys pipeline (item 25e M4).
     ---------------------------------------------------------------------------
     -- Seed ids below marked "live 2026-08-09" were checked against the provider's
@@ -617,7 +617,7 @@ local ModelLists = {
     -- 404 and 9 accepted the connection and never sent a byte (a silent hang
     -- with no error to render, e.g. deepseek-ai/deepseek-v4-flash-0731 and
     -- meta/llama-3.3-70b-instruct). ONLY add ids here after they answer live;
-    -- their catalog is aspirational and "Fetch models" will re-import the dead.
+    -- their catalog is aspirational and "All Models at…" will re-import the dead.
     nvidia = {
         "nvidia/nemotron-3.5-super-vl-120b-a12b",   -- default since 2026-10-20: the full battery green that day (reasoning on by default, every effort level, forced tool calls + the replay once, SSE, 1M out)
         "nvidia/nemotron-3-ultra-550b-a55b",
@@ -719,7 +719,7 @@ local ModelLists = {
     -- Only ids that answer on the OpenAI CHAT door and exist on BOTH the Zen
     -- and the Go list. GPT ids (Responses door), Claude/Gemini ids (Messages
     -- door) and grok-4.6 answer 500 on this wire and are left out on purpose;
-    -- "Fetch models" will import them and they fail politely. Meta router:
+    -- "All Models at…" will import them and they fail politely. Meta router:
     -- NO tier placements (the 2026-08-17 openrouter/requesty ruling).
     opencode = {
         -- 2026-10-20 (the maintainer's new Zen key): the console's Models tab
@@ -733,7 +733,7 @@ local ModelLists = {
         -- minimax-m2.5, qwen3.5-plus and qwen3.8-max left the picker: off on a
         -- new workspace, still served where a workspace enables them, so an
         -- explicit pick is kept and the baked default moves via _shipped_defaults
-        -- ("Fetch models" lists what a workspace serves).
+        -- ("All Models at…" lists what a workspace serves).
         "deepseek-v4.1-flash",                      -- default: the v4-flash line's current model; ladder none..max, tools, SSE
         "deepseek-v4-pro",
         "glm-5.3-flash",
@@ -789,7 +789,7 @@ local ModelLists = {
     -- A2Agent (#108, added 2026-09-27; CURATED: donated key, /models read the
     -- same day, every id below ran the full model_audit battery and a live
     -- request through this handler). A gateway to DeepSeek, GLM, Kimi, Qwen
-    -- and MiniMax. Seed = the newest model per family; "Fetch models" brings
+    -- and MiniMax. Seed = the newest model per family; "All Models at…" brings
     -- the rest (22 ids). Meta router: NO tier placements. Facts per id:
     -- koassistant/request/model_constraints.lua.
     a2agent = {
@@ -842,6 +842,54 @@ local ModelLists = {
         -- a2agent: CURATED from day one (2026-09-27, #108), same terms.
         -- (nanogpt PROMOTED 2026-12-24, the day it was added (B888): a funded key,
         -- the full battery on six ids; a meta router, so no tier placements.)
+    },
+
+    ---------------------------------------------------------------------------
+    -- WHAT KIND OF PROVIDER (B289): "maker" = models of its own, "router" = the
+    -- models of many makers through one key, "host" = open models of others, run
+    -- on its machines (Ollama: on the reader's). Every provider has one
+    -- (test_model_tiers asks each). The groups of Add Provider…
+    -- (ui/provider_pages.lua); a router has no tier placements of ours: a ladder
+    -- would hop from maker to maker.
+    ---------------------------------------------------------------------------
+    _kinds = {
+        anthropic = "maker", openai = "maker", openai_codex = "maker", gemini = "maker",
+        deepseek = "maker", mistral = "maker", xai = "maker", cohere = "maker", qwen = "maker",
+        kimi = "maker", zai = "maker", minimax = "maker", doubao = "maker",
+        openrouter = "router", requesty = "router", vercel = "router", opencode = "router",
+        opencode_go = "router", a2agent = "router", nanogpt = "router", perplexity = "router",
+        bedrock = "router",
+        groq = "host", cerebras = "host", fireworks = "host", together = "host", deepinfra = "host",
+        novita = "host", nebius = "host", hyperbolic = "host", chutes = "host", featherless = "host",
+        sambanova = "host", nvidia = "host", ollama = "host",
+        replicate = "host",  -- (its key draws pictures: _image_only)
+    },
+
+    ---------------------------------------------------------------------------
+    -- NAMES that are not the id with a capital first letter, as the brands write
+    -- them (the pages and the README use these; B524). providerName reads them.
+    ---------------------------------------------------------------------------
+    _names = {
+        openai = "OpenAI",
+        deepseek = "DeepSeek",
+        xai = "xAI",
+        zai = "Z.AI",
+        openrouter = "OpenRouter",
+        bedrock = "Amazon Bedrock",
+        sambanova = "SambaNova",
+        nvidia = "NVIDIA",
+        minimax = "MiniMax",
+        deepinfra = "DeepInfra",
+        novita = "Novita AI",
+        nebius = "Nebius Token Factory",
+        vercel = "Vercel AI Gateway",
+        nanogpt = "NanoGPT",
+        opencode = "OpenCode Zen",
+        opencode_go = "OpenCode Go",
+        a2agent = "A2Agent",
+        -- no AI provider: KOReader's translator, where one stands as who
+        -- answered or who is sent to (B785)
+        google_translate = "Google Translate",
     },
 
     ---------------------------------------------------------------------------
@@ -1308,7 +1356,7 @@ local ModelLists = {
         },
         bedrock = {
             keys = "https://console.aws.amazon.com/bedrock/",
-            -- The default region's control plane; main.lua's Fetch models builds
+            -- The default region's control plane; main.lua's modelListRequest builds
             -- the URL for the region setting through the handler (needs the key)
             api_list = "https://bedrock.us-east-1.amazonaws.com/foundation-models?byOutputModality=TEXT&byInferenceType=ON_DEMAND",
             docs = "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html",
@@ -1538,7 +1586,7 @@ for _idx, m in ipairs(require("koassistant.images.replicate_models")) do
 end
 
 -- Providers whose key draws pictures and nothing else: listed under Settings
--- → API Keys & Auth and read from apikeys.lua like the others, but never a
+-- → Providers & Keys and read from apikeys.lua like the others, but never a
 -- chat provider (getAllProviders, the pickers, the setup wizard and the
 -- first key's switch of the main provider leave them out)
 ModelLists._image_only = { replicate = true }
@@ -1620,6 +1668,23 @@ end
 --- pipeline yet — model_management_strategy.md "End-state REVISION 2").
 function ModelLists.isCommunity(provider)
     return ModelLists._community[provider] == true
+end
+
+--- What kind of provider a built-in one is (_kinds): "maker", "router" or "host".
+--- @return string|nil
+function ModelLists.providerKind(provider)
+    return ModelLists._kinds[provider]
+end
+
+--- A built-in provider's name as its brand writes it. A server of the reader's own
+--- has its name in the settings: AskGPT:getProviderDisplayName knows both.
+--- @return string
+function ModelLists.providerName(provider)
+    if provider == "openai_codex" then
+        local _ = require("koassistant.core.gettext")
+        return _("OpenAI Subscription")
+    end
+    return ModelLists._names[provider] or (provider:gsub("^%l", string.upper))
 end
 
 --- Whether nobody has tried this provider's models with the plugin (B892): one
@@ -1882,6 +1947,26 @@ function ModelLists.resolveModelRefresh(opts)
     end
 
     return "keep", nil
+end
+
+--- THE one place that puts a provider and its model in use, both together
+--- (features.provider, features.model), and says whether the model is the reader's
+--- own pick. A picked one is theirs for good; one that was taken for them (a
+--- tap on a provider takes its default; what replaces a removed model; a first
+--- key's provider) goes along when that default changes (resolveModelRefresh).
+--- Saving and passing on is the caller's.
+--- @param features table
+--- @param provider string
+--- @param model string|nil  nil: the provider's default at every request
+--- @param picked boolean|nil  true: the reader tapped this model
+function ModelLists.putInUse(features, provider, model, picked)
+    features.provider, features.model = provider, model
+    if picked then
+        features.model_explicit = features.model_explicit or {}
+        features.model_explicit[provider] = true
+    elseif features.model_explicit then
+        features.model_explicit[provider] = nil
+    end
 end
 
 return ModelLists

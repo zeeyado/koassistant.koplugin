@@ -1387,7 +1387,7 @@ function ActionEditor:showModels()
         or plugin:getCurrentModel()
     local choices = { choice(_("Your setting"), yours_now), speed("fast") }
     local tier = speedOf(state)
-    -- The favorites (B345), of any provider with a key; a long press takes one off
+    -- The favorites (B345), of any provider with a key; a long press as in every list of models
     local favorites, is_favorite = {}, false
     local filter = plugin:hasAnyRealApiKey()
     for _idx, f in ipairs(RunOptions.favoriteModels(features)) do
@@ -1396,8 +1396,8 @@ function ActionEditor:showModels()
             -- (a speed beside a model counts for nothing)
             row.is = function(s) return s.provider == f.provider and s.model == f.model end
             row.hold = function()
-                RunOptions.toggleFavorite(plugin, f.provider, f.model)
-                self:showModels()
+                require("koassistant.ui.provider_pages").holdModel(plugin, f.provider, f.model,
+                    function() self:showModels() end)
             end
             favorites[#favorites + 1] = row
             is_favorite = is_favorite or row.is(state)

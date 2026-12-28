@@ -165,6 +165,8 @@ local function standIns()
         menu.title, menu.item_table, menu.subtitle = title, items, subtitle
     end)
     replace(require("koassistant.ui.full_page"), "describe", function(menu, text) menu.described = text end)
+    -- (what is said once a window has been drawn again)
+    replace(require("ui/uimanager"), "nextTick", function(_um, fn) fn() end)
 end
 
 -- The plugin's own functions behind the Minimal Popup's ticks, cut from main.lua
@@ -196,6 +198,9 @@ function Walk.new(ui, spec)
     self.Actions = require("koassistant.prompts.actions")
     self.Editor = require("koassistant.ui.action_editor")
     self.lists = tickLists()
+    -- What a list of models asks, and what the long press on one does: the plugin's own
+    found.models = found.models or require("provider_plugin").methods()
+    setmetatable(self.lists, { __index = found.models })
     self:reset()
     return self
 end
@@ -240,6 +245,7 @@ function Walk:reset()
         end,
         onKOAssistantAISettings = function() self.said[#self.said + 1] = "Quick Settings opens" end,
         showFeaturePanel = function(_p, screen) self.said[#self.said + 1] = "the panel of " .. screen .. " opens" end,
+        testModel = function(_p, provider, model) self.said[#self.said + 1] = "a test of " .. provider .. " " .. model end,
     }, { __index = self.lists })
     plugin.getCustomProvider = function(_p, id)
         for _idx, cp in ipairs(plugin.getCustomProviders()) do
@@ -568,6 +574,9 @@ function Walk:each(which, door, fn)
         -- it was asked from: twice in the same window is enough)
         local seen, typed = titles[title], {}
         if (seen or 0) > 1 then return end
+        -- (a model's own window, the long press in a list of them, is no part of the page:
+        -- the ways out of it are walked here, the rest in test_provider_pages.lua)
+        if self:button("Test Model") then seen = seen or 1 end
         if w._widget == "ui/widget/inputdialog" then
             -- its buttons with the text as it stands, then with one typed in
             for _idx, step in ipairs(steps) do

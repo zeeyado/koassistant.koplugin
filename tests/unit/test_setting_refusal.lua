@@ -868,7 +868,7 @@ TestRunner:test("Anthropic and OpenCode: the same on their own wires", function(
 end)
 
 TestRunner:test("a model that takes tools only while it does not reason: lookups go out with reasoning off, answers as asked", function()
-    -- (OpenAI's newer models at their chat address; Test provider finds it, provider_probe.lua)
+    -- (OpenAI's newer models at their chat address; Test Model finds it, provider_probe.lua)
     local tested = { reasoning = true, can_disable = true, default_on = true, wire = "effort", tools = true,
         tools_end_thinking = true, efforts = { "low", "high" } }
     ModelOverrides._setDerivedForTests({ custom_lab = { m1 = { fetched = 0, params = {}, tested = tested } } })

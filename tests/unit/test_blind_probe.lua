@@ -1,8 +1,8 @@
 --[[
-The app's own Test provider, held against eight real servers (B892).
+The app's own Test Model, held against eight real servers (B892).
 
 `lua tests/model_audit.lua --blind --send` adds a model we know as a server of the
-reader's own, hides everything the plugin knows about it, runs Test provider on it
+reader's own, hides everything the plugin knows about it, runs Test Model on it
 as the app does, and compares what the plugin would then do with what it does under
 the model's own name (tests/lib/blind_probe.lua). With --keep the servers' answers
 go to tests/fixtures/blind_answers/, and this file asks them again for nothing:
@@ -57,7 +57,7 @@ package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexiste
 
 print("")
 print(string.rep("=", 50))
-print("  Test provider, blind, on eight real servers (B892)")
+print("  Test Model, blind, on eight real servers (B892)")
 print(string.rep("=", 50))
 
 -- ── A model nobody knows ────────────────────────────────────────────────────

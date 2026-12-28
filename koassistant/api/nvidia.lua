@@ -5,7 +5,7 @@ OpenAI-compatible chat wire at integrate.api.nvidia.com. Curated rather than
 community: the catalog was probed live 2026-08-20 and only ids that actually
 answered are shipped (see koassistant/request/model_lists.lua) — NVIDIA's public
 /v1/models lists ~100 ids of which most 404 or accept the connection and never
-respond, so "Fetch models" here hands users mostly-dead ids.
+respond, so "All Models at…" here hands users mostly-dead ids.
 
 Reasoning: the nemotron-3 family honours `reasoning_effort` (probed — low ~140
 chars of reasoning_content vs high ~540 on the same prompt, 3 samples each) and

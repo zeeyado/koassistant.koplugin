@@ -691,9 +691,10 @@ TestRunner:test("Model: one list, the favorites on it, every provider behind it"
     TestRunner:assertTrue(record.model_tier == "fast" and record.provider == nil and record.model == nil)
     w:go("row:model", "tap:Another model…")
     same(w:rows(), "The ultrafast one of your provider (claude-haiku-5-5) | The standard one of your provider (claude-sonnet-5-6) | "
-        .. "<anthropic> | <openai> | ★ My Server | Show all providers (" .. w:rows():match("%((%d+) more%)") .. " more)… | Cancel")
+        .. "<anthropic> | <openai> | ★ My Server | Cancel")
     w:go("tap:★ My Server")
-    same(w:rows(), "○ Its default model (m-one) | ○ m-one | ○ ♥ m-two | Type a model's name… | Cancel")
+    same(w:rows(), "○ Its default model (m-one) | ○ ★ m-one (default) | ○ ♥ ★ m-two | Type a model's name… | Cancel",
+        "its models, a row each as in every list of them")
     w:go("tap:Its default model")
     same(w:value("model"), "My Server: its default model")
     w:act("row:model")
@@ -707,9 +708,11 @@ TestRunner:test("Model: one list, the favorites on it, every provider behind it"
     -- a way out of the longer list leads to the shorter one
     w:go("row:model", "tap:Another model…", "outside")
     TestRunner:assertTrue(w:button("Another model…") ~= nil)
-    -- a long press on a favorite takes it off the list, which stays
+    -- a long press on a model opens the model's own window; closed, the list is made again
     w:act("hold:♥ gpt-5.5 · <openai>")
-    TestRunner:assertTrue(w:button("♥ gpt-5.5 · <openai>") == nil and w:button("♥ m-two · My Server") ~= nil)
+    TestRunner:assertTrue(ui:top().title:find("gpt-5.5", 1, true) == 1 and w:button("Remove from Favorites") ~= nil, w:rows())
+    w:go("tap:Remove from Favorites", "tap:Close")
+    TestRunner:assertTrue(w:button("♥ gpt-5.5 · <openai>") == nil and w:button("♥ m-two · My Server") ~= nil, w:rows())
 end)
 
 TestRunner:test("Reasoning: one level for every provider, or one provider's own beside it", function()

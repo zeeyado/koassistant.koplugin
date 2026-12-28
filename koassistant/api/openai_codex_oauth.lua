@@ -371,26 +371,28 @@ local function selectProviderIfFirst(plugin)
         end
     end
     if not has_key then
-        features.provider = "openai_codex"
-        features.model = nil
+        ModelLists.putInUse(features, "openai_codex", nil)
         plugin.settings:saveSetting("features", features)
         plugin.settings:flush()
     end
 end
 
-function OAuth.showManageDialog(plugin)
+--- The window to sign in to the OpenAI Subscription, and out of it.
+--- @param on_done function|nil  run when all of it is off the screen again, whatever came of it
+function OAuth.showManageDialog(plugin, on_done)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local Notification = require("ui/widget/notification")
     local auth = OAuth.readAuth(plugin and plugin.settings)
     local connected = OAuth.isConfigured(plugin and plugin.settings)
     local dialog
+    local function done() if on_done then on_done() end end
     local buttons = {}
     buttons[#buttons + 1] = {{
         text = connected and _("Reconnect") or _("Connect"),
         callback = function()
             UIManager:close(dialog)
-            OAuth.startInteractiveConnect(plugin)
+            OAuth.startInteractiveConnect(plugin, done)
         end,
     }}
     if connected then
@@ -401,13 +403,18 @@ function OAuth.showManageDialog(plugin)
                 if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
                 UIManager:close(dialog)
                 UIManager:show(Notification:new{ text = _("OpenAI Subscription disconnected"), timeout = 2 })
+                done()
             end,
         }}
     end
-    buttons[#buttons + 1] = {{ text = _("Close"), callback = function() UIManager:close(dialog) end }}
+    buttons[#buttons + 1] = {{ text = _("Close"), id = "close", callback = function()
+        UIManager:close(dialog)
+        done()
+    end }}
     dialog = ButtonDialog:new{
         title = connected and _("OpenAI Subscription · Connected") or _("OpenAI Subscription · Not connected"),
         buttons = buttons,
+        tap_close_callback = done,
     }
     UIManager:show(dialog)
 end

@@ -1077,8 +1077,7 @@ local function pickFromKeysFile(plugin, ctx, next_step)
     local keyed = keyedNow(plugin)
     local function use(id)
         local f = feats(plugin)
-        f.provider = id
-        f.model = plugin:getEffectiveDefaultModel(id)
+        require("koassistant.request.model_lists").putInUse(f, id, plugin:getEffectiveDefaultModel(id))
         saveFeats(plugin, f)
         plugin:updateConfigFromSettings()
         next_step()
@@ -1111,7 +1110,10 @@ function SetupWizard.stepProvider(plugin, ctx, next_step)
     local function offerTest(id, words, more)
         local rows = { more }
         rows[#rows + 1] = {
-            { text = _("Test provider"), stays = true, run = function() plugin:testProvider(id) end },
+            { text = _("Test Model"), stays = true, run = function()
+                plugin:testModel(id, plugin:getCurrentProvider() == id and plugin:getCurrentModel()
+                    or plugin:getEffectiveDefaultModel(id))
+            end },
             { text = _("Continue"), run = next_step },
         }
         ask(ctx, {
@@ -1126,8 +1128,7 @@ function SetupWizard.stepProvider(plugin, ctx, next_step)
         if choice.id == "ollama" then
             -- no key: it is picked at once, and where it runs is what it needs
             local f = feats(plugin)
-            f.provider = "ollama"
-            f.model = nil
+            require("koassistant.request.model_lists").putInUse(f, "ollama", nil)
             saveFeats(plugin, f)
             plugin:updateConfigFromSettings()
             return offerTest("ollama",
@@ -1164,7 +1165,7 @@ function SetupWizard.stepProvider(plugin, ctx, next_step)
         rows[#rows + 1] = { { text = _("Back"), quiet = true, run = list } }
         ask(ctx, {
             title = _("Other providers"),
-            text = T(_("One that is not here, or a server of your own, is added in %1."), settingPath("provider_model")),
+            text = T(_("One that is not here, or a server of your own, is added in %1."), settingPath("api_keys")),
             rows = rows,
             outside = list,
         })

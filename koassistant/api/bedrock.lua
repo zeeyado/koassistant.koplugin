@@ -43,13 +43,13 @@ function Handler.baseUrl(config)
 end
 
 --- The URL hook the provider descriptor asks (main.lua getProviderDescriptor,
---- as Qwen's and Kimi's regions), so Fetch models and Test provider talk to
+--- as Qwen's and Kimi's regions), so All Models at… and Test Model talk to
 --- the region in effect.
 function Handler:customizeUrl(_url, config)
     return Handler.baseUrl(config)
 end
 
---- The control-plane list for "Fetch models": the text models served on
+--- The control-plane list for "All Models at…": the text models served on
 --- demand in the runtime host's region.
 function Handler:getModelsUrl(runtime_url)
     local control_url = runtime_url:gsub("bedrock%-runtime%.", "bedrock."):gsub("/+$", "")

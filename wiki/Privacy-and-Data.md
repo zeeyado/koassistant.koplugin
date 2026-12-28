@@ -345,9 +345,9 @@ For maximum privacy, **Ollama** can run AI models entirely on your own device(s)
 - It works offline after the model download.
 - See [Ollama's official docs](https://github.com/ollama/ollama) for installation and its [FAQ](https://github.com/ollama/ollama/blob/main/docs/faq.md) for network setup (hosting on another machine).
 - Quick start: install Ollama → `ollama pull qwen2.5:0.5b` → select "Ollama" as the provider in KOAssistant's settings.
-- For network hosting, open the **Server: …** row of **Settings → Model & Keys → Model → Ollama**, tap **Add server...** and enter the machine's address (for example `http://192.168.1.100:11434`). Tap a server to switch to it; hold it to rename or remove it.
+- For network hosting, open the **Server** row on Ollama's page (**Settings → Model & Keys → Providers & Keys**, then **Ollama**), tap **Add server...** and enter the machine's address (for example `http://192.168.1.100:11434`). Tap a server to switch to it; hold it to rename or remove it.
 
-**Other local options:** LM Studio, llama.cpp, Jan, vLLM, KoboldCpp and LocalAI all have **one-tap presets**: go to **Settings → Model & Keys → Model → Quick setup: Local provider...**, pick your engine, and the name and URL are pre-filled. Just change `localhost` to your server's IP if it runs on another machine. See [Providers and Models](Providers-and-Models) for custom providers.
+**Other local options:** LM Studio, llama.cpp, Jan, vLLM, KoboldCpp and LocalAI are in a list with their names and addresses filled in: go to **Settings → Model & Keys → Providers & Keys → Add Provider…**, tap **Your Own Server or Service…** and pick your program. Just put the other computer's address in place of `localhost` if it runs on another machine. See [Providers and Models](Providers-and-Models) for custom providers.
 
 Anyone using local LLMs is encouraged to open [issues](https://github.com/zeeyado/koassistant.koplugin/issues) or [discussions](https://github.com/zeeyado/koassistant.koplugin/discussions) (feature requests welcome) to help improve support for local, privacy-focused use.
 

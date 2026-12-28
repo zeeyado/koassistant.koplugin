@@ -576,7 +576,7 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     local p = plugin()
     Panels.show(p, QS)
     hold("^Model: ")
-    TestRunner:assertEqual(rowsOf(), "Provider: Anthropic ▾ / Reasoning: Default ▾ / API Keys & Auth…" .. FOOT)
+    TestRunner:assertEqual(rowsOf(), "Provider: Anthropic ▾ / Reasoning: Default ▾ / Test Model / Providers & Keys…" .. FOOT)
     button("^Provider: ").callback()
     TestRunner:assertEqual(#shown, 1, "the panel alone under the list")
     TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Provider")
@@ -585,7 +585,7 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     button("^Reasoning: ").callback()
     p.args.showReasoningQuickPopup[1]()
     -- its keys and its page open in the place of both, and closing them brings the panel back
-    button("^API Keys").callback()
+    button("^Providers & Keys…$").callback()
     TestRunner:assertEqual(#shown, 0)
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "api_keys")
     p.args.onKOAssistantSettings[2]()
@@ -594,6 +594,20 @@ TestRunner:test("a long press on Model: what goes with it, each with its value; 
     button("^All Settings…$").callback()
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "model_and_keys")
     TestRunner:assertEqual(#shown, 0)
+end)
+
+TestRunner:test("a long press on Provider: the page of the one in use, and the page with them all", function()
+    local p = plugin{ features = arranged(QS, { "provider" }), answers = { getProviderDisplayName = "Anthropic", getCurrentProvider = "anthropic" } }
+    Panels.show(p, QS)
+    hold("^Provider: ")
+    TestRunner:assertEqual(rowsOf(), "Anthropic Settings… / Providers & Keys…" .. FOOT)
+    button("^Anthropic Settings…$").callback()
+    TestRunner:assertEqual(#shown, 0, "it opens in the place of both")
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "koassistant_provider:anthropic")
+    p.args.onKOAssistantSettings[2]()
+    hold("^Provider: ")
+    button("^Providers & Keys…$").callback()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "api_keys")
 end)
 
 TestRunner:test("a long press on Reasoning: how much for every model, and this one's own", function()

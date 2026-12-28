@@ -2,7 +2,7 @@
 -- A10 to A13 in docs/sweep_2026-11-06.md): the dictionary popup's local
 -- actions and the bypass run on a scrubbed copy of the configuration, never
 -- the shared table; the book-level direct run scrubs its copy; the Analyze
--- Notes popup acts on its own book; Add custom model goes through
+-- Notes popup acts on its own book; Add Model by Name goes through
 -- switchModel and the removals guard the provider.
 --
 -- Run: lua tests/unit/test_sweep_guards.lua  (or lua tests/run_tests.lua --unit)
@@ -85,11 +85,65 @@ end)
 print("")
 print("  [custom models in another provider's panel]")
 
-TestRunner:test("Add custom model goes through switchModel; the removals guard the provider", function()
-    TestRunner:assertTrue(pages:find("self_ref:switchModel(provider, new_model, provider_display_name)", 1, true) ~= nil, "the Add callback switches")
-    local body = fnBody(main, "removeCustomModel")
-    TestRunner:assertTrue(body:find("if self:getCurrentProvider() == provider and self:getCurrentModel() == model then", 1, true) ~= nil, "remove guards the provider")
-    TestRunner:assertTrue(pages:find("local was_custom = self_ref:getCurrentProvider() == provider\n            and self_ref:isCustomModel(provider, current_model)", 1, true) ~= nil, "Clear all guards the provider")
+TestRunner:test("Add Model by Name goes through switchModel", function()
+    local from = assert(pages:find("\nlocal function addModelByName(", 1, true))
+    local body = pages:sub(from, pages:find("\nend\n", from, true))
+    TestRunner:assertTrue(body:find("self:switchModel(provider, model)", 1, true) ~= nil, "the Add button switches")
+end)
+
+-- A removal is one function, for one model and for all: what is in use and the
+-- reader's default go with a model that is gone, and with nothing else
+TestRunner:test("a removed model is in use and a default no more, unless a list still has it", function()
+    local AskGPT = assert(load("local AskGPT = {}\n" .. fnBody(main, "removeCustomModels"):match("^.-\nend\n") .. "return AskGPT", "=main.lua (cut)"))()
+    local function world(features)
+        local plugin = setmetatable({
+            settings = { readSetting = function() return features end, saveSetting = function() end, flush = function() end },
+            writes = 0,
+            getCurrentProvider = function() return features.provider end,
+            getCurrentModel = function() return features.model end,
+            getEffectiveDefaultModel = function(_p, id) return (features.provider_default_models or {})[id] or id .. "-shipped" end,
+            getOllamaCachedModels = function() return { "pulled" } end,
+            pickableModels = function(_p, id)
+                local out = { id .. "-shipped" }
+                for _idx, model in ipairs(features.custom_models[id] or {}) do out[#out + 1] = model end
+                return out
+            end,
+        }, { __index = AskGPT })
+        plugin.updateConfigFromSettings = function() plugin.writes = plugin.writes + 1 end
+        return plugin
+    end
+    local function state(f)
+        return string.format("%s %s%s, default %s, added %s", f.provider, f.model, f.model_explicit and f.model_explicit[f.provider] and " (picked)" or "",
+            tostring((f.provider_default_models or {}).groq), table.concat(f.custom_models.groq or {}, "+"))
+    end
+    local function groq(more)
+        local f = { provider = "groq", model = "mine", model_explicit = { groq = true }, custom_models = { groq = { "mine", "other" } } }
+        for key, value in pairs(more or {}) do f[key] = value end
+        return f
+    end
+    local f = groq()
+    TestRunner:assertEqual(world(f):removeCustomModels("groq", { "mine" }), true)
+    TestRunner:assertEqual(state(f), "groq groq-shipped, default nil, added other", "the one in use: the provider's default takes its place, picked by nobody")
+    f = groq{ provider_default_models = { groq = "mine" } }
+    world(f):removeCustomModels("groq", { "mine" })
+    TestRunner:assertEqual(state(f), "groq groq-shipped, default nil, added other", "the reader's default too: it is not put in use again")
+    f = groq{ provider = "openai", model = "mine", model_explicit = { openai = true } }
+    world(f):removeCustomModels("groq", { "mine" })
+    TestRunner:assertEqual(state(f), "openai mine (picked), default nil, added other", "another provider in use is left alone")
+    f = groq{ model = "other", provider_default_models = { groq = "other" } }
+    world(f):removeCustomModels("groq", { "mine" })
+    TestRunner:assertEqual(state(f), "groq other (picked), default other, added other", "another model is")
+    f = groq{ custom_models = { groq = { "mine", "groq-shipped" } }, model = "groq-shipped", provider_default_models = { groq = "groq-shipped" } }
+    world(f):removeCustomModels("groq")
+    TestRunner:assertEqual(state(f), "groq groq-shipped (picked), default groq-shipped, added ", "all of them: one the plugin lists itself stays what it was")
+    f = { provider = "ollama", model = "pulled", model_explicit = { ollama = true }, custom_models = { ollama = { "pulled" } } }
+    world(f):removeCustomModels("ollama")
+    TestRunner:assertEqual(f.model, "pulled", "what Ollama has installed is there without the list")
+    f = groq()
+    local plugin = world(f)
+    TestRunner:assertEqual(plugin:removeCustomModels("groq", { "never there" }), false)
+    TestRunner:assertEqual(plugin:removeCustomModels("openai"), false)
+    TestRunner:assertEqual(plugin.writes, 0, "nothing to remove: nothing written")
 end)
 
 print("")
@@ -225,11 +279,11 @@ TestRunner:test("the first key switches the provider only for a reader who has n
     TestRunner:assertFalse(switches("anthropic", "replicate", false, false), "a key that only draws pictures never switches")
     local body = pageBody("showApiKeyDialog")
     TestRunner:assertTrue(body:find("firstKeySwitches(current, provider,\n                self_ref:isProviderConfigured(current), hasAnyApiKeys(f.api_keys, provider))", 1, true) ~= nil, "the Save asks the rule")
-    TestRunner:assertTrue(body:find("f.model = self_ref:getEffectiveDefaultModel(provider)", 1, true) ~= nil, "the switch picks the new provider's default model")
-    TestRunner:assertTrue(body:find("f.model = nil", 1, true) == nil)
+    TestRunner:assertTrue(body:find("ModelLists.putInUse(f, provider, self_ref:getEffectiveDefaultModel(provider))", 1, true) ~= nil,
+        "the switch picks the new provider's default model")
 end)
 
-TestRunner:test("a key that only draws pictures is listed with the keys but is no chat provider in use", function()
+TestRunner:test("a key that only draws pictures makes no chat provider", function()
     local any = pages:match("(local function hasAnyApiKeys%(gui_keys, exclude_provider%)\n.-\nend\n)")
     TestRunner:assertTrue(any ~= nil, "hasAnyApiKeys")
     local helpers = "local ModelLists = require('koassistant.request.model_lists')\n"
@@ -238,10 +292,29 @@ TestRunner:test("a key that only draws pictures is listed with the keys but is n
     local hasAny = assert(load(helpers .. any .. "\nreturn hasAnyApiKeys", "hasAnyApiKeys"))()
     TestRunner:assertFalse(hasAny({ replicate = "r8_real" }, "gemini"), "a Replicate token is not another chat key")
     TestRunner:assertTrue(hasAny({ anthropic = "sk-real" }, "gemini"))
-    local menu = pageBody("buildApiKeysMenu")
-    TestRunner:assertTrue(menu:find("for _i, provider in ipairs(ModelLists.getImageOnlyProviders()) do", 1, true) ~= nil,
-        "the API keys menu lists the image-only keys")
-    TestRunner:assertTrue(menu:find('status = " " .. _("(images only)") .. status,', 1, true) ~= nil, "and says what they are for")
+end)
+
+-- Which model is in use, whether the reader picked it, and the provider with it: one
+-- writer (B530; a default that changes reaches those who never picked)
+TestRunner:test("nobody but ModelLists.putInUse says that a model was picked", function()
+    local pipe = assert(io.popen("cd '" .. plugin_dir .. "' && find koassistant main.lua -name '*.lua'"))
+    local offenders = {}
+    for rel in pipe:lines() do
+        for line in read(rel):gmatch("[^\n]+") do
+            if line:find("model_explicit%b[]%s*=[^=]") and rel ~= "koassistant/request/model_lists.lua" then
+                offenders[#offenders + 1] = rel .. ": " .. line:match("^%s*(.*)")
+            end
+        end
+    end
+    pipe:close()
+    TestRunner:assertEqual(table.concat(offenders, "\n"), "", "the mark is set or cleared elsewhere")
+    local f = { provider = "groq", model = "old", model_explicit = { groq = true, openai = true } }
+    local ModelLists = require("koassistant.request.model_lists")
+    ModelLists.putInUse(f, "openai", "shipped")
+    TestRunner:assertEqual(f.provider .. " " .. f.model .. " " .. tostring(f.model_explicit.openai) .. " " .. tostring(f.model_explicit.groq),
+        "openai shipped nil true", "a provider tapped: its default follows a change of ours again; another's pick stays")
+    ModelLists.putInUse(f, "openai", "theirs", true)
+    TestRunner:assertEqual(f.model .. " " .. tostring(f.model_explicit.openai), "theirs true", "a model tapped")
 end)
 
 TestRunner:test("an X-Ray lookup from a card or the bypass is about the open book", function()

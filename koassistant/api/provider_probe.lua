@@ -1,6 +1,6 @@
--- Test provider: what is asked of a model, and what its answers say about it.
+-- Test Model: what is asked of a model, and what its answers say about it.
 -- ProviderProbe.start hands out one request after the other and reads the
--- replies; main.lua (testProvider) sends them, shows what is being tried and
+-- replies; main.lua (testModel) sends them, shows what is being tried and
 -- keeps what was found for this exact model (ModelOverrides.recordTested).
 -- No window, no network and nothing stored in here.
 --
@@ -676,6 +676,7 @@ end
 --- @param opts table  { handler, base } as ProviderProbe.request takes them
 --- @return table run  { next, results = { { label, ok = true|false|nil, detail } },
 ---   found = what was found out (ModelOverrides.recordTested's fields),
+---   kept = the same as the last whole part left it: what a test stopped halfway has,
 ---   tried = whether the plugin has settings of its own for this model, which
 ---   stay: only whether it works is tested then, answered = whether it answered }
 function ProviderProbe.start(opts)
@@ -705,6 +706,9 @@ function ProviderProbe.start(opts)
             local ok, err = pcall(stage.run, run)
             if not ok then say(run, false, T(_("test error: %1"), tostring(err))) end
             if not run.answered then return end
+            -- (within a part `found` also holds what is only being tried)
+            run.kept = {}
+            for name, value in pairs(run.found) do run.kept[name] = value end
         end
     end)
     run.next = function(reply)

@@ -8,6 +8,7 @@ max_completion_tokens for newer OpenAI-style models.
 @module custom_openai
 ]]
 
+local ConfigHelper = require("koassistant.core.config_helper")
 local OpenAICompatibleHandler = require("koassistant.api.openai_compatible")
 local ModelConstraints = require("koassistant.request.model_constraints")
 
@@ -41,6 +42,11 @@ function CustomOpenAIHandler:validateConfig(config)
     return true
 end
 
+-- An address may be typed as its server's maker writes it
+function CustomOpenAIHandler:customizeUrl(url, _config)
+    return ConfigHelper.serverChatUrl(url)
+end
+
 -- API key is optional for local servers like LM Studio
 function CustomOpenAIHandler:customizeHeaders(headers, config)
     if not config.api_key or config.api_key == "" then
@@ -49,7 +55,7 @@ function CustomOpenAIHandler:customizeHeaders(headers, config)
     -- A custom provider pointed at opencode.ai (users who added OpenCode by
     -- hand before the built-in landed, #107) gets the header OpenCode requires;
     -- wire correctness for a documented protocol, never sent to any other host.
-    local url = config.base_url or ""
+    local url = ConfigHelper.serverChatUrl(config.base_url) or ""
     local cid = config.conversation_id
     if type(cid) == "string" and cid ~= "" and url:match("^https?://opencode%.ai/") then
         headers["x-opencode-session"] = cid

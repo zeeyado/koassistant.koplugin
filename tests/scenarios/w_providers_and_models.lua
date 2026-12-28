@@ -26,41 +26,40 @@ W.fileKeys({ anthropic = "sk-ant-api03-wikishotfile00000000000000000000000000000
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
 
--- Settings → Model & Keys → Model: the hub
-S.openMenu("KOAssistant")
-S.menuTap("KOAssistant")
-S.menuTap("Model & Keys")
+-- Settings → Model & Keys → Model: the providers that are set up
+S.menuPath({ "KOAssistant", "Model & Keys" })
 S.menuTap({ "^Model: " })
 S.note("hub:", table.concat(S.menuRows(), " | "))
 S.wiki("provider-model-hub.png")
 
--- Anthropic's model menu
+-- Anthropic's models
 S.menuTap("Anthropic")
 S.note("anthropic:", table.concat(S.menuRows(), " | "))
 S.wiki("model-menu.png")
+S.closeAll()
 
--- Its Model tiers..., one tier custom
-S.menuTap("Model tiers...")
+-- A provider's own page, and a row of it
+local function onItsPage(provider, row)
+    S.menuPath({ "KOAssistant", "Model & Keys", "Providers & Keys" })
+    S.menuTap({ "^" .. provider .. " · " })
+    S.note(provider .. ":", table.concat(S.menuRows(), " | "))
+    S.menuTap(row)
+end
+
+-- Anthropic's Tier Models, one tier custom
+onItsPage("Anthropic", "Tier Models")
 S.note("tiers:", table.concat(S.menuRows(), " | "))
 S.wiki("model-tiers.png")
-S.menu():backToUpperMenu()
-S.menu():backToUpperMenu()
-S.settle()
+S.closeAll()
 
 -- Gemini's keys: a named key entered here and one from apikeys.lua
-S.menuTap("Gemini")
-S.menuTap({ "^API keys" })
+onItsPage("Gemini", { "^API Keys: " })
 S.note("gemini keys:", table.concat(S.texts(), " | "))
 S.wiki("api-key-manager.png")
 S.closeAll()
 
 -- Ollama's servers: this device and a named one
-S.openMenu("KOAssistant")
-S.menuTap("KOAssistant")
-S.menuTap("Model & Keys")
-S.menuTap({ "^Model: " })
-S.menuTap("Ollama")
-S.menuTap({ "^Server: " })
+onItsPage("Ollama", { "^Server: " })
 S.note("servers:", table.concat(S.texts(), " | "))
 S.wiki("ollama-servers.png")
 S.closeAll()

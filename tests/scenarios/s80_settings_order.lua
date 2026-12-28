@@ -24,7 +24,9 @@ local Schema = require("koassistant.ui.settings_schema")
 local SettingsManager = require("koassistant.ui.settings_manager")
 local SettingsWindow = require("koassistant.ui.settings_window")
 
-S.features({ provider = "anthropic", model = "claude-sonnet-5-6", api_keys = { anthropic = "fixture-key" },
+-- (the providers with rows of their own are set up too: those rows stand on their pages)
+S.features({ provider = "anthropic", model = "claude-sonnet-5-6",
+    api_keys = { anthropic = "fixture-key", zai = "fixture-key", qwen = "fixture-key", kimi = "fixture-key", bedrock = "fixture-key" },
     enable_emoji_icons = true, enable_emoji_panel_icons = true, _emoji_font_offered = true })
 S.open("Mock Series 3")
 
@@ -97,6 +99,13 @@ local function walk(items)
             elseif item.options then
                 lists = lists + 1
                 look(item.id, false)
+            end
+            -- (what one provider alone has, on that provider's page: its region)
+            for _i, row in ipairs(item.foot_rows or {}) do
+                if row.provider and row.options then
+                    lists = lists + 1
+                    look(row.id, false)
+                end
             end
         end
     end

@@ -73,7 +73,7 @@
 --                                                      # when it could cost more. --out <folder>
 --                                                      # keeps every answer)
 --   lua tests/model_audit.lua --blind [--models p/m,p/m] [--send [--keep]]
---                                                      # the app's own Test provider on models we
+--                                                      # the app's own Test Model on models we
 --                                                      # know, all we know of them hidden (each
 --                                                      # added as a server of the reader's own),
 --                                                      # and what it found against our tables:
@@ -376,7 +376,7 @@ ModelAudit.SAMPLING_DEPRECATED = {
 -- catalog since prints as NEW. Refresh an entry at each review.
 ModelAudit.REVIEWED = {
     -- #108 seed rule (docs/a2agent_provider_plan.md): the newest model per family
-    -- was probed and curated; these older ones stay reachable via Fetch models.
+    -- was probed and curated; these older ones stay reachable via All Models at A2Agent…
     a2agent = { date = "2026-12-16", ids = {
             "Kimi-K2.5", "MiniMax-M2.5", "MiniMax-M2.7", "glm-5", "glm-5.1", "glm-5.2",
             "kimi-k2.7-code", "qwen3.5-plus", "qwen3.6-flash", "qwen3.7-flash", "qwen3.7-max",
@@ -719,7 +719,7 @@ function ModelAudit.parseCeiling(err, sent)
 end
 
 -- Reasoning evidence in an OpenAI-wire success response (nil = none found): the
--- app's own judge, which Test provider uses.
+-- app's own judge, which Test Model uses.
 ModelAudit.reasoningEvidence = ProviderProbe.reasoningEvidence
 
 -- Fragments marking an error body as transient capacity/limit noise, matched
@@ -1101,7 +1101,7 @@ local function httpPostJsonOnce(url, headers, body_tbl)
     local https = require("ssl.https")
     local ltn12 = require("ltn12")
     -- (a picture's data takes its marker's place, as in the app's own senders;
-    -- Test provider's requests come as text)
+    -- Test Model's requests come as text)
     local payload = type(body_tbl) == "string" and body_tbl or Pictures.fill(json.encode(body_tbl))
     local chunks = {}
     local hdrs = { ["Content-Type"] = "application/json",
@@ -1725,7 +1725,7 @@ end
 -- Probe engine
 --------------------------------------------------------------------------------
 
--- (the questions Test provider asks in the app)
+-- (the questions Test Model asks in the app)
 local PROBE_PROMPT = ProviderProbe.SHORT
 -- The reasoning-default baseline needs a prompt worth thinking about: ADAPTIVE
 -- models skip thinking on trivial prompts, which would misread as "default OFF"
@@ -5793,7 +5793,7 @@ ModelAudit._visionWords, ModelAudit._visionPages = visionWords, visionPages
 --------------------------------------------------------------------------------
 -- The app's own test, on models we know (--blind, B892, 2026-12-27)
 --------------------------------------------------------------------------------
--- How close Test provider comes to what we found out by hand: a model we have
+-- How close Test Model comes to what we found out by hand: a model we have
 -- tried is added as a server of the reader's own, its list is read and the test
 -- run as the app does both, and what the plugin would then do with it is held
 -- against what it does with the model under its own name. Then what the test does
@@ -5806,7 +5806,7 @@ local BLIND_WORD = { same = "same", new = "we have no word on it", open = "not f
 -- Where the answers are kept that the unit tests run the test against
 local BLIND_KEPT = "tests/fixtures/blind_answers/"
 
--- Sends one of Test provider's requests: its answer as the app's fetch hands it.
+-- Sends one of Test Model's requests: its answer as the app's fetch hands it.
 local function blindSend(request, records, name)
     if request.pause then sleepSeconds(request.pause) end
     require("ssl.https").TIMEOUT = request.timeout or 60

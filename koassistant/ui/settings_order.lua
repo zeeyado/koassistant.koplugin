@@ -56,11 +56,7 @@ SettingsOrder.SETTINGS = {
     -- ── The AI, and what it does for the reader ─────────────────────────────
     "search_settings",
     page("model_and_keys", { text = _("Model & Keys"), emoji = "🤖" }, {
-        "provider_model", "api_keys", "global_tier_pins", "use_action_tiers",
-        page("provider_settings", { text = _("Provider Settings") }, {
-            "gemini_safety", "zai_region", "zai_search_engine", "qwen_region", "kimi_region", "bedrock_region",
-        }),
-        "test_connection",
+        "provider_model", "api_keys", "global_tier_pins", "use_action_tiers", "gemini_safety", "test_connection",
     }),
     page("how_the_ai_answers", { text = _("How the AI Answers"), emoji = "\u{1F9E0}" }, {
         "default_behavior", "default_domain", "default_type",

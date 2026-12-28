@@ -1,4 +1,4 @@
--- Test provider: what it asks, and what it makes of the answers
+-- Test Model: what it asks, and what it makes of the answers
 -- (koassistant/api/provider_probe.lua).
 --
 -- Part 1: each request is built by the provider's own handler on the config the
@@ -49,7 +49,7 @@ ModelOverrides._setDerivedForTests(false)  -- no learned capabilities from disk
 local saved_storage = package.loaded["datastorage"]
 package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-unit-test" end }
 
--- The config testProvider hands on: the router's merge
+-- The config AskGPT:testModel hands on: the router's merge
 --   opts: features, provider_settings, api_key (false = none), base_url
 local function baseOf(provider, model, opts)
     opts = opts or {}
@@ -279,7 +279,8 @@ end
 local LAB = { base_url = "http://localhost:1234/v1/chat/completions" }
 local lab_n = 0
 -- Runs a test against a server; returns the run, the bodies it sent and its requests.
---   opts: provider and model (a server of the reader's own by default), base (baseOf's)
+--   opts: provider and model (a server of the reader's own by default), base (baseOf's),
+--   watch(run) = called while each request is on its way
 local function run(is, opts)
     opts = opts or {}
     lab_n = lab_n + 1
@@ -291,6 +292,7 @@ local function run(is, opts)
     while request do
         requests[#requests + 1] = request
         TestRunner:assertTrue(#requests < 40, "a run ends")
+        if opts.watch then opts.watch(r) end
         local code, body = server(request)
         request = r.next({ code = code, body = body })
     end
@@ -759,6 +761,52 @@ TestRunner:test("a test ends at the first step where nothing can come of it", fu
     TestRunner:assertTrue(first(410, '{"detail":"This model reached its end of life on 2026-09-01"}'):find("end of life", 1, true) ~= nil)
     TestRunner:assertTrue(first(nil, "connection refused"):find("connection refused", 1, true) ~= nil)
     TestRunner:assertTrue(first(200, '{"object":"weird"}'):find("cannot read", 1, true) ~= nil)
+end)
+
+TestRunner:test("stopped at any request, a test keeps what its whole parts found, never what was only being tried", function()
+    local function flat(found)
+        local out = {}
+        for name, value in pairs(found or {}) do
+            out[name] = type(value) == "table" and table.concat(value, ",") or tostring(value)
+        end
+        return out
+    end
+    local only_tried = 0
+    for name, is in pairs({
+        ["one that checks its levels"] = { thinks = function(body) return not off(body) end, refuses = function(body)
+            return checksLevels(body, { none = true, low = true, high = true }, "'none', 'low', and 'high'")
+        end },
+        ["one that leaves out what it does not know"] = {
+            thinks = function(body) return template(body, "enable_thinking") ~= false end },
+        ["one that looks things up without reasoning"] = { thinks = function(body) return not off(body) end, refuses = function(body)
+            if body.tools and not off(body) then return "function tools conflict with the default 'reasoning_effort'" end
+        end },
+        ["one that wants its thinking back"] = { thinks_first = "I need the tool.", refuses = function(body)
+            local turn = body.messages[#body.messages].role == "tool" and body.messages[#body.messages - 1]
+            if turn and not turn.reasoning_content then return "reasoning_content is missing in assistant tool call message" end
+        end },
+        ["one that reads no pictures"] = { sees_pictures = false },
+    }) do
+        local stops = {}
+        local r = run(is, { watch = function(r)
+            stops[#stops + 1] = { part = r.stage.index, kept = r.kept and flat(r.kept), found = flat(r.found) }
+        end })
+        local at_the_end = flat(r.found)
+        TestRunner:assertTrue(next(at_the_end) ~= nil and #stops > #r.stages, name .. ": something was found out")
+        for i, stop in ipairs(stops) do
+            TestRunner:assertEqual(stop.kept ~= nil, stop.part > 1, name .. ", request " .. i .. ": kept once a part is through")
+            for field, value in pairs(stop.kept or {}) do
+                TestRunner:assertEqual(value, at_the_end[field], name .. ", request " .. i .. ": " .. field)
+            end
+            for field, value in pairs(stop.found) do
+                if at_the_end[field] ~= value then only_tried = only_tried + 1 end
+            end
+        end
+        for field, value in pairs(at_the_end) do
+            TestRunner:assertEqual(flat(r.kept)[field], value, name .. ": at its end both say the same")
+        end
+    end
+    TestRunner:assertTrue(only_tried > 0, "within a part something is only tried: this is what the difference is for")
 end)
 
 TestRunner:test("nothing comes in the time there is: that is said, and not that it does not work", function()
