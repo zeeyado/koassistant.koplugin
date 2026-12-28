@@ -87,7 +87,8 @@ local HEAD = [[Output ONLY what the new content adds or changes, as ONE JSON obj
 
 local STATUS_LINE = [[- "%s": ALWAYS present, and first. The status at the new position, in the same shape as in the previous analysis, written fresh for where the reader now is.]]
 
-local NEW_LINE = [[- "new": entries for what the new content brings that is NOT listed above: an object with the X-Ray's own category keys, for example <<EXAMPLE>>. Every new entry begins with "id", a number you give it yourself: the numbers go on from <<NEXT>>, each used once. <<BREADTH>> <<WHO>> has "identity", right after its name: ONE sentence that says who or what this is, written so that it stays true as the book goes on: what they are to the story or the subject (a family tie, an office, a trade, a side), never what has just happened to them. No event, no "now", no "so far" (a death, a marriage or a move is never an identity). The description then goes on from it without repeating it.]]
+local NEW_LINE = [[- "new": entries for what the new content brings that is NOT listed above: an object with the X-Ray's own category keys, for example <<EXAMPLE>>. Every new entry begins with "id", a number you give it yourself: the numbers go on from <<NEXT>>, each used once. <<BREADTH>> <<WHO>> has "identity", right after its name: ONE sentence that says who or what this is, written so that it stays true as the book goes on: what they are to the story or the subject (a family tie, an office, a trade, a side), never what has just happened to them. No event, no "now", no "so far" (a death, a marriage or a move is never an identity). The description then goes on from it without repeating it.<<ROLES>>]]
+local ROLE_OF_NEW = [[ A new person's "role" stands beside the name in every list: two to six words that say what they are for good (an office, a trade, a family tie, a people or a house they belong to, their part in the subject as a whole), never a feeling, a stand or a deed of this moment, which the book may still change: "cousin of the founder" or "chief of the town", not "fierce opponent of the new teaching".]]
 
 local WHO_WITH_TEXT = 'Every new entry that has a "description" also'
 local WHO_LIGHT = 'At this depth the identity sentence is the whole text of most entries: give a "description", one sentence, only to the central few, and leave the field out of the others. Every new entry but a term'
@@ -104,11 +105,13 @@ local BREADTH_LIGHT = {
 
 local NEWS_LINE = [[- "developments": for listed entries, when the new content changes their situation or reveals something about them: a list of {"id": the entry's id, "now": one or two sentences}. "now" says what the new content adds about them: a death, a marriage, a departure, a changed allegiance, a turning point, a revealed fact about who they are. Do not repeat what their identity, their description or their "since" lines already say. An entry that only appears again, or only acts in a scene, has no development: leave it out.]]
 
+local CHANGED_LINE = [[- "changed": now that "developments" is written, those of the people in it who are no longer who the lists say they are, for good: a list of {"id": the entry's id, "kind": one word, "role": <<ROLE_IS>>, "identity": one sentence}. "kind" is "side" when they have gone over to another side, party or faith; "office" when they have got or lost an office, a rank or a trade; "family" when they have married or have joined another family; "revealed" when it has come out who they really are. "role" and "identity" take the place of what the lists say of them, both true from here on, about who they are for good and not about this news alone. A journey, a fight, a wound, a quarrel, a loss or a death changes nothing of this: whoever has only such news does not belong here. An empty list when there is nobody.]]
+
 local LINKS_LINE = [[- "links": ties between two LISTED entries that the new content states or plainly shows and that are not among the entries' links yet, and a tie that has changed (the new words replace the old ones), each written ONCE: a list of {"id": a number, "is": a word, "of": a number, "who_is": a word}, read as a sentence in the same way: {"id": 12, "is": "father", "of": 40, "who_is": "son"} says "12 is the father of 40, who is the son"; "teacher" and "pupil"; "killer" and "victim"; "friend" and "friend". A tie helps the reader follow the work: two entries appearing together is not a tie. The words name the lasting tie between the two, never one episode. A new entry's own ties stand in its "ties", not here.]]
 
 local ADD_LINE = [[- "add": other names the text now uses for a listed entry: a list of {"id": the entry's id, "aliases": [...]}, only what is new.]]
 
-local DESCRIBE_ASK = [[the program asks you to write these entries again, because several lines have gathered since their description was written: ids <<IDS>>. A list of {"id": the entry's id, "identity": the identity sentence written again, "description": the description written again}. "identity": ONE sentence that says who or what this is, from ALL the reader knows by now (their family, their office or trade, their side, their part in the story), written so that it stays true as the book goes on: no event, no "now", no "so far". Keep the old sentence when it already says this; replace a first impression once the book has told who they are. "description": their story up to this point in a few sentences, and where they stand now, written from the old description, the "since" lines and the new content. It is shown right after the identity sentence: it starts where that sentence ends and never says again who they are. It must stand on its own for a reader at this position: no "so far" or "not yet told", nothing left out that the old description says about them. <<LENGTH>> Write only the ids named here.]]
+local DESCRIBE_ASK = [[the program asks you to write these entries again, because several lines have gathered since their description was written: ids <<IDS>>. A list of {"id": the entry's id, "identity": the identity sentence written again<<ROLE_KEY>>, "description": the description written again}. "identity": ONE sentence that says who or what this is, written anew from ALL the reader knows by now: their family and whom they married, their office or trade, their side or faith, their part in the story, each as it stands after the "since" lines and the new content, and nothing that is over. It must stay true as the book goes on: no event, no "now", no "so far".<<ROLE_SAID>> "description": their story up to this point in a few sentences, and where they stand now, written from the old description, the "since" lines and the new content. It is shown right after the identity sentence: it starts where that sentence ends and never says again who they are. It must stand on its own for a reader at this position: no "so far" or "not yet told", nothing left out that the old description says about them. <<LENGTH>> Write only the ids named here.]]
 local DESCRIBE_NONE = "not asked for at this step: leave this key out."
 local LENGTH = "At most about 120 words."
 local LENGTH_LIGHT = "At most two sentences."
@@ -490,11 +493,15 @@ local function instructions(X, o, picked, asked_pairs, openings)
     end
     local new_line = fill(fill(NEW_LINE, "EXAMPLE", example), "NEXT", tostring(X.next))
     new_line = fill(fill(new_line, "BREADTH", breadth), "WHO", light and WHO_LIGHT or WHO_WITH_TEXT)
+    new_line = fill(new_line, "ROLES", people == "key_figures" and ROLE_OF_NEW or "")
     local describe = DESCRIBE_NONE
     if #picked > 0 then
         local ids = {}
         for i, E in ipairs(picked) do ids[i] = tostring(E.id) end
         describe = fill(fill(DESCRIBE_ASK, "IDS", table.concat(ids, ", ")), "LENGTH", light and LENGTH_LIGHT or LENGTH)
+        local person = false
+        for _idx, E in ipairs(picked) do person = person or XrayEntry.isPeople(E.cat) end
+        describe = fill(fill(describe, "ROLE_KEY", person and [[, "role": the role written again]] or ""), "ROLE_SAID", person and fill([[ "role": the few words beside the name, <<ROLE_IS>>, written anew in the same way.]], "ROLE_IS", o.kind == "fiction" and "in one of the words the lists use for it" or "in two to six words") or "")
     end
     local identity = IDENTITY_LINE
     if #openings > 0 then
@@ -512,7 +519,9 @@ local function instructions(X, o, picked, asked_pairs, openings)
     if not status then
         status = STATUS_LINE:format(o.kind == "fiction" and "current_state" or "current_position")
     end
-    local out = { HEAD, "", status, new_line, NEWS_LINE, LINKS_LINE, ADD_LINE, '- "describe": ' .. describe,
+    local changed_line = fill(CHANGED_LINE, "ROLE_IS", o.kind == "fiction" and "in one of the words the lists use for it" or "in two to six words")
+    local news = #openings == 0 and NEWS_LINE .. "\n" .. changed_line or NEWS_LINE
+    local out = { HEAD, "", status, new_line, news, LINKS_LINE, ADD_LINE, '- "describe": ' .. describe,
         identity, RENAME_LINE, SAME_LINE, APART_LINE .. which }
     if o.events then
         local shown = type(X.data[o.events]) == "table" and #X.data[o.events] > 0
@@ -723,9 +732,10 @@ end
 --- asks for it again: it would go on saying what somebody was then. A story's
 --- is one of a few fixed words ("Protagonist") that no sentence gives: it stays.
 --- @return boolean whether the old one went and none came
+local FIXED_ROLES = { protagonist = true, supporting = true, antagonist = true, minor = true }
 local function settleRole(E, given)
     given = oneLine(given)
-    if given ~= "" then
+    if given ~= "" and (E.cat == "key_figures" or E.cat == "characters" and FIXED_ROLES[given:lower()]) then
         E.item.role = given
         return false
     end
@@ -1231,6 +1241,7 @@ function XrayUpdate.merge(step, delta, reader)
     end
 
     -- News of listed entries
+    local with_news, has_news = list(delta.changed), {}
     for _idx, d in ipairs(list(delta.developments)) do
         if type(d) == "table" and type(d.now) == "string" and #oneLine(d.now) >= 8 then
             local ref = d.id
@@ -1244,6 +1255,7 @@ function XrayUpdate.merge(step, delta, reader)
             if E then
                 if how ~= "id" then note("development_by_" .. how) end
                 addLine(E, at, d.now)
+                has_news[E] = true
             else
                 note("development_" .. how)
             end
@@ -1254,8 +1266,22 @@ function XrayUpdate.merge(step, delta, reader)
     -- before the text, of which nothing goes, unless that begins with it
     local missing = {}
     for _idx, id in ipairs(list(asked.openings)) do missing[id] = true end
-    for _idx, d in ipairs(list(delta.identity)) do
-        if type(d) == "table" and type(d.identity) == "string" then
+    local said_again = {}
+    for _idx, d in ipairs(list(delta.identity)) do said_again[#said_again + 1] = d end
+    -- Who somebody is changes by what happens to them: taken for whoever has news in this answer
+    for _idx, d in ipairs(with_news) do
+        local E = type(d) == "table" and refOf(d.id)
+        if E and has_news[E] then
+            said_again[#said_again + 1] = d
+        elseif E then
+            note("changed_without_news", XrayEntry.nameOf(E.item))
+        end
+    end
+    for _idx, d in ipairs(said_again) do
+        if type(d) == "table" and type(d.identity) ~= "string" and oneLine(d.role) ~= "" then
+            local E = refOf(d.id)
+            if E then settleRole(E, d.role); E.at = -1 end
+        elseif type(d) == "table" and type(d.identity) == "string" then
             local E, how = refOf(d.id)
             local first = E and missing[E.id] and E.opening == ""
             if not E then
@@ -1304,7 +1330,7 @@ function XrayUpdate.merge(step, delta, reader)
                     end
                 end
                 E.opening, E.description = XrayEntry.settleOpening(opening, text)
-                if other and settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
+                if (other or oneLine(d.role) ~= "") and settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
                 E.at, E.lines = at, {}
                 note("described", XrayEntry.nameOf(E.item))
             end

@@ -748,8 +748,8 @@ end
 -- The keys of an update's answer (xray_update.lua asks for them) beside the
 -- X-Ray's own
 local UPDATE_KEYS = {}
-for _idx, key in ipairs({ "new", "developments", "links", "add", "describe", "identity", "rename",
-    "same", "apart" }) do
+for _idx, key in ipairs({ "new", "developments", "changed", "links", "add", "describe", "identity",
+    "rename", "same", "apart" }) do
     UPDATE_KEYS[key] = true
 end
 
@@ -781,8 +781,8 @@ end
 
 -- What an update's list says of an entry, where a model gives it as a map
 -- from the ids ("developments": {"3": "..."})
-local UPDATE_FIELD = { developments = "now", describe = "description", identity = "identity",
-    rename = "name", add = "aliases" }
+local UPDATE_FIELD = { developments = "now", changed = "identity", describe = "description",
+    identity = "identity", rename = "name", add = "aliases" }
 -- ... and the texts that may come as a list of sentences
 local UPDATE_TEXTS = { "now", "identity", "description" }
 

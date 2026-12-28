@@ -781,6 +781,8 @@ TestRunner:test("... with a text that is written again too, when that says who t
     eq(again('"identity": "The glassmaker who leads the guild.", '), nil)
     eq(again('"identity": "The glassmaker who leads the guild.", "role": "Head of the guild", '), "Head of the guild")
     eq(again(""), "Fierce rival of the guild", "the text alone")
+    eq(again('"identity": "A glassmaker of the lower town and the guild\'s fiercest rival.", "role": "Thorn in the guild\'s side", '),
+        "Thorn in the guild's side", "a new label beside the same sentence")
     eq(again('"identity": "A glassmaker of the lower town and the guild\'s fiercest rival.", '), "Fierce rival of the guild",
         "the same sentence once more")
 end)
@@ -1586,7 +1588,7 @@ TestRunner:test("the words are the measured ones", function()
         ok((prompt:find(UNREADABLE, 1, true) ~= nil) == (one[1] == other), "the one line more where the text names nobody")
         got[#got + 1] = sum(without(prompt, UNREADABLE))
     end
-    eq(table.concat(got, " "), "8702:792181538 8688:2085187799 8645:2350258095 7357:3495701668 7395:3269395316 7300:1373854257")
+    eq(table.concat(got, " "), "9687:763933636 9673:1737661177 9630:1828638961 8565:2521476669 8603:392115469 8508:1513084618")
 end)
 
 -- Where the new text names nobody of the X-Ray it may be one nobody can read (a failed scan): a
@@ -1865,6 +1867,134 @@ TestRunner:test("... nor when the name is given to two, to another kind of thing
     ok(noted(notes, "new_but_listed") and noted(notes, "rename_refused_taken")); eq(#data.characters, 3)
 end)
 
+-- ── Somebody who is no longer who the lists say ───────────────────────────
+TestRunner:suite("who somebody is, once they have changed for good")
+
+local FOR_NEW = "A new person's \"role\" stands beside the name in every list"
+
+TestRunner:test("asked right behind the news, in the words the lists have for a role; not where opening sentences are asked for", function()
+    local story = request(begun(), { text = "Tobin went up to the mill." }).prompt
+    local true_story = request(account(), { text = "Ines Rault sells her house." }).prompt
+    for _i, prompt in ipairs({ story, true_story }) do
+        local news = prompt:match('\n%- "developments": [^\n]*\n([^\n]*)\n')
+        eq(news and news:sub(1, 13), '- "changed": ')
+        eq(select(2, prompt:gsub('\n%- "changed": ', "")), 1)
+    end
+    has(story, '"role": in one of the words the lists use for it, "identity": one sentence}. "kind" is "side"')
+    has(true_story, '"role": in two to six words, "identity": one sentence}. "kind" is "side"')
+    -- the step in which an X-Ray from before joins, and any other that asks for opening sentences, stays as it was
+    for _i, step_of in ipairs({ request(older(), { at = 50, text = MET }), request(begun(), { text = "Old Venn slept." }) }) do
+        ok(#step_of.asked.openings > 0)
+        hasNot(step_of.prompt, '"changed"')
+    end
+end)
+
+TestRunner:test("what a new person's label is: said where the people are real ones, and nowhere else", function()
+    has(request(account()).prompt, FOR_NEW)
+    hasNot(request(begun()).prompt, FOR_NEW)
+    local no_people = XrayEntry.begin(XrayParser.parse([=[{"type": "nonfiction", "key_figures": [{"name": "Ada Roe", "description": "A surveyor."}],
+        "core_concepts": [{"name": "Datum", "description": "A level all heights are read from."}]}]=]), 10)
+    hasNot(request(no_people, { categories = { "core_concepts" } }).prompt, FOR_NEW, "an X-Ray that keeps no people")
+end)
+
+TestRunner:test("a text written again brings the label along where a person is among those asked for", function()
+    local function line(data, opts) return request(data, opts).prompt:match('\n(%- "describe": [^\n]*)\n') end
+    local again, said = '"role": the role written again', '"role": the few words beside the name, '
+    local story = line(withLines(begun(), 1, 11, 12, 13))
+    has(story, again); has(story, said .. "in one of the words the lists use for it, written anew in the same way.")
+    has(line(withLines(account(), 1, 11, 12, 13)), said .. "in two to six words, written anew in the same way.")
+    -- (a place beside the person changes nothing of it; places and themes alone have no label)
+    has(line(withLines(withLines(begun(), 1, 11, 12, 13), 4, 11, 12, 13)), again)
+    local place = line(withLines(withLines(begun(), 4, 11, 12, 13), 5, 11, 12, 13))
+    has(place, "ids 4, 5."); hasNot(place, '"role"')
+end)
+
+local OVER = '{"id": 1, "kind": "side", "role": "Head of the guild", "identity": "The glassmaker who leads the guild she fought."}'
+local HER_NEWS = '"developments": [{"id": 1, "now": "She goes over to the guild and is made its head."}]'
+
+TestRunner:test("taken with news of the same entry: the label and the first sentence are the new ones, the rest stays", function()
+    for _i, answer in ipairs({ "{" .. HER_NEWS .. ', "changed": [' .. OVER .. "]}", '{"changed": [' .. OVER .. "], " .. HER_NEWS .. "}" }) do
+        local data, notes = step(account(), answer)
+        local ines = entry(data, "Ines Rault")
+        eq(ines.role, "Head of the guild")
+        eq(ines.description, "The glassmaker who leads the guild she fought. She sells without its mark."
+            .. "\n\n20%: She goes over to the guild and is made its head.")
+        ok(noted(notes, "identity") and not noted(notes, "changed_without_news") and not noted(notes, "role_gone")); whole(data)
+        eq(entry(data, "Piet Holm").role, "Trusted clerk")
+    end
+    -- without a label the old one goes when the new sentence no longer says it, as after any new sentence
+    eq(entry(step(account(), "{" .. HER_NEWS .. ', "changed": [{"id": "[1]", "identity": "The glassmaker who leads the guild she fought."}]}'),
+        "Ines Rault").role, nil)
+end)
+
+TestRunner:test("without news of that entry nothing changes, whoever else has some", function()
+    for _i, news in ipairs({ "", ', "developments": []', ', "developments": [{"id": 2, "now": "He finds a second set of books."}]',
+        ', "developments": [{"id": 1, "now": "ill"}]' }) do
+        local data, notes = step(account(), '{"changed": [' .. OVER .. "]" .. news .. "}")
+        eq(show(entry(data, "Ines Rault")), show(entry(account(), "Ines Rault")), news)
+        ok(noted(notes, "changed_without_news"), news); whole(data)
+    end
+end)
+
+TestRunner:test("a label without a sentence is taken, and the next update asks for the sentence", function()
+    local data = step(account(), "{" .. HER_NEWS .. ', "changed": [{"id": 1, "kind": "office", "role": "Head of the guild"}]}')
+    local ines = entry(data, "Ines Rault")
+    eq(ines.role, "Head of the guild")
+    has(ines.description, "A glassmaker of the lower town and the guild's fiercest rival. She sells without its mark."); whole(data)
+    local req = request(data, { at = 30 })
+    eq(table.concat(req.asked.describe, ","), "1")
+    has(req.prompt, "since their description was written: ids 1.")
+    eq(#request(account(), { at = 30 }).asked.describe, 0, "... for that alone")
+    data = step(data, [=[{"describe": [{"id": 1, "identity": "The glassmaker who leads the guild she fought.", "role": "Head of the guild",
+        "description": "She sold without its mark for years, until the guild offered her its chair."}]}]=], { at = 30 })
+    eq(entry(data, "Ines Rault").description, "The glassmaker who leads the guild she fought. "
+        .. "She sold without its mark for years, until the guild offered her its chair.")
+    eq(#request(data, { at = 40 }).asked.describe, 0)
+end)
+
+TestRunner:test("in a story a label is one of its four fixed words, or stays as it is", function()
+    local news = '{"developments": [{"id": 3, "now": "He opens the gate to the raiders."}], "changed": [{"id": 3, "kind": "side"%s}]}'
+    local sentence = ', "identity": "The apprentice who opened the gate to the raiders."'
+    local function role(said) return entry(step(begun(), news:format(said)), "Tobin").role end
+    eq(role(sentence .. ', "role": "Antagonist"'), "Antagonist")
+    eq(role(sentence .. ', "role": "Traitor to the ferry"'), "Supporting", "another word")
+    eq(role(', "role": "Traitor to the ferry"'), "Supporting", "... nor by itself")
+    eq(role(sentence), "Supporting", "none")
+    has(entry(step(begun(), news:format(sentence .. ', "role": "Traitor to the ferry"')), "Tobin").description,
+        "The apprentice who opened the gate to the raiders. He mends the ferry's hull.")
+    -- a place has no label
+    local crossing = entry(step(begun(), [=[{"developments": [{"id": 4, "now": "The landing burns down."}],
+        "changed": [{"id": 4, "role": "Ruin", "identity": "The burnt landing where the ferry used to lie."}]}]=]), "The Crossing")
+    eq(crossing.role, nil); has(crossing.description, "The burnt landing where the ferry used to lie.")
+end)
+
+TestRunner:test("an id nobody has, what is no entry's and an empty list change nothing", function()
+    local plain = show(step(account(), "{" .. HER_NEWS .. "}"))
+    for _i, said in ipairs({ '[{"id": 99, "role": "Head of the guild", "identity": "The glassmaker who leads the guild."}]', "[]", '"nobody"', "null",
+        '[1, "Ines Rault", null, [1, 2]]', '[{"id": 1}]', '[{"id": 1, "kind": "side", "role": "", "identity": null}]', '[{"id": 1, "identity": "x"}]',
+        '[{"role": "Head of the guild", "identity": "The glassmaker who leads the guild."}]' }) do
+        eq(show(step(account(), "{" .. HER_NEWS .. ', "changed": ' .. said .. "}")), plain, said)
+    end
+end)
+
+TestRunner:test("read as the other lists are: a map from the ids, one object, a bracket left out, by itself", function()
+    local d = XrayParser.parseUpdate([=[{"changed": {"2": {"role": "Head clerk", "identity": ["The clerk", "who runs the guild."]},
+        "[1]": "The glassmaker who leads the guild."}}]=])
+    eq(d.changed[1].id .. d.changed[1].identity, "[1]The glassmaker who leads the guild.")
+    eq(d.changed[2].id .. d.changed[2].role .. ": " .. d.changed[2].identity, "2Head clerk: The clerk who runs the guild.")
+    eq(#XrayParser.parseUpdate('{"changed": ' .. OVER .. "}").changed, 1, "one object where a list belongs")
+    eq(#XrayParser.parseUpdate('{"changed": []}').changed, 0, "an update's answer by this key alone")
+    -- the bracket of the status, and the one of "new"
+    for _i, before in ipairs({ '"current_position": {"summary": "The guild has a new head."', '"new": {"key_figures": [{"id": 7, "name": "Anke Doorn"}]' }) do
+        d = assert(XrayParser.parseUpdate("{" .. before .. ", " .. HER_NEWS .. ', "changed": [' .. OVER .. "]}"))
+        eq(#d.developments .. " " .. d.changed[1].role, "1 Head of the guild", before)
+        eq((d.current_position or d.new).changed, nil)
+    end
+    -- ... and what is read so is taken
+    local data = step(account(), "{" .. HER_NEWS .. ', "changed": {"1": "The glassmaker who leads the guild she fought."}}')
+    has(entry(data, "Ines Rault").description, "The glassmaker who leads the guild she fought. She sells")
+end)
+
 TestRunner:suite("many steps")
 
 TestRunner:test("after any steps every text fits its private part, every tie has its entry, no id is given twice", function()
@@ -1886,7 +2016,7 @@ TestRunner:test("after any steps every text fits its private part, every tie has
             end
             local function any() return ids[pick(#ids)] end
             local answer = { current_state = { summary = "Step " .. n }, new = { characters = {}, locations = {} },
-                developments = {}, links = {}, add = {}, describe = {}, rename = {}, same = {}, apart = {} }
+                developments = {}, changed = {}, links = {}, add = {}, describe = {}, rename = {}, same = {}, apart = {} }
             for i = 1, pick(0, 4) do
                 made = made + 1
                 table.insert(answer.new[pick(3) == 1 and "locations" or "characters"], { id = 900 + i,
@@ -1897,6 +2027,11 @@ TestRunner:test("after any steps every text fits its private part, every tie has
             for _i = 1, pick(0, 6) do
                 table.insert(answer.developments, { id = any(), now = "Something happens to them in step " .. n .. "." })
                 table.insert(answer.links, { id = any(), is = "word " .. pick(9), of = any(), who_is = pick(3) > 1 and "word " .. pick(9) or nil })
+            end
+            for _i = 1, pick(0, 2) do
+                local told = pick(3) > 1 and answer.developments[1]
+                table.insert(answer.changed, { id = told and told.id or any(), kind = "side", role = pick(2) == 1 and "Antagonist" or nil,
+                    identity = pick(3) > 1 and "One who has gone over to the other bank in step " .. n or nil })
             end
             if pick(3) == 1 then table.insert(answer.same, { any(), any() }) end
             if pick(3) == 1 then table.insert(answer.apart, { any(), any() }) end

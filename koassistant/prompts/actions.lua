@@ -1083,7 +1083,7 @@ local NONFICTION_SCHEMA_FRAGMENTS = {
     {
       "name": "Person Name",
       "aliases": ["Alternate Name", "Shortened Name"],
-      "role": "Their role or significance.",
+      "role": "Two to six words: what they are for good (an office, a trade, a family tie, their part in the subject), never a stand of the moment.",
       "description": "Who they are, their key contributions or ideas, how the author engages with them, and their importance to the argument.",
       "connections": ["Related Person (relationship)"]
     }
@@ -1120,9 +1120,9 @@ local NONFICTION_SCHEMA_FRAGMENTS = {
   ]]==],
     events = [==["argument_development": [
     {
-      "event": "Key point or development",
+      "event": "What happened, or the point the author makes",
       "chapter": "Chapter/Section",
-      "significance": "How it advances the overall argument or shifts the discussion",
+      "significance": "Why it matters: what it changes or leads to, or what it adds to the author's case",
       "references": ["Key figure or concept name"]
     }
   ]]==],
@@ -1133,7 +1133,7 @@ local NONFICTION_GUIDANCE_FRAGMENTS = {
     places = "- **Locations**: Cities, regions, institutions, and historically significant places discussed in the text. For each, note what it is, its significance to the subject matter, and what events or arguments are connected to it. Include references to key figures or concepts associated with each place.",
     ideas = "- **Core Concepts**: Include concepts, theories, frameworks, and ideas the author introduces, develops, or critiques. For central concepts, explain what they mean and how the author develops them through evidence, examples, or reasoning. For peripheral concepts, a brief definition suffices. Include references to key figures or other items that develop each concept.\n- **Arguments**: Include claims, propositions, and arguments the author advances or engages with, not just the central thesis. For major arguments, capture the claim, evidence or reasoning, and counter-arguments addressed. For minor or supporting arguments, a brief statement suffices. Include references to key figures or concepts involved.",
     terms = "- **Terminology**: Specialized vocabulary, jargon, or terms the author defines. Keep concise — this is reference material.",
-    events = "- **Argument Development**: Track the intellectual progression across the work. Include developments, turning points, and shifts in each chapter or section — not just the main thesis but subsidiary arguments and case studies. Each entry should show how it advances or complicates the discussion. Include references to key figures or concepts involved.",
+    events = "- **Key Developments**: In order, chapter by chapter. Where the work tells what happened (a life, a history), the events: decisions, meetings, turning points, and what each led to. Where it argues or explains, the steps of its case: claims, evidence, case studies, and how each carries the discussion on. Include references to key figures or concepts involved.",
 }
 
 -- DEPTH AXIS (docs/xray_depth_axis_plan.md, 2026-08-25). Orthogonal to the
