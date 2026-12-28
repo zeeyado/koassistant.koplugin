@@ -113,7 +113,8 @@ S.check(tapped("actions", "This Book's Last Chat") == "The lamp, second",
 S.shot("this_books_last_chat")
 panel("actions")
 S.tap("This Book's Chats")
-S.check(says():find("lamp", 1, true) == nil and #(S.top().item_table or {}) >= 2 and tostring(S.top().title):find("The Lamp", 1, true) ~= nil,
+S.check(says():find("lamp", 1, true) == nil and #(S.top().item_table or {}) >= 2 and S.top().title == "Chats (2)"
+        and S.top().title_bar.subtitle_widget.text == "The Lamp",
     "This Book's Chats lists the book's (" .. tostring(S.top().title) .. ")")
 S.shot("this_books_chats")
 

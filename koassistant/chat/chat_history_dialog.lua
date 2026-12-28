@@ -324,6 +324,8 @@ end
 ---   tap hands the chat over (the Attach chip) instead of opening its menu
 --- @param spec table {
 ---   title = the page's title,
+---   about = string|nil the line under it: the book or the group whose chats
+---     these are, the words that were searched for,
 ---   entries = { { chat = , document_path = }, ... } in the order they are shown,
 ---   document = the book (or the store) whose list it is; nil = the chats of
 ---     several books, each row names its own (`across`),
@@ -433,9 +435,13 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
         end
         spec.menu(find, narrowed)
     end
+    -- (what a filter shows comes first: a long book title may be cut)
+    local under = {}
+    if next(filter) then under[1] = T(_("%1 (%2 of %3)"), ChatFilter.line(filter), #entries, #spec.entries) end
+    under[#under + 1] = spec.about
     page = ChatList.page{
         title = spec.title,
-        subtitle = next(filter) and T(_("%1 (%2 of %3)"), ChatFilter.line(filter), #entries, #spec.entries) or nil,
+        subtitle = #under > 0 and table.concat(under, " \u{00B7} ") or nil,
         item_table = rows,
         look = spec.look,
         title_bar_left_icon = select_mode and "appbar.search" or "appbar.menu",
@@ -605,7 +611,8 @@ function ChatHistoryDialog:_showFound(ui, chat_history_manager, config, nav_cont
         -- (the last of them was just deleted)
         if #found + #books == 0 then return from.up() end
         self:_showChats(ui, chat_history_manager, config, nav_context, {
-            title = T(_("Search: %1 (%2)"), typed, #found + #books),
+            title = T(_("Search results (%1)"), #found + #books),
+            about = T(_("Query: %1"), typed),
             entries = found,
             first_rows = books,
             document = only_here and from.document or nil,
@@ -892,11 +899,11 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
     local entries = {}
     for i, chat in ipairs(chats) do entries[i] = { chat = chat, document_path = document.path } end
     local special = document.path == "__GENERAL_CHATS__" or document.path == "__LIBRARY_CHATS__"
+    -- (the general and the library chats are lists by those names)
+    local name = nav_context.list_title or special and document.title or _("Chats")
     self:_showChats(ui, chat_history_manager, config, nav_context, {
-        title = nav_context.select_mode
-            and T(_("Select chat to attach: %1"), document.title)
-            or nav_context.list_title
-            or T(_("Chats: %1"), document.title),
+        title = nav_context.select_mode and _("Select chat to attach") or T(_("%1 (%2)"), name, #entries),
+        about = (nav_context.select_mode or name ~= document.title) and document.title or nil,
         entries = entries,
         document = document,
         only_kind = nav_context.filter_launched_from,
@@ -2905,7 +2912,8 @@ function ChatHistoryDialog:showChatsForGroup(ui, group_id, chat_history_manager,
         return
     end
     self:_showChats(ui, chat_history_manager, config, nil, {
-        title = T(_("Chats: %1"), require("koassistant.books.book_groups_ui").displayName(group)),
+        title = T(_("%1 (%2)"), _("Chats"), #chats),
+        about = require("koassistant.books.book_groups_ui").displayName(group),
         entries = chats,
         across = true,
         here = _("These chats"),

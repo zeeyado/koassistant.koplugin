@@ -113,6 +113,8 @@ local function swipe(direction)
     gesture("swipe", math.floor(Screen:getWidth() / 2), math.floor(Screen:getHeight() / 2), { direction = direction, distance = 200 })
 end
 local function icon(w) return w.title_bar.left_button end
+-- the line under a page's title: whose pictures they are
+local function under(page) return select(2, require("koassistant.ui.full_page").shownTitle(page.title_bar)) end
 local function menuRows(page)
     icon(page).callback()
     S.settle()
@@ -546,7 +548,7 @@ do
     S.settle()
     UIManager:forceRePaint()
     local people = S.top()
-    S.check(people ~= grid and people.title == "People and things (3)"
+    S.check(people ~= grid and people.title == "People and things (3)" and under(people) == TITLE
         and tiles(people) == "Wren Haskett 3, Tobias Hale 2, The Salt Row 2",
         "who and what the pictures show, people first: " .. tiles(people))
     S.check(people.items[1].name == at[10] and people.items[1].thumb ~= nil, "a tile is that one's newest picture")
@@ -554,8 +556,8 @@ do
     people.on_tap(people.items[1])
     S.settle()
     local his = S.top()
-    S.check(his.title == "Pictures of Wren Haskett (3)" and order(his) == "3 2 10", "a tap opens that one's pictures, as in the book: "
-        .. his.title .. " " .. order(his))
+    S.check(his.title == "Generated Images (3)" and under(his) == "Wren Haskett" and order(his) == "3 2 10",
+        "a tap opens that one's pictures, as in the book: " .. his.title .. " / " .. tostring(under(his)) .. " " .. order(his))
     rows = menuRows(his)
     S.check(rows == "Order: As in the book | Delete these images… | Quick Settings", "whose ☰ has the order too: " .. rows)
     UIManager:close(S.top())
@@ -589,13 +591,13 @@ do
     S.settle()
     UIManager:forceRePaint()
     local styles = S.top()
-    S.check(styles.title == "Styles (2)" and tiles(styles) == "Watercolor 4, Without a style 5", "the styles, the ones without last: "
+    S.check(styles.title == "Styles (2)" and under(styles) == TITLE and tiles(styles) == "Watercolor 4, Without a style 5", "the styles, the ones without last: "
         .. styles.title .. ": " .. tiles(styles))
     S.shot("styles")
     styles.on_tap(styles.items[1])
     S.settle()
-    S.check(S.top().title == "Generated Images: Watercolor (4)" and order(S.top()) == "5 4 2 10", "a tap opens that style's: "
-        .. S.top().title .. " " .. order(S.top()))
+    S.check(S.top().title == "Generated Images (4)" and under(S.top()) == "Watercolor" and order(S.top()) == "5 4 2 10",
+        "a tap opens that style's: " .. S.top().title .. " / " .. tostring(under(S.top())) .. " " .. order(S.top()))
     S.closeAll()
 
     -- ── 17. All images: book after book, and a book of which nothing is known ──
@@ -647,7 +649,7 @@ do
     S.settle()
     local inks = S.top()
     rows = menuRows(inks)
-    S.check(inks.title == "Generated Images: Ink drawing (2)" and rows == "Delete these images… | Quick Settings",
+    S.check(inks.title == "Generated Images (2)" and under(inks) == "Ink drawing" and rows == "Delete these images… | Quick Settings",
         "and of a style's among them: " .. inks.title .. ": " .. rows)
     S.closeAll()
 
@@ -667,7 +669,7 @@ do
         and names_list.item_table[1].mandatory == "2", "People and things as one too")
     S.tap("Tobias Hale", names_list)
     S.settle()
-    S.check(S.top().title == "Pictures of Tobias Hale (2)", "a tap opens the person's list")
+    S.check(S.top().title == "Generated Images (2)" and under(S.top()) == "Tobias Hale", "a tap opens the person's list")
     S.top():onClose()
     S.top():onClose()
     S.settle()
@@ -711,7 +713,7 @@ do
         for i, item in ipairs(page.items) do out[i] = item.label .. " " .. tostring(item.count) end
         return table.concat(out, " | ")
     end
-    S.check(grid.title == "Generated Images (3)" and tiles(grid) == "Wren Haskett 2 | The gate in the wall stood open 3 | A row of jars nil",
+    S.check(grid.title == "Generated Images (3)" and under(grid) == TITLE and tiles(grid) == "Wren Haskett 2 | The gate in the wall stood open 3 | A row of jars nil",
         "three tiles for six pictures: " .. grid.title .. ": " .. tiles(grid))
     S.check(grid.items[1].name == bare and grid.items[2].name == three, "the newest on top")
     S.check(ImageBrowser.count() == 3 and ImageGenerator.booksWithImages()[file].count == 3, "the other surfaces count them so too")
@@ -744,7 +746,7 @@ do
     S.settle()
     UIManager:forceRePaint()
     local page = S.top()
-    S.check(page.title == "Versions (3)" and page.items[1].name == one and page.items[3].name == three
+    S.check(page.title == "Versions (3)" and under(page) == "" and page.items[1].name == one and page.items[3].name == three
         and tiles(page) == "1. Watercolor nil | 2. Ink drawing nil | 3. Without a style nil",
         "their page, the first made first, each with what tells it from the others: " .. page.title .. ": " .. tiles(page))
     S.shot("versions")

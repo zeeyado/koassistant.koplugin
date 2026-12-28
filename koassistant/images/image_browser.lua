@@ -443,12 +443,13 @@ end
 --- over its name and how many there are; a list of the names on a device
 --- without a touchscreen.
 --- @param titleFor function (n) -> the page's title
+--- @param under string|nil the line under it: whose pictures they are
 --- @param tiles function -> { { label, count, name = the picture's file,
 ---   open = function(on_close) }, ... }; asked again when a picture was made
 ---   or deleted in a set opened from here
 --- @param on_close function runs when the page closes
 --- @return boolean false when there is no tile (nothing is shown)
-local function showTiles(titleFor, tiles, on_close)
+local function showTiles(titleFor, under, tiles, on_close)
     local page
     local function closed()
         page = nil
@@ -480,6 +481,7 @@ local function showTiles(titleFor, tiles, on_close)
     if Device:isTouchDevice() then
         page = require("koassistant.images.image_grid"):new{
             title = titleFor(#now),
+            subtitle = under,
             items = now,
             on_tap = open,
             on_menu = menu,
@@ -503,6 +505,7 @@ local function showTiles(titleFor, tiles, on_close)
     end
     page = Menu:new{
         title = titleFor(#now),
+        subtitle = under,
         item_table = rows(now),
         is_borderless = true,
         is_popout = false,
@@ -555,7 +558,9 @@ local function entryKey(e)
 end
 
 --- One place's pictures on screen. set = { key, title, first, only, several };
---- on_close runs when it closes (the books list recounts). set.first = it is
+--- on_close runs when it closes (the books list recounts). set.title = whose or
+--- what kind of pictures they are, the line under the page's title (nil: all
+--- there are). set.first = it is
 --- the gallery's own first page (every picture is in one place): its ☰ leads
 --- to the plugin's other lists; set.only = the book they are all of. several =
 --- the pictures are of more books than one. new = { name, image }: no grid, the
@@ -571,11 +576,7 @@ local function showSet(set, on_close, new)
     local versions = type(set.key) == "table" and set.key.stack ~= nil
 
     local function titleFor(n)
-        if versions then return T(_("Versions (%1)"), n) end
-        if type(set.key) == "table" and not set.key.within then return T(_("Pictures of %1 (%2)"), set.title, n) end
-        if set.key == "all" then return T(_("Generated Images (%1)"), n) end
-        if set.key == "none" then return T(_("Generated Images: without a book (%1)"), n) end
-        return T(_("Generated Images: %1 (%2)"), set.title, n)
+        return T(versions and _("Versions (%1)") or _("Generated Images (%1)"), n)
     end
 
     -- shown = a picture that has to be among them, newest of its stack or not
@@ -886,7 +887,8 @@ local function showSet(set, on_close, new)
         end
         -- (a story guide's X-Ray is brought to the reader's place first)
         require("koassistant.xray.story_guide_import").settle(pluginInstance(), file)
-        if not showTiles(function(n) return T(_("People and things (%1)"), n) end, people, function() reload() end) then
+        if not showTiles(function(n) return T(_("People and things (%1)"), n) end, set.title, people,
+                function() reload() end) then
             UIManager:show(InfoMessage:new{
                 text = _("Who and what a picture shows comes from the book's X-Ray. These pictures show nobody and nothing from it."),
             })
@@ -899,13 +901,14 @@ local function showSet(set, on_close, new)
         return ImageBrowser.styles(filesOf(set.key, listImages(), index), index)
     end
     local function showStyles()
-        showTiles(function(n) return T(_("Styles (%1)"), n) end, function()
+        showTiles(function(n) return T(_("Styles (%1)"), n) end, set.title, function()
             local out = {}
             for _idx, style in ipairs(stylesNow()) do
                 local title = style.look and require("koassistant.books.book_groups").shortName(style.look, 40)
-                out[#out + 1] = { label = title or _("Without a style"), count = style.count,
+                    or _("Without a style")
+                out[#out + 1] = { label = title, count = style.count,
                     name = style.files[1].name, open = function(closed)
-                        showSet({ key = { within = set.key, look = style.look }, title = title or _("without a style"),
+                        showSet({ key = { within = set.key, look = style.look }, title = title,
                             several = set.several }, closed)
                     end }
             end
@@ -974,6 +977,7 @@ local function showSet(set, on_close, new)
         local ImageGrid = require("koassistant.images.image_grid")
         view = ImageGrid:new{
             title = titleFor(#items),
+            subtitle = set.title,
             items = items,
             on_tap = onTap,
             on_hold = onHold,
@@ -1023,6 +1027,7 @@ local function showSet(set, on_close, new)
     local list_items = items
     view = Menu:new{
         title = titleFor(#items),
+        subtitle = set.title,
         item_table = menuItems(items),
         is_borderless = true,
         is_popout = false,
@@ -1101,8 +1106,8 @@ function ImageBrowser.show(opts)
     local groups = ImageBrowser.groups(files, index)
     if #groups <= 2 then
         -- one place: its pictures straight away
-        local only = groups[2] and groups[2].key
-        showSet({ key = groups[1].key, title = groups[1].title, first = true, only = only ~= "none" and only or nil })
+        local book = groups[2] and groups[2].key ~= "none" and groups[2] or nil
+        showSet({ key = groups[1].key, title = book and book.title, first = true, only = book and book.key })
         return
     end
     -- More than one place: a list of them, recounted when a set closes

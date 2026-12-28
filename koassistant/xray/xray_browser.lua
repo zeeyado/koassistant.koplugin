@@ -1455,9 +1455,7 @@ function XrayBrowser:buildCategoryItems()
                     self_ref.metadata.plugin:showChatHistoryForFile(self_ref.metadata.book_file, {
                         close_on_up = true,
                         filter_launched_from = "xray_chat",
-                        list_title = self_ref.metadata.title
-                            and T(_("X-Ray chats: %1"), self_ref.metadata.title)
-                            or _("X-Ray chats"),
+                        list_title = _("X-Ray chats"),
                     })
                 end,
             })

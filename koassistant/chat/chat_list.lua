@@ -172,7 +172,8 @@ end
 
 --- The page those rows stand on: a full page with a way up.
 --- @param o table what differs from list to list, in the words of KOReader's
----   list (Menu): title, subtitle (a line under it: what a filter shows),
+---   list (Menu): title, subtitle (the line under it: whose chats they are, what
+---   a filter shows),
 ---   item_table (rows of ChatList.row), onReturn (the way up),
 ---   title_bar_left_icon with onLeftButtonTap (the ☰, where the list has one),
 ---   look (list_rows.lua; "roomy" when not said), and closed(menu): the reader

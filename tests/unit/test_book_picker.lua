@@ -273,4 +273,23 @@ TestRunner:test("a fixed source leaves the source rows out of the menu", functio
     if not ok then error(err, 0) end
 end)
 
+TestRunner:suite("the title and the line under it")
+
+TestRunner:test("the title is the source alone; the line under it says what the list is narrowed to and how many are selected", function()
+    local said
+    local picker = setmetatable({
+        _selected = {}, _current_source = "/books/The Lantern Library, second shelf",
+        _filter = "all",
+        _entries = { { file = "/b/1.epub", title = "One", status = "reading" }, { file = "/b/2.epub", title = "Two" } },
+        _menu = { switchItemTable = function(_menu, title, items, _number, _match, under)
+            said = title .. " / " .. under .. " / " .. #items
+        end },
+    }, { __index = BookPicker })
+    picker:_refresh()
+    TestRunner:eq(said, "The Lantern Library, second shelf / Selected: 0 / 2")
+    picker._selected["/b/1.epub"], picker._filter = true, "reading"
+    picker:_refresh()
+    TestRunner:eq(said, "The Lantern Library, second shelf / Reading \u{00B7} Selected: 1 / 1")
+end)
+
 return TestRunner.failed == 0

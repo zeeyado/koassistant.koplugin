@@ -148,6 +148,7 @@ end
 
 local ImageGrid = InputContainer:extend{
     title = "",
+    subtitle = nil, -- the line under it
     items = nil,
     on_tap = nil,
     on_hold = nil,
@@ -187,6 +188,7 @@ function ImageGrid:init()
         width = self.dimen.w,
         fullscreen = true,
         title = self.title,
+        subtitle = self.subtitle,
         left_icon = self.on_menu and "appbar.menu" or nil,
         left_icon_tap_callback = function() if self.on_menu then self.on_menu() end end,
         close_callback = function() self:onClose() end,
@@ -310,7 +312,8 @@ end
 function ImageGrid:onScreenResize()
     local first = (self.page - 1) * self:perPage() + 1
     local cols, rows = ImageGrid.shape(Screen:getWidth(), Screen:getHeight())
-    self.title = require("koassistant.ui.full_page").shownTitle(self.title_bar) or self.title
+    local title, subtitle = require("koassistant.ui.full_page").shownTitle(self.title_bar)
+    self.title, self.subtitle = title or self.title, subtitle or self.subtitle
     self.page = math.ceil(first / (cols * rows))
     self:init()
     self:refresh()

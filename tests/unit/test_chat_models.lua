@@ -301,7 +301,7 @@ TestRunner:test("the book's, the starred, a tag's and a domain's chats: one row 
         CHD:showChatsForDomain(nil, "d1", { entry }, { d1 = { name = "History" } }, m, {})
         eq(#pages, 4)
         local function first(i) return pages[i].item_table[1].text .. " | " .. pages[i].item_table[1].list_row.detail() end
-        eq(pages[1].title, "Chats: The Lantern Road")
+        eq(pages[1].title .. " / " .. pages[1].subtitle, "Chats (1) / The Lantern Road")
         eq(first(1), "\u{2605} Explain: the bell | 2026-12-23 22:47 \u{00B7} terra, opus")
         eq(pages[2].title, "Starred Chats")
         eq(first(2), "Explain: the bell | 2026-12-23 \u{00B7} The Lantern Road \u{00B7} terra, opus")
@@ -313,6 +313,13 @@ TestRunner:test("the book's, the starred, a tag's and a domain's chats: one row 
             eq(pages[i].title_bar_left_icon, "appbar.menu", "page " .. i)
             eq(type(pages[i].onLeftButtonTap), "function")
         end
+    end)
+end)
+
+TestRunner:test("the general chats: their name and how many there are, and nothing under it", function()
+    withLists(function(CHD, pages)
+        CHD:showChatsForDocument(nil, { path = "__GENERAL_CHATS__", title = "General AI Chats" }, manager({ book = { saved() } }), {}, nil)
+        eq(pages[1].title .. " / " .. tostring(pages[1].subtitle), "General AI Chats (1) / nil")
     end)
 end)
 
@@ -354,7 +361,7 @@ TestRunner:test("while a chat is picked to attach, a tap hands it over and the s
         local nav = { select_mode = { on_select = function(attachment) got = attachment end } }
         CHD.showChatOptions = function() error("no menu here") end
         CHD:showChatsForDocument(nil, { path = "/books/lantern.epub", title = "The Lantern Road" }, m, {}, nav)
-        eq(pages[1].title, "Select chat to attach: The Lantern Road")
+        eq(pages[1].title .. " / " .. pages[1].subtitle, "Select chat to attach / The Lantern Road")
         eq(pages[1].title_bar_left_icon, "appbar.search")
         pages[1].item_table[1].callback()
         eq(got.type .. "|" .. got.title .. "|" .. got.book_title, "chat|Explain: the bell|The Lantern Road")
@@ -372,7 +379,7 @@ TestRunner:test("the X-Ray browser's own list: its chats alone, without their la
             { filter_launched_from = "xray_chat", list_title = "X-Ray chats", close_on_up = true })
         eq(#pages[1].item_table, 1)
         eq(pages[1].item_table[1].text, "Explain: the bell")
-        eq(pages[1].title, "X-Ray chats")
+        eq(pages[1].title .. " / " .. pages[1].subtitle, "X-Ray chats (1) / The Lantern Road")
         CHD.showChatHistoryBrowser = function() error("the page it was opened from is under it") end
         pages[1].onReturn()
     end)

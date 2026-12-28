@@ -251,7 +251,7 @@ end
 TestRunner:test("from a book's list: the page says what it shows, and the way back to all of them is in the menu", function()
     flow(function(CHD, pages, rec, m, plugin, ui, came)
         CHD:showChatsForDocument(ui, HARBOUR_DOC, m, {}, nil)
-        eq(pages[1].subtitle, nil)
+        eq(pages[1].title .. " / " .. pages[1].subtitle, "Chats (3) / The Harbour", "whose chats they are")
         pages[1].onLeftButtonTap()
         eq(table.concat(rec:texts(), " | "), "Search chats\u{2026} | Filter chats\u{2026} | Delete all chats for this book")
         rec:tap("Filter chats\u{2026}")
@@ -259,7 +259,7 @@ TestRunner:test("from a book's list: the page says what it shows, and the way ba
         plugin.pick("One answer (2)")
         rec:tap("Show 2 chats")
         eq(pages[2].title .. " / " .. pages[2].subtitle .. ": " .. rowsOf(pages[2]),
-            "Chats: The Harbour / One answer (2 of 3): Who rings | Tides")
+            "Chats (3) / One answer (2 of 3) \u{00B7} The Harbour: Who rings | Tides")
         eq(#rec.stack, 1, "in the list's place")
         -- the menu: no row that would delete the ones out of sight too
         pages[2].onLeftButtonTap()
@@ -271,19 +271,19 @@ TestRunner:test("from a book's list: the page says what it shows, and the way ba
         rec:tap("These chats")
         eq(rowsOf(pages[3]), "Tides", "the long one has the word too")
         pages[3].onReturn()
-        eq(pages[4].subtitle, "One answer (2 of 3)", "the way back is the filtered list")
+        eq(pages[4].subtitle, "One answer (2 of 3) \u{00B7} The Harbour", "the way back is the filtered list")
         -- a chat of it renamed: the same list, on its page
         pages[4].page = 3
         pages[4].item_table[1].callback()
         m.store[HARBOUR][1].title = "The ringer"
         came.changed()
-        eq(rowsOf(pages[5]) .. " p" .. pages[5].page .. " / " .. pages[5].subtitle, "The ringer | Tides p3 / One answer (2 of 3)")
+        eq(rowsOf(pages[5]) .. " p" .. pages[5].page .. " / " .. pages[5].subtitle, "The ringer | Tides p3 / One answer (2 of 3) \u{00B7} The Harbour")
         pages[5].onLeftButtonTap()
         rec:tap("Show all 3 chats")
-        eq(rowsOf(pages[6]) .. " / " .. tostring(pages[6].subtitle), "The ringer | Tides | The long one / nil")
+        eq(rowsOf(pages[6]) .. " / " .. pages[6].subtitle, "The ringer | Tides | The long one / The Harbour")
         pages[6].item_table[1].callback()
         came.changed()
-        eq(pages[7].subtitle, nil, "and all of them it stays")
+        eq(pages[7].subtitle, "The Harbour", "and all of them it stays")
         -- the arrow leads where it led
         pages[7].onReturn()
         eq(rec:top().title, "Chat History")
@@ -303,7 +303,7 @@ TestRunner:test("the last chat a filter shows is deleted: all the others are the
         eq(came.id, "h3")
         drop(m, HARBOUR, "h3")
         came.changed()
-        eq(rowsOf(pages[3]) .. " / " .. tostring(pages[3].subtitle), "Who rings | Tides / nil")
+        eq(rowsOf(pages[3]) .. " / " .. pages[3].subtitle, "Who rings | Tides / The Harbour")
         local said
         for _idx, w in ipairs(rec.shown or rec.stack) do said = said or (w.text and w.text:find("The filter shows no chat any more", 1, true)) end
         yes(said, "a notice")
@@ -377,13 +377,14 @@ TestRunner:test("what a search found can be filtered; the books on top are no ch
         CHD:showSearch(ui, m, {}, nil, { up = function() end })
         rec:type("harbour")
         rec:tap("Search")
-        eq(pages[1].title .. ": " .. rowsOf(pages[1]), "Search: harbour (3): The Harbour | \u{2605} A lantern | Tides")
+        eq(pages[1].title .. " / " .. pages[1].subtitle .. ": " .. rowsOf(pages[1]),
+            "Search results (3) / Query: harbour: The Harbour | \u{2605} A lantern | Tides")
         pages[1].onLeftButtonTap()
         rec:tap("Filter chats\u{2026}")
         rec:tap("Starred: Any \u{25BE}")
         plugin.pick("No (1)")
         rec:tap("Show 1 chat")
-        eq(pages[2].subtitle .. ": " .. rowsOf(pages[2]), "Not starred (1 of 2): Tides")
+        eq(pages[2].subtitle .. ": " .. rowsOf(pages[2]), "Not starred (1 of 2) \u{00B7} Query: harbour: Tides")
         eq(pages[2].look, "two_lines")
         pages[2].onLeftButtonTap()
         rec:tap("Show all 2 chats")

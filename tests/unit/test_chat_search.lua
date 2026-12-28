@@ -28,6 +28,7 @@ local TestRunner = require("test_runner"):new()
 local ChatSearch = require("koassistant.chat.chat_search")
 local Lists = require("chat_lists")
 local chat, flow, rowsOf, detail, day, drop = Lists.chat, Lists.flow, Lists.rowsOf, Lists.detail, Lists.day, Lists.drop
+local function heading(page) return page.title .. " / " .. tostring(page.subtitle) end
 local HARBOUR, LANTERN, HARBOUR_DOC = Lists.HARBOUR, Lists.LANTERN, Lists.HARBOUR_DOC
 
 local function eq(actual, expected, message) TestRunner:assertEqual(actual, expected, message) end
@@ -184,7 +185,7 @@ TestRunner:test("from the first page: the box asks for words, and what is found 
         rec:tap("Search")
         eq(m.settled[1], 3, "a book whose chats lie elsewhere is brought over before the child reads")
         eq(walk.text, "Searching your chats\u{2026} (tap to cancel)")
-        eq(pages[1].title, "Search: bell (3)")
+        eq(heading(pages[1]), "Search results (3) / Query: bell")
         eq(rowsOf(pages[1]), "A lantern | Who rings | Bells", "the newest first")
         eq(detail(pages[1].item_table[2]), "The Harbour \u{00B7} Who rings the bell? @ " .. day(300))
         eq(pages[1].look, "two_lines")
@@ -207,11 +208,11 @@ TestRunner:test("a book of that name stands first, and its list leads back to wh
         CHD:showSearch(nil, m, {}, nil, { up = function() ups = ups + 1 end })
         rec:type("harbour")
         rec:tap("Search")
-        eq(pages[1].title .. ": " .. rowsOf(pages[1]), "Search: harbour (2): The Harbour | Tides",
+        eq(heading(pages[1]) .. ": " .. rowsOf(pages[1]), "Search results (2) / Query: harbour: The Harbour | Tides",
             "the book, and the chat that speaks of one")
         eq(detail(pages[1].item_table[1]), "A. Writer \u{00B7} " .. day(1000000000) .. " @ 2 chats")
         pages[1].item_table[1].callback()
-        eq(pages[2].title .. ": " .. rowsOf(pages[2]), "Chats: The Harbour: Who rings | Tides")
+        eq(heading(pages[2]) .. ": " .. rowsOf(pages[2]), "Chats (2) / The Harbour: Who rings | Tides")
         -- a chat renamed in the book's own list: the results know it
         m.store[HARBOUR][2].title = "High and low"
         pages[2].onReturn()
@@ -239,15 +240,15 @@ TestRunner:test("from a book's list: this book or all chats, and Enter keeps to 
         rec:type("bell")
         rec:tap("This book")
         eq(m.settled[1], 1, "one place is read")
-        eq(pages[2].title .. ": " .. rowsOf(pages[2]), "Search: bell (1): Who rings")
+        eq(heading(pages[2]) .. ": " .. rowsOf(pages[2]), "Search results (1) / Query: bell: Who rings")
         eq(detail(pages[2].item_table[1]), "Who rings the bell? @ " .. day(300), "one book's: its name is on no row")
         pages[2].onReturn()
-        eq(pages[3].title .. " p" .. pages[3].page, "Chats: The Harbour p3", "back in the list, on its page")
+        eq(heading(pages[3]) .. " p" .. pages[3].page, "Chats (2) / The Harbour p3", "back in the list, on its page")
         pages[3].onLeftButtonTap()
         rec:tap("Search chats\u{2026}")
         rec:type("bell")
         rec:tap("All chats")
-        eq(pages[4].title, "Search: bell (3)")
+        eq(heading(pages[4]), "Search results (3) / Query: bell")
     end)
 end)
 
@@ -264,7 +265,7 @@ TestRunner:test("a narrowed list is searched as it stands: the starred chats, ne
         eq(rec:top().title, "None of these chats has \"bell\".")
         eq(table.concat(rec:texts(), " | "), "Search all chats | Close | Change the words")
         rec:tap("Search all chats")
-        eq(pages[2].title, "Search: bell (3)")
+        eq(heading(pages[2]), "Search results (3) / Query: bell")
     end)
 end)
 
@@ -321,7 +322,7 @@ TestRunner:test("a found chat's menu is the one every list opens; a change of it
         drop(m, HARBOUR, "h1")
         pages[2].item_table[2].callback()
         came.changed()
-        eq(pages[3].title .. ": " .. rowsOf(pages[3]), "Search: bell (2): A lantern | Bells")
+        eq(heading(pages[3]) .. ": " .. rowsOf(pages[3]), "Search results (2) / Query: bell: A lantern | Bells")
         -- the last ones deleted: the page the search was opened from
         for _idx, gone in ipairs({ { LANTERN, "l1" }, { "__GENERAL_CHATS__", "g1" } }) do
             pages[#pages].item_table[1].callback()
@@ -369,15 +370,15 @@ TestRunner:test("a group's chats: its books', the ones started from it or about 
         places[#places + 1] = "__LIBRARY_CHATS__"
         function m.chatPlaces() return places end
         CHD:showChatsForGroup(nil, 7, m, {})
-        eq(pages[1].title .. ": " .. rowsOf(pages[1]), "Chats: The Coast: Who rings | started here | its book | Tides")
+        eq(heading(pages[1]) .. ": " .. rowsOf(pages[1]), "Chats (4) / The Coast: Who rings | started here | its book | Tides")
         pages[1].onLeftButtonTap()
         eq(table.concat(rec:texts(), " | "), "Search chats\u{2026} | Filter chats\u{2026}")
         rec:tap("Search chats\u{2026}")
         rec:type("bell")
         rec:tap("These chats")
-        eq(pages[2].title .. ": " .. rowsOf(pages[2]), "Search: bell (3): Who rings | started here | its book")
+        eq(heading(pages[2]) .. ": " .. rowsOf(pages[2]), "Search results (3) / Query: bell: Who rings | started here | its book")
         pages[2].onReturn()
-        eq(pages[3].title, "Chats: The Coast")
+        eq(heading(pages[3]), "Chats (4) / The Coast")
         pages[3].onReturn()
         eq(rec:top(), nil, "the hub lies under the list")
         m.store = {}

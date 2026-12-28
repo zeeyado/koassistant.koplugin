@@ -150,14 +150,15 @@ local function getFilterText(filter_id)
     return _("All")
 end
 
---- Build the title string with source, filter, and selection count
---- @param source_label string Source display name ("History" or folder name)
+--- The line under the title, which names the source: how many books are
+--- selected, after the filter where one narrows the list
 --- @param filter_id string Active filter id
 --- @param selected_count number Number of selected books
 --- @return string
-local function buildTitle(source_label, filter_id, selected_count)
-    local filter_text = getFilterText(filter_id)
-    return T(_("%1: %2 (%3 selected)"), source_label, filter_text, selected_count)
+local function buildSubtitle(filter_id, selected_count)
+    local selected = T(_("Selected: %1"), selected_count)
+    if filter_id == "all" then return selected end
+    return getFilterText(filter_id) .. " \u{00B7} " .. selected
 end
 
 --- Get short display name for a folder path
@@ -616,10 +617,10 @@ function BookPicker:show(opts)
     end
 
     local menu_items = buildMenuItems(filtered, self._selected, toggleEntry)
-    local source_label = self:_getSourceLabel()
 
     local menu = Menu:new{
-        title = buildTitle(source_label, self._filter, countSelected(self._selected)),
+        title = self:_getSourceLabel(),
+        subtitle = buildSubtitle(self._filter, countSelected(self._selected)),
         item_table = menu_items,
         is_borderless = true,
         is_popout = false,
@@ -678,11 +679,8 @@ function BookPicker:_refresh()
     end
 
     local items = buildMenuItems(filtered, self._selected, toggleEntry)
-    local source_label = self:_getSourceLabel()
-    self._menu:switchItemTable(
-        buildTitle(source_label, self._filter, countSelected(self._selected)),
-        items, -1
-    )
+    self._menu:switchItemTable(self:_getSourceLabel(), items, -1, nil,
+        buildSubtitle(self._filter, countSelected(self._selected)))
 end
 
 --- Show picker options menu (hamburger)
