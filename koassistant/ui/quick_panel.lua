@@ -26,6 +26,9 @@ How a row looks, one setting to a row:
   switch a tile itself stands for is On and Off side by side (QuickPanel.onOff);
 - a list reads "Name: value ▾" and opens in the quick list popup; a number
   opens its spinner;
+- a row that is a switch and leads to a list (`box` in the schema) is two buttons, the
+  switch and what it runs: that can be picked while it is off, and stays when it is
+  turned off;
 - a held row shows the Settings row's own help.
 Then the caller's own rows (`group = n`: that group's last rows; without one:
 under a double line of their own, as a list of actions), and the window's foot:
@@ -271,8 +274,9 @@ function QuickPanel.run(plugin, entry, redraw)
 end
 
 --- One Settings row as a panel's row of buttons: its choices side by side
---- where it has them (QuickPanel.choices), else one button (dialText). A
---- held button says what the Settings row's help says.
+--- where it has them (QuickPanel.choices), a switch and what it runs side by side
+--- where it is both (`box`), else one button (dialText). A held button says what
+--- the Settings row's help says.
 -- @param entry { item, menu_item } (QuickPanel.entry, a row of QuickPanel.groups)
 -- @param redraw function() shows the panel again with the values as they are
 --   by then: after a tap, after the row's own list or spinner
@@ -294,6 +298,14 @@ function QuickPanel.buttons(plugin, entry, redraw)
             }
         end
         return row
+    end
+    if item.box then
+        local switch, what = QuickPanel.entry(plugin, item.of[1]), QuickPanel.entry(plugin, item.of[2])
+        local on, which = QuickPanel.buttons(plugin, switch, redraw)[1], QuickPanel.buttons(plugin, what, redraw)[1]
+        on.text = T(_("%1: %2"), require("koassistant.ui.settings_schema").nameOf(item, plugin),
+            select(2, QuickPanel.words(switch.item, switch.menu_item)))
+        which.text = select(2, QuickPanel.words(what.item, what.menu_item)) .. " ▾"
+        return { on, which }
     end
     return { {
         text = QuickPanel.dialText(item, menu_item),

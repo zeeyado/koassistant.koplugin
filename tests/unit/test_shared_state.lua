@@ -19,6 +19,8 @@
 --     the open book's settings
 --   (B1107, of 2026-12-25) a model picked in the gear of a window about a picture,
 --     then its Send: the message went to the model from before
+--   (B1135, of 2026-12-27) a language picked in Quick Settings, then a passage
+--     selected with the highlight bypass on: translated into the one from before
 -- A fix of this class gets its cell here.
 --
 -- Run: lua tests/unit/test_shared_state.lua  (or lua tests/run_tests.lua --unit)
@@ -1601,6 +1603,56 @@ TestRunner:test("the model or a setting changed from inside a window that has a 
     local call = redraw:find("plugin:refreshRunConfig(configuration)", 1, true)
     TestRunner:assertTrue(call ~= nil and call < redraw:find("showChatGPTDialog(ui_instance, highlighted_text, configuration", 1, true),
         "before it opens again")
+end)
+
+-- B1135. A panel or a list writes a setting into the settings alone; a run reads them
+-- into the shared configuration as it starts. The highlight bypass and Translate Page
+-- did not: they ran on what the last run had read.
+TestRunner:test("a setting changed in a panel, then the highlight bypass or Translate Page: the run goes by it", function()
+    local main = read("main.lua")
+    local ran
+    local env = setmetatable({
+        require = function(name)
+            if name == "koassistant.request.context_extractor" then
+                return { new = function() return { getVisiblePageText = function() return { text = "A page." } end } end }
+            end
+            return require(name)
+        end,
+    }, { __index = _G })
+    local shared = { provider = "anthropic", features = { translation_language = "English" } }
+    local AskGPT = {}
+    chunkIn("local AskGPT, configuration, Dialogs, logger = ...\n"
+        .. methodSource(main, "executeHighlightBypassAction") .. methodSource(main, "translateCurrentPage"),
+        "main.lua (cut)", env)(AskGPT, shared, {
+            fetchSelectionContextWindow = function() end,
+            executeDirectAction = function(_ui, _action, _text, config) ran = config end,
+        }, { dbg = function() end })
+    local settings
+    local plugin = setmetatable({
+        ui = { document = {} },
+        -- (what the real one does for the shared table, in two lines)
+        updateConfigFromSettings = function()
+            shared.provider = settings.provider
+            shared.features.translation_language = settings.translation_language
+        end,
+        _saidNoText = function() return false end,
+        _checkRequirements = function() return false end,
+        _scrubContextFeatures = function() end,
+        _translateAction = function() return { id = "translate" } end,
+        _withPageAccess = function(_self, _action, _features, _provider, go) go() end,
+    }, { __index = AskGPT })
+    for name, run in pairs({
+        ["the highlight bypass"] = function() plugin:executeHighlightBypassAction({ id = "translate" }, "A passage.") end,
+        ["Translate Page"] = function() plugin:translateCurrentPage() end,
+    }) do
+        shared.provider, shared.features.translation_language, ran = "anthropic", "English", nil
+        -- A: Languages and Model, in Quick Settings
+        settings = { provider = "openai", translation_language = "Esperanto" }
+        -- B
+        run()
+        TestRunner:assertEqual(ran and ran.features.translation_language, "Esperanto", name)
+        TestRunner:assertEqual(ran.provider, "openai", name)
+    end
 end)
 
 -- B965. What is attached in a chat window and its Spoiler button go with the

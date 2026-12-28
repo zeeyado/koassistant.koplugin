@@ -56,8 +56,7 @@ function LongPress.actionLabel(action)
     return koLabel(LongPress.ACTION_NAMES[action] or tostring(action))
 end
 
---- What a long press on a word can bring up, in the words of every place that
---- asks (the Setup Wizard, the panels' Long Press on Text)
+--- What a long press on a word can bring up, in the words the Setup Wizard asks with
 LongPress.WORD_PLACES = {
     window = _("KOReader's dictionary window"),
     popup = _("The dictionary in a small popup"),
@@ -126,15 +125,6 @@ function LongPress.takes(touch, on)
     if (on.short_words or 1) > 1 and touch.as_word then return "lookup" end
     if on.highlight_bypass then return "bypass" end
     return nil
-end
-
---- Whether a held word that the dictionary bypass does not take goes where a
---- selected passage goes, pure: KOReader's "Dictionary on single word selection"
---- is off, and Short Selections as a Word does not stand over it.
--- @param state table LongPress.read's result
--- @param on table LongPress.switches' result
-function LongPress.wordIsPassage(state, on)
-    return state.single_word and (on.short_words or 1) <= 1
 end
 
 --- Which switch takes what a long press picked from the picture of a page

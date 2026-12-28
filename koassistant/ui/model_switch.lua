@@ -36,6 +36,7 @@ the gear of the input window about one show the model their run goes to
 does (`pictureItems`).
 ]]
 
+local Tabs = require("koassistant.ui.tabs")
 local UIManager = require("ui/uimanager")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
@@ -110,9 +111,8 @@ end
 ---   pick = function(provider, model) (in place of the switch for good),
 ---   first = models listed first when no favorite or recent pick (entries),
 ---   title = a line above the rows,
----   tabs = { { text, active, callback }, ... } one row of buttons above
----          everything (a tap on another tab than the active one closes the
----          list, then runs),
+---   tabs = { { text, active, callback }, ... } above everything (Tabs.row): a tap
+---          on another than the active one closes the list, then runs,
 ---   lead = { { text, callback }, ... } rows of their own between the tabs and
 ---          the models (a tap closes the list, then runs),
 ---   same = function() a tap on the row that is marked already (nil: nothing),
@@ -182,12 +182,12 @@ function ModelSwitch.show(plugin, on_switched, opts)
         end }
     end
     if opts.tabs then
-        local row = {}
-        for _idx, tab in ipairs(opts.tabs) do
-            -- the tab that is shown stays as it is
-            row[#row + 1] = tab.active and { text = tab.text, callback = function() end } or own(tab)
+        local tabs = {}
+        for i, tab in ipairs(opts.tabs) do
+            tabs[i] = own(tab)
+            tabs[i].active = tab.active
         end
-        table.insert(buttons, row)
+        table.insert(buttons, Tabs.row(tabs))
     end
     for _idx, spec in ipairs(opts.lead or {}) do
         table.insert(buttons, { own(spec) })
@@ -232,6 +232,7 @@ function ModelSwitch.show(plugin, on_switched, opts)
         width_factor = 0.7,
         buttons = buttons,
     }
+    Tabs.dress(dialog)
     UIManager:show(dialog)
 end
 
@@ -266,9 +267,9 @@ local function layered(plugin, own, global, done)
     local spec = {
         title = _("Model"),
         tabs = {
-            { text = dot(not global) .. own.name, active = not global,
+            { text = own.name, active = not global,
               callback = function() layered(plugin, own, false, done) end },
-            { text = dot(global) .. _("Global"), active = global,
+            { text = _("Global"), active = global,
               callback = function() layered(plugin, own, true, done) end },
         },
     }

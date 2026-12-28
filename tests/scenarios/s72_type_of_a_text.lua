@@ -368,7 +368,7 @@ local MENU = { "KOAssistant", "How the AI Answers" }
 S.open(older)
 page(5)
 S.menuPath({ MENU[1], MENU[2], { "^Type: " } })
-S.check(S.find("● Automatic") ~= nil and S.find("● For this book") == nil, "9: the settings menu's row opens on all texts: " .. table.concat(S.texts(), " | "))
+S.check(S.find("● Automatic") ~= nil and S.find("[For this book]") == nil, "9: the settings menu's row opens on all texts: " .. table.concat(S.texts(), " | "))
 S.tap("○ Academic book")
 S.closeAll()
 S.menuPath(MENU)

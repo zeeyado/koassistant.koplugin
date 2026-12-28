@@ -159,7 +159,7 @@ TestRunner:test("the Domain chip's Global pick reaches a chat that runs on a cop
             document_path = "/books/b.epub", global_only = false, on_close = on_close })
     end
     open()
-    ui:tap("○ Global")
+    ui:tap("Global")
     ui:tap("○ Philosophy")
     TestRunner:assertEqual(env.session_spoiler_free, true, "a domain says nothing about spoilers: the button stays as it is")
     open()

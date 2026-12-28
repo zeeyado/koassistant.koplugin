@@ -320,7 +320,13 @@ end
 
 -- Frontend util: permissive — any util.fn(...) is a callable no-op
 if not package.loaded["util"] then
-    package.loaded["util"] = setmetatable({}, {
+    local function deepCopy(value)
+        if type(value) ~= "table" then return value end
+        local copy = {}
+        for k, v in pairs(value) do copy[k] = deepCopy(v) end
+        return copy
+    end
+    package.loaded["util"] = setmetatable({ tableDeepCopy = deepCopy }, {
         __index = function() return function() return nil end end,
     })
 end

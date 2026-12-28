@@ -149,8 +149,8 @@ S.shot("text_held")
 words = title()
 S.check(words:find("^Text Search\n") and words:find(NOTE, 1, true) and not words:find("before it answers", 1, true),
     "on Text too, in the place of what the search does: " .. words:gsub("\n", " / "))
-S.tap("○ For this book", S.top())
-S.check(title():find(NOTE, 1, true) ~= nil and S.find("● For this book") ~= nil, "it stays on the picker's other half")
+S.tap("For this book", S.top())
+S.check(title():find(NOTE, 1, true) ~= nil and S.find("[For this book]") ~= nil, "it stays on the picker's other half")
 S.tap("Close", S.top())
 says("Web OFF* | Text OFF* | Quick ON", "a look changes nothing")
 

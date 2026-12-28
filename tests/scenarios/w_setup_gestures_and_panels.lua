@@ -108,7 +108,7 @@ do
     S.top().left_icon_tap_callback()
     S.settle()
     S.tap("Add a Tile…")
-    S.tap("One of KOReader's Own…")
+    S.tap("KOReader Function…")
     S.note("KOReader's functions:", table.concat(S.texts(), " | "))
     S.wiki("koreader-functions.png")
     S.closeAll()

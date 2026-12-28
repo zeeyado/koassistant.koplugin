@@ -178,7 +178,7 @@ goes("a search", "and the next tap runs as kept", ask)
 hold()
 S.tap("Source: Search the text ▾")
 rows = table.concat(S.texts(), " | ")
-S.check(rows:find("● For this book", 1, true) ~= nil and rows:find("● Search the text", 1, true) ~= nil,
+S.check(rows:find("[For this book]", 1, true) ~= nil and rows:find("● Search the text", 1, true) ~= nil,
     "Source opens on this book's: " .. rows)
 S.shot("picker")
 S.tap("○ Ask every time")

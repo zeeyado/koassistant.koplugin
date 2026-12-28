@@ -8,14 +8,17 @@ What stands where is unit-tested (tests/unit/test_settings_order.lua). Here:
 - in the plugin's own Settings window every page is one screen (Privacy & Data has two),
   with its name whole in the bar and no row cut short, whatever the setting is on; the
   same for every list of choices;
-- every row tapped as a finger does, each switch and each choice: nothing breaks, the row
-  shows what was picked and the page keeps its name;
+- every row tapped as a finger does, each switch, each choice and each box before a name:
+  nothing breaks, the row shows what was picked and the page keeps its name;
+- a finger on the box of a bypass turns it on and off, its action untouched; a finger on
+  the name beside it opens the list;
 - the way back: the name in the bar is the page's again, and a tap on a panel's door opens
   its page.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local UIManager = S.UIManager
 local Font = require("ui/font")
+local Geom = require("ui/geometry")
 local TextWidget = require("ui/widget/textwidget")
 local Schema = require("koassistant.ui.settings_schema")
 local SettingsManager = require("koassistant.ui.settings_manager")
@@ -153,12 +156,12 @@ S.check(rows > 250 and #long == 0, "nor on any of its other choices (" .. rows .
 -- with what it opens closed again. Left alone: what asks for the network or starts a run.
 local LEFT = { search_settings = true, test_connection = true, setup_wizard = true, sync_now = true, check_updates = true }
 local stack = UIManager._window_stack
-local broken, unnamed, unmarked, taps, on, picks, grey = {}, {}, {}, 0, 0, 0, 0
--- One tap; what opened over the window is closed again
-local function tapped(w, row, what)
+local broken, unnamed, unmarked, taps, on, picks, grey, boxes = {}, {}, {}, 0, 0, 0, 0, 0
+-- One tap (`box`: on the box before the name); what opened over the window is closed again
+local function tapped(w, row, what, box)
     local under, name = #stack, SettingsWindow.titleOf(w)
     local ok, why = pcall(function()
-        w:onMenuSelect(row)
+        w:onMenuSelect(row, box)
         S.settle()
         UIManager:forceRePaint()
     end)
@@ -184,6 +187,12 @@ local function tapAll(id)
         elseif row.enabled_func and not row.enabled_func() then
             grey = grey + 1 -- (a finger cannot)
         elseif row.sub_item_table or row.sub_item_table_func then
+            for turn = 1, row.checkmark_callback and 2 or 0 do
+                local was = row.checked_func()
+                sameName(w, tapped(w, row, what, true), what)
+                if row.checked_func() == was then unmarked[#unmarked + 1] = what .. " (its box, " .. turn .. ")" end
+                boxes = boxes + 1
+            end
             local page = tapped(w, row, what)
             local list = SettingsWindow.titleOf(w)
             local was
@@ -230,7 +239,7 @@ local function tapPages(items)
 end
 tapAll(nil)
 tapPages(Schema.settings)
-S.check(#broken == 0 and on > 60 and picks > 250, "every row was tapped (" .. taps .. " taps, " .. on .. " switches, " .. picks .. " choices; " .. grey .. " grey)"
+S.check(#broken == 0 and on > 60 and picks > 250 and boxes == 6, "every row was tapped (" .. taps .. " taps, " .. on .. " switches, " .. picks .. " choices, " .. boxes .. " on a box; " .. grey .. " grey)"
     .. (#broken > 0 and "; broken: " .. table.concat(broken, " | ") or ""))
 S.check(#unnamed == 0, "the page keeps its name" .. (#unnamed > 0 and "; not after: " .. table.concat(unnamed, " | ") or ""))
 S.check(#unmarked == 0, "and a row shows what was picked" .. (#unmarked > 0 and "; not: " .. table.concat(unmarked, " | ") or ""))
@@ -249,6 +258,42 @@ tapped(window, there or window.item_table[1], "Ladino")
 S.check(there ~= nil and own() == nil, "a language of the reader's own, unticked, leaves the list")
 S.check(list == "Your Languages" and SettingsWindow.titleOf(window) == list,
     "whose name is as it was: " .. tostring(SettingsWindow.titleOf(window)))
+window:closeMenu()
+S.settle()
+
+-- ── A bypass: the box and the name ──────────────────────────────────────────
+window = SettingsWindow.show(S.plugin, "highlight_settings")
+S.settle()
+UIManager:forceRePaint()
+-- A finger on that row, on its box or on its name
+local function finger(name, on_box)
+    for _idx, row in ipairs(window.item_group) do
+        if row.item and tostring(S.itemText(row.item)):find(name, 1, true) then
+            local x = row.dimen.x + (on_box and row.checkmark_tap_width / 2 or row.checkmark_tap_width * 2)
+            row:onTapSelect(nil, { ges = "tap", pos = Geom:new{ x = x, y = row.dimen.y + row.dimen.h / 2, w = 0, h = 0 } })
+            S.settle()
+            UIManager:forceRePaint()
+            return tostring(S.itemText(row.item))
+        end
+    end
+end
+local function stored(key) return (S.plugin.settings:readSetting("features") or {})[key] end
+for _idx, one in ipairs({ { "Dictionary Bypass", "dictionary", "Quick Define" }, { "Highlight Bypass", "highlight", "Translate" } }) do
+    local name, kind, action = one[1], one[2], one[3]
+    local before = stored(kind .. "_bypass_action")
+    S.check(finger(name, true) == name .. ": " .. action and stored(kind .. "_bypass_enabled") == true,
+        name .. ": a finger on the box turns it on")
+    if kind == "highlight" then S.shot("a_bypass_by_its_box") end
+    finger(name, true)
+    S.check(stored(kind .. "_bypass_enabled") == false and stored(kind .. "_bypass_action") == before and SettingsWindow.titleOf(window) == "Text Selection",
+        "and off again, the action as it was, the page still there")
+    finger(name, false)
+    S.check(SettingsWindow.titleOf(window) == name and tostring(S.itemText(window.item_table[1])) == "Off" and stored(kind .. "_bypass_enabled") == false,
+        "a finger on the name opens the list: " .. tostring(SettingsWindow.titleOf(window)))
+    window:backToUpperMenu()
+    S.settle()
+    UIManager:forceRePaint()
+end
 window:closeMenu()
 S.settle()
 

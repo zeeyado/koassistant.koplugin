@@ -81,7 +81,7 @@ SetupWizard.PROVIDER_CHOICES = {
 SetupWizard.UPDATE_STEPS = {
     ["0.24.0"] = { "privacy", "icons", "gestures" },
     ["0.26.0"] = { "selection" },
-    ["0.27.0"] = { "dictionary" },
+    ["0.27.0"] = { "dictionary", "panels" },
 }
 
 --========================================================================--
@@ -565,6 +565,9 @@ local function probeRaw(plugin, name)
         return SetupWizard.probeSelectionF(f)
     elseif name == "dictionary" then
         return SetupWizard.probeDictionaryF(f, SetupWizard.bypassActionName(plugin))
+    elseif name == "panels" then
+        return f._panels_decided == true,
+            require("koassistant.ui.panel_store").isArranged(f, "quick_settings") and _("your own tiles") or _("the new tiles")
     elseif name == "gestures" then
         local data = readGesturesData(plugin)
         local count = SetupWizard.scanGestures(data)
@@ -624,6 +627,11 @@ function SetupWizard.applies(plugin, key, update, provider_to_come)
         local f = feats(plugin)
         return f._wizard_font_pending_confirm == true
             or SetupWizard.iconsPlan(iconsOn(f), (SetupWizard.readFontState())) ~= "test"
+    end
+    -- After an update alone, and only of a reader whose own list of tiles was kept
+    if key == "panels" then
+        return update == true
+            and require("koassistant.ui.panel_store").keepsOldQuickSettings(plugin.settings, feats(plugin))
     end
     if key ~= "dictionary" then return true end
     return SetupWizard.dictionaryAsks(feats(plugin), SetupWizard.dictionariesInUse(plugin), update,
@@ -690,8 +698,9 @@ local function topicLabel(key)
     if key == "language" then return _("Language") end
     if key == "icons" then return _("Icons") end
     if key == "marks" then return _("Button marks") end
-    if key == "selection" then return _("Text selection") end
+    if key == "selection" then return _("Selection menu") end
     if key == "dictionary" then return _("Long press on a word") end
+    if key == "panels" then return _("Quick Settings") end
     if key == "gestures" then return _("Gestures") end
     return tostring(key)
 end
@@ -1424,7 +1433,7 @@ function SetupWizard.stepSelection(plugin, ctx, next_step)
         end } }
     end
     ask(ctx, {
-        title = _("Text selection"),
+        title = topicLabel("selection"),
         text = {
             _("Text you select in a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your quick actions."),
             _("KOReader's dictionary popup, text viewers and footnotes can have it too, for a few words at a time. One held word is still looked up."),
@@ -1484,6 +1493,37 @@ function SetupWizard.stepDictionary(plugin, ctx, next_step)
     end
     rows[#rows + 1] = pastRow(ctx, next_step)
     ask(ctx, { title = topicLabel("dictionary"), text = text, rows = rows, outside = next_step })
+end
+
+--- The tiles of Quick Settings (B501): since v0.27 it comes with another set. A list
+--- the reader had arranged was kept, and this asks which it should be.
+function SetupWizard.stepPanels(plugin, ctx, next_step)
+    if not ctx.force and SetupWizard.probe(plugin, "panels") then
+        return next_step()
+    end
+    local function choice(text, new)
+        return { { text = text, on = not new, run = function()
+            local f = feats(plugin)
+            if new then require("koassistant.ui.panel_store").reset(f, "quick_settings") end
+            f._panels_decided = true
+            saveFeats(plugin, f)
+            logger.dbg("KOAssistant wizard: Quick Settings keeps", new and "the new tiles" or "the reader's own")
+            next_step()
+        end } }
+    end
+    ask(ctx, {
+        title = topicLabel("panels"),
+        text = {
+            _("The panel has a new, shorter set of tiles: what you change while reading. Behind Browse… and More Settings… is the rest."),
+            _("You had arranged yours, so it is as you left it. The new set would take its place."),
+        },
+        rows = {
+            choice(_("Keep mine"), false),
+            choice(_("Use the new tiles"), true),
+            pastRow(ctx, next_step),
+        },
+        outside = next_step,
+    })
 end
 
 --- Open it with a gesture (B489): one row per panel with its gesture or "not
@@ -1635,6 +1675,7 @@ local CHAIN = {
     { key = "dictionary", fn = function(...) return SetupWizard.stepDictionary(...) end },
     { key = "selection", fn = function(...) return SetupWizard.stepSelection(...) end },
     { key = "marks",    fn = function(...) return SetupWizard.stepMarks(...) end },
+    { key = "panels",   fn = function(...) return SetupWizard.stepPanels(...) end },
     { key = "gestures", fn = function(...) return SetupWizard.stepGestures(...) end },
     { key = "icons",    fn = function(...) return SetupWizard.stepIcons(...) end },
     { key = "finish",   fn = function(...) return SetupWizard.stepFinish(...) end },
@@ -1642,7 +1683,7 @@ local CHAIN = {
 
 -- The steps that ask something: the topics
 local PROBED = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true,
-    dictionary = true, gestures = true }
+    dictionary = true, panels = true, gestures = true }
 
 -- opts: force (run every step), mark_complete (write the completion flag at
 -- the finish step: the first interaction passes this; dev runs never do),
@@ -1752,13 +1793,15 @@ end
 function SetupWizard.showTopicMenu(plugin)
     local rows = {}
     for _idx, step in ipairs(CHAIN) do
-        if PROBED[step.key] then
+        -- (the question about a kept list is there for whoever has one)
+        if PROBED[step.key] and (step.key ~= "panels" or SetupWizard.applies(plugin, "panels", true)) then
             local configured, detail = probeRaw(plugin, step.key)
             -- (the two panels' gestures are too long for a row)
             local state = step.key == "gestures" and detail or SetupWizard.stateOf(plugin, step.key)
             if configured then
                 state = T(_("✓ %1"), state)
-            elseif not (step.key == "icons" and feats(plugin)._wizard_font_pending_confirm) then
+            elseif step.key ~= "panels" and not (step.key == "icons" and feats(plugin)._wizard_font_pending_confirm) then
+                -- (a panel always holds some tiles: its row says whose they are)
                 state = _("not set")
             end
             rows[#rows + 1] = { {
@@ -1813,6 +1856,7 @@ function SetupWizard.runUpdate(plugin)
         gestures = _("any KOReader gesture can open the two panels"),
         selection = _("KOAssistant's menu in KOReader's own windows too"),
         dictionary = _("the dictionary in a small popup beside the word"),
+        panels = _("a new, shorter set of tiles; yours was kept"),
     }
     local facts = {}
     for _idx, key in ipairs(keys) do

@@ -146,11 +146,17 @@ local function buttonsOf(w)
     return out
 end
 
+--- A button's words. The tab that is shown (koassistant/ui/tabs.lua, a frame on
+--- the screen) reads in brackets: "[For this book] | Global".
+function Recorder.words(b)
+    return b.tab == "shown" and "[" .. b.text .. "]" or b.text
+end
+
 --- The texts of a widget's buttons (the top one by default), or its text.
 function R:texts(w)
     w = w or self:top()
     local out = {}
-    for _idx, b in ipairs(buttonsOf(w)) do out[#out + 1] = b.text end
+    for _idx, b in ipairs(buttonsOf(w)) do out[#out + 1] = Recorder.words(b) end
     if #out == 0 and type(w) == "table" and w.text then out[1] = w.text end
     return out
 end

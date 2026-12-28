@@ -6,7 +6,7 @@ which no stand-in can prove: the menu is KOReader's, and so is what a function d
 
   1. The whole list, with a book open: seven sections, every function with its name, every list of
      values with a value to each row, every number asked in KOReader's own box. Reading it runs nothing.
-  2. Picked as a reader does it: the gear, One of KOReader's Own…, a section, a tick, a list of values,
+  2. Picked as a reader does it: the gear, KOReader Function…, a section, a tick, a list of values,
      a number; what is on the panel stands under its row.
   3. A tap on each kind of tile, and what KOReader then does: a bookmark, the contents, a value from a
      list, one that is a pair of numbers read back from the settings file, a number, night mode.
@@ -125,7 +125,7 @@ S.top().left_icon_tap_callback()
 S.settle()
 S.tap("Add a Tile…")
 S.shot("1_kinds")
-S.tap("One of KOReader's Own…")
+S.tap("KOReader Function…")
 same(title(), "KOReader's Functions for Quick Settings", "the page")
 same(#S.top().item_table, 7, "its sections")
 S.shot("2_sections")

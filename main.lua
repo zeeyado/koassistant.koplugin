@@ -19337,8 +19337,8 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
   UIManager:show(self._quick_settings_dialog)
 end
 
---- Quick Settings reasoning popup, in the Web/Tools picker shape: a
---- [Global | Current model] target-toggle header row, ALWAYS opening on Global.
+--- Quick Settings reasoning popup, in the Web/Tools picker shape: the tabs
+--- "For this model | Global", ALWAYS opening on Global.
 --- Global tab = the stance dial; model tab = the per-model controls (shared
 --- _reasoningControlRows) plus the "Other models…" browser. Defaults to the active
 --- provider/model; the model browser passes provider_arg/model_arg to control
@@ -19379,21 +19379,10 @@ function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_a
     table.insert(buttons, {{ text = dot(checked) .. text, callback = cb }})
   end
 
-  -- Target toggle: "This model" instead of "Current model" when the browser
-  -- navigated here for an explicit (possibly non-active) model pick.
-  table.insert(buttons, {
-    {
-      text = dot(not is_model_target) .. _("Global"),
-      callback = function()
-        if is_model_target then reopen("global") end
-      end,
-    },
-    {
-      text = dot(is_model_target) .. (model_arg and _("This model") or _("Current model")),
-      callback = function()
-        if not is_model_target then reopen("model") end
-      end,
-    },
+  local Tabs = require("koassistant.ui.tabs")
+  table.insert(buttons, Tabs.row{
+    { text = _("For this model"), active = is_model_target, callback = function() reopen("model") end },
+    { text = _("Global"), active = not is_model_target, callback = function() reopen("global") end },
   })
 
   if not is_model_target then
@@ -19470,6 +19459,7 @@ function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_a
       if on_close_callback then on_close_callback() end
     end,
   }
+  Tabs.dress(self._reasoning_qs_dialog)
   UIManager:show(self._reasoning_qs_dialog)
 end
 
@@ -20360,6 +20350,7 @@ function AskGPT:translateCurrentPage(run_variant)
     return
   end
 
+  self:updateConfigFromSettings() -- (as executeHighlightBypassAction, B1135)
   local ContextExtractor = require("koassistant.request.context_extractor")
   local extractor = ContextExtractor:new(self.ui, configuration.features or {})
   local page_result = extractor:getVisiblePageText()
@@ -22315,6 +22306,9 @@ end
 function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_instance)
   -- (the caller clears the selection)
   if self:_saidNoText(selected_text, nil, highlight_instance and highlight_instance.selected_text) then return end
+  -- The settings as they are now, as every door of a run reads them: what a panel or a
+  -- list has changed since the last run is not in the shared configuration yet (B1135)
+  self:updateConfigFromSettings()
   -- Build configuration
   -- IMPORTANT: Create a proper shallow copy with a NEW features object
   local config_copy = {}
@@ -22490,22 +22484,21 @@ function AskGPT:buildDictionaryBypassActionMenu()
   return menu_items
 end
 
---- A bypass as the Settings menu shows it (B1077): one row that says Off, or the action
---- that runs.
+--- A bypass as the Settings menu shows it (B1077): one row that names the action it runs.
+--- Whether it is on is said by the box before the name (`box` in settings_schema.lua), as
+--- in KOReader's own rows of that kind.
 -- @param kind string "dictionary" (a long press on a word) | "highlight" (selected text)
 function AskGPT:bypassLabel(kind)
   local f = self.settings:readSetting("features") or {}
-  local value = _("Off")
-  if f[kind .. "_bypass_enabled"] == true then
-    local id = f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
-    -- (the reader's own actions by name too, B610)
-    value = ActionService.bypassActionName(self, "highlight", id) or T(_("%1 (no longer exists)"), id)
-  end
+  local id = f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
+  -- (the reader's own actions by name too, B610)
+  local value = ActionService.bypassActionName(self, "highlight", id) or T(_("%1 (no longer exists)"), id)
   return T(kind == "dictionary" and _("Dictionary Bypass: %1") or _("Highlight Bypass: %1"), value)
 end
 
--- That row's list: Off, then every action. A pick turns the bypass on with it; Off leaves
--- the action where it is, for the day a gesture or a panel turns the bypass on again.
+-- That row's list: Off (a key press never lands on the box), then every action. A pick
+-- turns the bypass on with it; Off leaves the action where it is, for the day the box, a
+-- gesture or a panel turns the bypass on again.
 function AskGPT:_bypassItems(kind)
   local enabled_key, action_key = kind .. "_bypass_enabled", kind .. "_bypass_action"
   local function isOn()

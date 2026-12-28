@@ -405,6 +405,41 @@ TestRunner:test("the image model's row is the picked provider's: its model, its 
     if not ran then error(why, 0) end
 end)
 
+TestRunner:test("a row with a box: a tap on the box turns the first of its settings over, a tap on the name opens the list", function()
+    local with_box = {}
+    for _idx, id in ipairs({ "dictionary_bypass", "highlight_bypass" }) do
+        local row = Schema:getItemById(id)
+        eq(Schema:getItemById(row.of[1]).type, "toggle", id .. ": the box is a switch")
+        local p, now = plugin({ [row.of[2]] = "explain" })
+        p.bypassLabel = function() return "a name" end
+        p[row.callback] = function() return { { text = "a list" } } end
+        p.warnIfLongPressBlocks = function(_self, kind) p.asked = (p.asked or "") .. kind .. " " end
+        local menu_item = SettingsManager:createMenuItem(p, row, Schema)
+        eq(menu_item.checked_func(), false, id .. ": off as shipped")
+        eq(menu_item.callback, nil, id .. ": the name does nothing but open the list")
+        eq(menu_item.sub_item_table_func()[1].text, "a list")
+        -- (KOReader's menu calls it with nothing, and draws itself again)
+        menu_item.checkmark_callback()
+        eq(now[row.of[1]], true)
+        eq(menu_item.checked_func(), true)
+        eq(p.asked, id:match("^%a+") .. " ", "a long press that does nothing in KOReader is said here too")
+        menu_item.checkmark_callback()
+        eq(now[row.of[1]], false)
+        eq(menu_item.checked_func(), false)
+        eq(now[row.of[2]], "explain", id .. ": the action stays")
+        eq(p.updated, 2, "each counts at once")
+    end
+    -- no other row has one: a box beside a short list would say one thing twice
+    local function walk(items)
+        for _idx, item in ipairs(items) do
+            if item.box and not item.door then with_box[#with_box + 1] = item.id end
+            if item.items then walk(item.items) end
+        end
+    end
+    walk(Schema.settings)
+    eq(table.concat(with_box, " "), "dictionary_bypass highlight_bypass")
+end)
+
 TestRunner:test("what a grayed-out row needs is said by the row a reader sees", function()
     local needs = Schema.needsOf(Schema:getItemById("long_highlight_threshold"))
     eq(#needs, 1, "two stored settings, one row")

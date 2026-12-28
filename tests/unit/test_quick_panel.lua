@@ -66,7 +66,7 @@ local function plugin(features)
         warnIfLongPressBlocks = function() end,
         _longPressBlocks = function() return false end,
         patchDictionarySelectionSave = function() end,
-        bypassLabel = function(_self, kind) return (kind == "dictionary" and "Dictionary" or "Highlight") .. " Bypass: Off" end,
+        bypassLabel = function(_self, kind) return kind == "dictionary" and "Dictionary Bypass: Quick Define" or "Highlight Bypass: Translate" end,
     }
     function p:showQuickSettingsPopup(title, items, close_on_select, on_close)
         self.lists[#self.lists + 1] = { title = title, items = items, close_on_select = close_on_select, on_close = on_close }
@@ -502,13 +502,16 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     dialog.buttons[#dialog.buttons][1].callback()
     TestRunner:assertEqual(table.concat(order, " "), "caller settings:dictionary_settings",
         "the caller first, then the screen; no close told (the panel went on, it was not closed)")
-    -- the Dictionary panel: three groups, a row each
+    -- the Dictionary panel: three groups, a row each; the bypass is a switch and what it runs
     reset()
+    local BYPASS = "Dictionary Bypass: Off + Quick Define ▾"
     texts = rowTexts(QuickPanel.show(plugin(), "dictionary_settings"))
     local lines = 0
     for _i, t in ipairs(texts) do
-        if t == "==" then lines = lines + 1 else TestRunner:assertTrue(t:find(" + ", 1, true) == nil or t == "All Settings… + Close", "one setting to a row: " .. t) end
+        if t == "==" then lines = lines + 1
+        else TestRunner:assertTrue(t:find(" + ", 1, true) == nil or t == "All Settings… + Close" or t == BYPASS, "one setting to a row: " .. t) end
     end
+    TestRunner:assertEqual(texts[3], BYPASS)
     TestRunner:assertEqual(lines, 3, "two double lines between its three groups and one above the foot")
     TestRunner:assertEqual(#texts, 10, "six rows, three lines, the foot: " .. table.concat(texts, " / "))
     -- a switch whose Settings name is longer than a row holds: its shorter name here (B921)
@@ -523,6 +526,38 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     find(dict, "^KOReader's Dictionary in the Popup").callback()
     TestRunner:assertEqual(store.features.dictionary_in_popup, true, "the key of the Dictionary page's and the Minimal Popup's row")
     TestRunner:assertEqual(rowTexts(shown[#shown])[5], "KOReader's Dictionary in the Popup: On", "drawn again, on")
+end)
+
+TestRunner:test("a switch with a list of its own: two buttons, the switch and what it runs, each its own setting", function()
+    reset()
+    local p, store = plugin()
+    -- (the switch's own code puts the bypass to work a tick later)
+    local saved_tick = UIManager.nextTick
+    UIManager.nextTick = function() end
+    local dialog = QuickPanel.show(p, "dictionary_settings")
+    -- which action it is can be picked while the bypass is off, and turns nothing on
+    find(dialog, "^Quick Define ▾$").callback()
+    TestRunner:assertEqual(p.lists[1].title, "Bypass Action")
+    TestRunner:assertEqual(p.lists[1].items[1].text, "A choice", "the list of the actions alone: no Off in it")
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, nil)
+    p.lists[1].on_close()
+    -- the switch
+    find(shown[#shown], "^Dictionary Bypass: Off$").callback()
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, true)
+    TestRunner:assertEqual(rowTexts(shown[#shown])[3], "Dictionary Bypass: On + Quick Define ▾", "drawn again, on")
+    find(shown[#shown], "^Dictionary Bypass: On$").callback()
+    UIManager.nextTick = saved_tick
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, false)
+    -- held: what the switch does, what the action is for
+    reset()
+    local row = QuickPanel.buttons(p, QuickPanel.entry(p, "highlight_bypass"), function() end)
+    TestRunner:assertEqual(#row, 2)
+    TestRunner:assertEqual(row[1].text, "Highlight Bypass: Off")
+    TestRunner:assertEqual(row[2].text, "Translate ▾")
+    row[1].hold_callback()
+    row[2].hold_callback()
+    TestRunner:assertEqual(shown[1].text, Schema:getItemById("highlight_bypass_enabled").help_text)
+    TestRunner:assertEqual(shown[2].text, Schema:getItemById("highlight_bypass_action").help_text)
 end)
 
 TestRunner:test("a tap on a choice picks it, a tap on a switch flips it, and the panel is drawn again; a list opens in the list popup", function()

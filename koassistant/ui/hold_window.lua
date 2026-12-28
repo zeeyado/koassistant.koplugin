@@ -170,6 +170,7 @@ function HoldWindow.show(spec)
             tap_close_callback = over,
         }
         if apart then built:addWidget(sentence(words, built:getAddedWidgetAvailableWidth())) end
+        require("koassistant.ui.tabs").dress(built)
         return built
     end
 

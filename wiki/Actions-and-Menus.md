@@ -94,7 +94,7 @@ An action from `custom_actions.lua` has the same page, but its settings are chan
 ### The footer and the menu button
 
 - **Restore Defaults**, at the bottom, resets everything about actions ([Resetting actions and menus](#resetting-actions-and-menus)). **Import** and **Export** are not available yet.
-- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, Panels, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list (for a panel, in its **Sort Tiles…**). Where the list is one of actions it also has **New Action…**: the action you make there stands on that list at once ([Creating actions](#creating-actions)).
+- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, Panels, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list (for a panel, in its **Arrange Tiles…**). Where the list is one of actions it also has **New Action…**: the action you make there stands on that list at once ([Creating actions](#creating-actions)).
 
 ### Input dialog actions
 
@@ -361,7 +361,7 @@ See `custom_actions.lua.sample` for more examples.
 | Dictionary popup | Actions on selected text | **In menus → Dictionary popup**, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Window → Dictionary Popup Actions |
 | Selection menu (text selected inside a window) | Actions on selected text that need nothing typed | **In menus → Selection menu**, or a long-press in the menu to remove one | Settings → Text Selection → Text Selection in Windows → Selection Menu Actions |
 | Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Chat/Action Window → Input Dialog Actions |
-| Panels: Quick Settings, Quick Actions, [your own](Setup-Gestures-and-Panels#a-panel-of-your-own) | Book and general actions | **In menus** and the panel's name, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
+| Panels: Quick Settings, Quick Actions, [your own](Setup-Gestures-and-Panels#a-panel-of-your-own) | Book and general actions | **In menus** and the panel's name, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Arrange Tiles…** |
 | File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser → File Browser Items |
 | Gestures | Book and general actions | **Gesture** on the action's page, **Gesture…** in a long-press on a panel, or Settings → Menus & Buttons → Gestures | |
 

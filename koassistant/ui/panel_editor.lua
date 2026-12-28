@@ -14,7 +14,7 @@ that sorts), so each is handed where it was opened from, its `from`:
     leave()       takes away what a page over the whole screen would hide
     back()        shows that again, at the end of whatever was opened
     redraw()      the same after a change made without leaving
-    place(entry)  asks where a tile goes that is not on the panel yet (a line)
+    place(entry)  asks where a tile goes that is not on the panel yet (a separator)
     gone()        what follows once the panel is deleted
     gestures()    draws the panels' gestures again, where they are shown
 
@@ -85,15 +85,15 @@ end
 -- `text`: a row of the menu; `title`: over the list; `name`, `about`: a row of a
 -- new panel's first page
 local KINDS = {
-    { id = "setting", text = _("A Setting…"), title = _("Settings for %1"),
+    { id = "setting", text = _("Setting…"), title = _("Settings for %1"),
         name = _("Settings"), about = _("Model, Web Search, Spoiler Protection and all the others.") },
-    { id = "action", text = _("An Action…"), title = _("Actions for %1"),
+    { id = "action", text = _("Action…"), title = _("Actions for %1"),
         name = _("Actions"), about = _("X-Ray, Recap and the others, your own too.") },
-    { id = "page", text = _("A Page or a Chat…"), title = _("Pages and Chats for %1"),
+    { id = "page", text = _("Page or Chat…"), title = _("Pages and Chats for %1"),
         name = _("Pages and Chats"), about = _("Book Hub, Chat History, General Chat/Action and more.") },
-    { id = "koreader", text = _("One of KOReader's Own…"), title = _("KOReader's Functions for %1"),
+    { id = "koreader", text = _("KOReader Function…"), title = _("KOReader's Functions for %1"),
         name = _("KOReader's Functions"), about = _("Night mode, table of contents and all the others, other plugins' too.") },
-    { id = "panel", text = _("Another Panel…"), title = _("Panels for %1"),
+    { id = "panel", text = _("Panel…"), title = _("Panels for %1"),
         name = _("Other Panels"), about = _("A tile that opens another panel.") },
 }
 for _idx, kind in ipairs(KINDS) do KINDS[kind.id] = kind end
@@ -107,9 +107,9 @@ function PanelEditor.pickKind(plugin, id, from)
             PanelEditor.pick(plugin, id, kind.id, from.back)
         end }
     end
-    -- (a line stands above a tile: there is none on an empty panel)
+    -- (a separator stands above a tile: there is none on an empty panel)
     if #PanelStore.tiles(featuresOf(plugin), id) > 0 then
-        rows[#rows + 1] = { text = _("A Line Between Tiles"), callback = function()
+        rows[#rows + 1] = { text = _("Separator"), callback = function()
             from.place(PanelStore.newLine(featuresOf(plugin), id))
         end }
     end
@@ -269,7 +269,7 @@ function PanelEditor.pick(plugin, id, kind, on_close)
                 end }
             end
             rows[#rows + 1] = {}
-            rows[#rows + 1] = { text = _("Sort Tiles…"), callback = function()
+            rows[#rows + 1] = { text = _("Arrange Tiles…"), callback = function()
                 UIManager:close(page.menu)
                 PanelEditor.sort(plugin, id, on_close)
             end }
@@ -310,7 +310,7 @@ function PanelEditor.sort(plugin, id, on_close)
     local function redraw(moved) manager:_refreshButtonList(spec, moved) end
     local from = {
         leave = function() end, back = redraw, redraw = redraw,
-        -- a line comes in last, and its arrows with it
+        -- a separator comes in last, and its arrows with it
         place = function(entry)
             PanelStore.change(plugin.settings, function(f) PanelStore.put(f, id, entry) end)
             redraw(entry)
@@ -320,7 +320,7 @@ function PanelEditor.sort(plugin, id, on_close)
     spec = {
         field = "panel_tiles_menu", carousel = true,
         title = function() return T(_("%1 (%2)"), PanelStore.name(featuresOf(plugin), id), countWords(count(plugin, id))) end,
-        help = _("✓ = in the panel | Tap = take out | Hold = move"),
+        help = _("✓ = in the panel | Tap = toggle | Hold = move | ☰ = navigate"),
         top = { { text = _("Add a Tile…"), callback = function() PanelEditor.pickKind(plugin, id, from) end } },
         ids = function()
             local ids = {}
@@ -339,7 +339,7 @@ function PanelEditor.sort(plugin, id, on_close)
             local ids, have = {}, {}
             for _idx, list in ipairs({ PanelStore.shipped(id), known }) do
                 for _j, tile_id in ipairs(list) do
-                    -- (a line it ships with is no tile to be put back: Add a Tile… has lines)
+                    -- (a separator it ships with is no tile to be put back: Add a Tile… has them)
                     local ours = kept[tile_id] or not PanelStore.isLine(tile_id)
                     if not have[tile_id] and ours and not gone(kept[tile_id] or tile_id) then
                         have[tile_id] = true
@@ -419,10 +419,11 @@ local function deletePanel(plugin, id, from)
     })
 end
 
--- What stands on a new panel: a page with the kinds of tiles, each leading to its
--- list and saying how many of it are picked
+-- What a new panel gets, on one page: its tiles, a row for each kind that leads to its
+-- list and says how many of it are there, and its gesture
 -- @param on_close function runs at Done, and at the page's X alike
 local function fill(plugin, id, on_close)
+    local target = GestureTargets.offered() and GestureTargets.forPanel(plugin, id)
     local menu
     local draw
     local function items()
@@ -434,13 +435,22 @@ local function fill(plugin, id, on_close)
         for i, kind in ipairs(KINDS) do
             local n = picked[kind.id]
             rows[i] = {
-                text = kind.name, list_row = { right = n and T(_("%1 picked"), n) or "▸", detail = kind.about },
+                text = kind.name, list_row = { right = n and T(_("%1 selected"), n) or "▸", detail = kind.about },
                 callback = function() PanelEditor.pick(plugin, id, kind.id, draw) end,
             }
         end
+        if target then
+            local has = GestureTargets.words(plugin, target)
+            rows[#rows + 1] = {
+                text = _("Gesture"), list_row = { right = has or "▸", detail = _("Opens the panel.") },
+                callback = function()
+                    if has then return GestureTargets.show(plugin, target, draw) end
+                    GestureTargets.pick(plugin, target, nil, draw, function() end)
+                end,
+            }
+        end
         rows[#rows + 1] = {
-            text = _("Done"),
-            list_row = { detail = GestureTargets.offered() and _("Next: a gesture that opens the panel.") or _("Shows the panel.") },
+            text = _("Done"), list_row = { detail = _("Shows the panel.") },
             callback = function()
                 UIManager:close(menu)
                 on_close()
@@ -450,21 +460,21 @@ local function fill(plugin, id, on_close)
     end
     draw = function() menu:switchItemTable(nil, items(), -1) end
     menu = ListRows.page{
-        title = T(_("Tiles for %1"), PanelStore.name(featuresOf(plugin), id)), items = items(),
+        title = T(_("New Panel: %1"), PanelStore.name(featuresOf(plugin), id)), items = items(),
         plugin = plugin, on_close = on_close,
         on_hold = function(item) item.callback() end,
         rows = function()
             return {
-                { text = _("Sort Tiles…"), callback = function() PanelEditor.sort(plugin, id, draw) end },
+                { text = _("Arrange Tiles…"), callback = function() PanelEditor.sort(plugin, id, draw) end },
                 { text = _("How to Use a Panel"), callback = function() say(PanelEditor.HELP) end },
             }
         end,
     }
 end
 
---- A new panel: its name, its tiles, a gesture (for the place the reader is in),
---- then the panel itself. It is there from its name on, so nothing picked is lost
---- wherever the reader stops.
+--- A new panel: its name, one page with its tiles and its gesture, then the panel
+--- itself. It is there from its name on, so nothing picked is lost wherever the reader
+--- stops.
 -- @param on_close function runs when the reader closes the new panel
 function PanelEditor.create(plugin, on_close)
     local taken, n = {}, 1
@@ -472,14 +482,8 @@ function PanelEditor.create(plugin, on_close)
     while taken[T(_("Panel %1"), n)] do n = n + 1 end
     askName(plugin, nil, { title = _("New Panel"), hint = T(_("Panel %1"), n), go = _("Next"), done = function(name)
         local id = PanelStore.change(plugin.settings, function(f) return PanelStore.create(f, name) end)
-        local target = GestureTargets.forPanel(plugin, id)
-        GestureTargets.register(plugin, target)
-        fill(plugin, id, function()
-            local function open() require("koassistant.ui.panels").show(plugin, id, on_close) end
-            -- (no gesture is asked for where nothing was put on it)
-            if count(plugin, id) == 0 or not GestureTargets.offered() then return open() end
-            GestureTargets.pick(plugin, target, nil, open, open)
-        end)
+        GestureTargets.register(plugin, GestureTargets.forPanel(plugin, id))
+        fill(plugin, id, function() require("koassistant.ui.panels").show(plugin, id, on_close) end)
     end })
 end
 
@@ -491,7 +495,7 @@ local function arrangeRows(plugin, id, from)
     local left = PanelStore.isLeft(features, id)
     local rows = {
         { text = _("Add a Tile…"), callback = function() PanelEditor.pickKind(plugin, id, from) end },
-        { text = _("Sort Tiles…"), callback = function()
+        { text = _("Arrange Tiles…"), callback = function()
             from.leave()
             PanelEditor.sort(plugin, id, from.back)
         end },
@@ -515,7 +519,7 @@ end
 --- How a panel is used, in a few sentences (B808).
 PanelEditor.HELP = _("Tap a tile to change it, to open what it names, or to run the action.")
     .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to give it a gesture, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
-    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages, chats and KOReader's own functions), sorts them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
+    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages, chats and KOReader's own functions), arranges them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
 
 --- The menu behind a panel's gear.
 function PanelEditor.showGear(plugin, id, from)

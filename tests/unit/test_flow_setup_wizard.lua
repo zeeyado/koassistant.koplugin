@@ -422,7 +422,7 @@ TestRunner:test("the key just saved is the key in use, an added one and one repl
     ui:restore()
 end)
 
--- The text-selection question (B795): one answer writes the switch and the stamp
+-- The question about the selection menu (B795): one answer writes the switch and the stamp
 local function selectionPlugin(features)
     local stored = { features = features or {} }
     return {
@@ -436,14 +436,14 @@ local function selectionPlugin(features)
     }, stored
 end
 
-TestRunner:test("the text-selection question: asked once, each answer writes the switch and the stamp", function()
+TestRunner:test("the question about the selection menu: asked once, each answer writes the switch and the stamp", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local ui = Recorder.install()
     local plugin, stored = selectionPlugin({})
     local went_on = 0
     SetupWizard.stepSelection(plugin, {}, function() went_on = went_on + 1 end)
     local box = ui:top()
-    TestRunner:assertTrue(box ~= nil and box.title:find("Text selection\n", 1, true) == 1, "the question is shown")
+    TestRunner:assertTrue(box ~= nil and box.title:find("Selection menu\n", 1, true) == 1, "the question is shown")
     TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
     TestRunner:assertEqual(table.concat(ui:texts(), " | "),
         "○ In KOReader's windows too (recommended) | ● Only in KOAssistant's windows | Skip",
@@ -525,7 +525,7 @@ TestRunner:test("the last window offers Quick Settings and the wizard's other to
     more:tap("More choices…")
     TestRunner:assertEqual(#more.stack, 1, "the topics stand over the reader's own page")
     TestRunner:assertEqual(table.concat(more:texts(), " | "), "AI provider: ✓ anthropic | Privacy: not set | Language: not set"
-        .. " | Long press on a word: not set | Text selection: not set | Button marks: not set | Gestures: not set | Icons: not set"
+        .. " | Long press on a word: not set | Selection menu: not set | Button marks: not set | Gestures: not set | Icons: not set"
         .. " | Run everything | Close", "the topics in the wizard's order")
     more:restore()
     -- a single topic run from the menu has no last window
@@ -579,7 +579,7 @@ TestRunner:test("what each topic is set to, in the words of its own window", fun
     _G.G_reader_settings = saved_reader
 end)
 
-TestRunner:test("the text-selection step: its probe, its place in the chain, the topic menu and this release's update check", function()
+TestRunner:test("the step about the selection menu: its probe, its place in the chain, the topic menu and this release's update check", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local decided, detail = SetupWizard.probeSelectionF({})
     TestRunner:assertFalse(decided, "never asked")
@@ -741,7 +741,7 @@ TestRunner:test("the long-press step: its probe, its place in the chain, the top
     TestRunner:assertEqual(select(2, src:gsub('key = "dictionary"', "")), 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("dictionary = true", 1, true) ~= nil, "PROBED lists it")
     TestRunner:assertTrue(src:find('elseif name == "dictionary" then', 1, true) ~= nil, "probeRaw answers it")
-    TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.27.0"] or {}, ","), "dictionary")
+    TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.27.0"] or {}, ","), "dictionary,panels")
     TestRunner:assertTrue(src:find("dictionary = _(", 1, true) ~= nil, "the update note has its line")
     -- the switches are the ones the settings and the dictionary door read, off as shipped
     local Schema = require("koassistant.ui.settings_schema")
@@ -791,13 +791,13 @@ local function updateCheck(features, configured, version)
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local saved = {}
     for _i, name in ipairs({ "thisVersion", "probe", "stepProvider", "stepPrivacy", "stepLanguage", "stepIcons",
-        "stepMarks", "stepSelection", "stepDictionary", "stepGestures", "stepFinish" }) do
+        "stepMarks", "stepSelection", "stepDictionary", "stepPanels", "stepGestures", "stepFinish" }) do
         saved[name] = SetupWizard[name]
     end
     local asked = {}
     SetupWizard.thisVersion = function() return version end
     SetupWizard.probe = function(_plugin, name) return configured[name] == true end
-    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Dictionary", "Gestures", "Finish" }) do
+    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Dictionary", "Panels", "Gestures", "Finish" }) do
         SetupWizard["step" .. key] = function(_plugin, ctx, next_step)
             asked[#asked + 1] = key:lower() .. (ctx.force and " (forced)" or "") .. " " .. ctx.step.at .. "/" .. ctx.step.of
             if next_step then next_step() end
@@ -817,12 +817,12 @@ TestRunner:test("a version with no step of its own: the note names what the skip
     SetupWizard.runUpdate(plugin)
     local note = ui:top()
     TestRunner:assertTrue(note ~= nil and note.title:find("KOAssistant was updated to v0.26.1\n", 1, true) == 1, "the note names this version")
-    TestRunner:assertTrue(note.title:find("\u{2022} Text selection: KOAssistant's menu in KOReader's own windows too", 1, true) ~= nil,
+    TestRunner:assertTrue(note.title:find("\u{2022} Selection menu: KOAssistant's menu in KOReader's own windows too", 1, true) ~= nil,
         "and the step of the release that was skipped: " .. note.title)
     TestRunner:assertTrue(note.title:find("\u{2022} Icons: not set", 1, true) ~= nil
         and note.title:find("\u{2022} Button marks: not set", 1, true) ~= nil, "and the steps this install has not set (B946)")
     TestRunner:assertTrue(note.title:find("Language: not set", 1, true) == nil and note.title:find("Privacy: not set", 1, true) == nil
-        and note.title:find("Text selection: not set", 1, true) == nil, "a step that is set, or listed already, gets no such line")
+        and note.title:find("Selection menu: not set", 1, true) == nil, "a step that is set, or listed already, gets no such line")
     TestRunner:assertTrue(note.title:find("\u{2014}", 1, true) == nil, "no em dash")
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Check now | Later")
     ui:tap("Check now")
@@ -856,7 +856,7 @@ TestRunner:test("a version with no step of its own: the note names what the skip
     TestRunner:assertTrue(both:find("Privacy: the first action that needs your data asks you first", 1, true) ~= nil
         and both:find("Icons: small icons in KOAssistant's menus", 1, true) ~= nil
         and both:find("Gestures: any KOReader gesture can open the two panels", 1, true) ~= nil
-        and both:find("Text selection: KOAssistant's", 1, true) ~= nil,
+        and both:find("Selection menu: KOAssistant's", 1, true) ~= nil,
         "the note carries both releases' lines: " .. both)
     TestRunner:assertTrue(both:find("not set", 1, true) == nil, "and nothing reads as not set")
     ui:tap("Check now")
@@ -887,12 +887,123 @@ TestRunner:test("the update check of 0.27.0: the dictionary's line and its quest
     TestRunner:assertEqual(stored.features._wizard_version, "0.27.0", "and stamped")
     -- two releases skipped, no dictionary: the older release's question alone
     title, asked = run({ _wizard_version = "0.25.0" }, 0)
-    TestRunner:assertTrue(title:find("Text selection: ", 1, true) ~= nil and title:find("Long press on a word", 1, true) == nil, title)
+    TestRunner:assertTrue(title:find("Selection menu: ", 1, true) ~= nil and title:find("Long press on a word", 1, true) == nil, title)
     TestRunner:assertEqual(asked, "selection (forced) 1/1 > finish 1/1")
     -- the bypass on: a long-press never reaches the dictionary
     title, asked = run({ _wizard_version = "0.25.0", dictionary_bypass_enabled = true }, 2)
     TestRunner:assertTrue(title:find("Long press on a word", 1, true) == nil, title)
     TestRunner:assertEqual(asked, "selection (forced) 1/1 > finish 1/1")
+end)
+
+-- ── The tiles of Quick Settings, after the update that brought other ones ───
+
+-- A plugin of a reader who had arranged Quick Settings before v0.27, as the update leaves it
+local function arrangedPlugin(features)
+    features = features or {}
+    features.qs_show_book_tools = false
+    local plugin, stored = selectionPlugin(features)
+    require("koassistant.ui.panel_store").adoptOldLists(plugin.settings, features)
+    return plugin, stored
+end
+
+TestRunner:test("the question about Quick Settings' new tiles: theirs or the new ones, once", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local PanelStore = require("koassistant.ui.panel_store")
+    local ui = Recorder.install()
+    local plugin, stored = arrangedPlugin()
+    TestRunner:assertTrue(PanelStore.isArranged(stored.features, "quick_settings"), "the update kept the list")
+    local theirs = #PanelStore.tiles(stored.features, "quick_settings")
+    local went_on = 0
+    local function step(c) SetupWizard.stepPanels(plugin, c, function() went_on = went_on + 1 end) end
+    step({})
+    local title = ui:top().title
+    TestRunner:assertTrue(title:find("Quick Settings\n", 1, true) == 1 and title:find("You had arranged yours, so it is as you left it.", 1, true) ~= nil, title)
+    TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "● Keep mine | ○ Use the new tiles | Skip")
+    ui:tap("● Keep mine")
+    TestRunner:assertEqual(#PanelStore.tiles(stored.features, "quick_settings"), theirs, "nothing of theirs is touched")
+    TestRunner:assertEqual(stored.features._panels_decided, true)
+    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "panels"), "your own tiles")
+    step({})
+    TestRunner:assertEqual(went_on, 2, "answered: a chain passes it by")
+    -- from the list of topics, once more
+    step({ force = true, single = true })
+    ui:tap("○ Use the new tiles")
+    TestRunner:assertEqual(went_on, 3)
+    TestRunner:assertFalse(PanelStore.isArranged(stored.features, "quick_settings"))
+    TestRunner:assertEqual(#PanelStore.tiles(stored.features, "quick_settings"), #PanelStore.shipped("quick_settings"), "the new set, whole")
+    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "panels"), "the new tiles")
+    ui:restore()
+
+    -- passed by, by its button and by a tap outside
+    for _i, way in ipairs({ "button", "outside" }) do
+        ui = Recorder.install()
+        local later, later_stored = arrangedPlugin()
+        local passed = 0
+        SetupWizard.stepPanels(later, {}, function() passed = passed + 1 end)
+        if way == "button" then ui:tap("Skip") else ui:tapOutside() end
+        TestRunner:assertEqual(later_stored.features._panels_decided, nil, way)
+        TestRunner:assertTrue(PanelStore.isArranged(later_stored.features, "quick_settings"), way)
+        TestRunner:assertEqual(passed, 1, way)
+        ui:restore()
+    end
+end)
+
+TestRunner:test("that question comes to readers whose own list was kept, after the update and in the list of topics, and to nobody else", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local PanelStore = require("koassistant.ui.panel_store")
+    local plugin, stored = arrangedPlugin()
+    TestRunner:assertTrue(SetupWizard.applies(plugin, "panels", true))
+    TestRunner:assertFalse(SetupWizard.applies(plugin, "panels", false), "no part of a first setup or of Run everything")
+    TestRunner:assertFalse(SetupWizard.applies((selectionPlugin({})), "panels", true), "a list nobody touched follows by itself")
+    -- (arranged in v0.27 itself: made of the new tiles)
+    local since = selectionPlugin({ panels = { { id = "quick_settings", tiles = { "model" }, seen = PanelStore.shipped("quick_settings") } } })
+    TestRunner:assertFalse(SetupWizard.applies(since, "panels", true))
+    -- the list of topics
+    local function topics(p)
+        local ui = Recorder.install()
+        SetupWizard.showTopicMenu(p)
+        local out = table.concat(ui:texts(), " | ")
+        ui:restore()
+        return out
+    end
+    TestRunner:assertTrue(topics(plugin):find(" | Quick Settings: your own tiles | ", 1, true) ~= nil, topics(plugin))
+    TestRunner:assertTrue(topics((selectionPlugin({}))):find("Quick Settings: ", 1, true) == nil, topics((selectionPlugin({}))))
+    PanelStore.reset(stored.features, "quick_settings")
+    TestRunner:assertTrue(topics(plugin):find("Quick Settings: ", 1, true) == nil, "the new set taken: nothing left to ask")
+    -- the note after the update, and what Check now asks
+    local all_set = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }
+    local function note(arranged)
+        local ui = Recorder.install()
+        local Wizard, p, kept, asked, restore = updateCheck({ _wizard_version = "0.26.0" }, all_set, "0.27.0")
+        p.ui = { dictionary = { getNumberOfDictionaries = function() return 1, 1, 0 end } }
+        if arranged then
+            kept.features.qs_show_book_tools = false
+            PanelStore.adoptOldLists(p.settings, kept.features)
+        end
+        Wizard.runUpdate(p)
+        local title = ui:top().title
+        ui:tap("Check now")
+        restore()
+        ui:restore()
+        return title, table.concat(asked, " > ")
+    end
+    local title, asked = note(true)
+    TestRunner:assertTrue(title:find("\u{2022} Quick Settings: a new, shorter set of tiles; yours was kept", 1, true) ~= nil, title)
+    TestRunner:assertEqual(asked, "dictionary (forced) 1/2 > panels (forced) 2/2 > finish 2/2")
+    title, asked = note(false)
+    TestRunner:assertTrue(title:find("Quick Settings", 1, true) == nil, title)
+    TestRunner:assertEqual(asked, "dictionary (forced) 1/1 > finish 1/1")
+    -- a wizard's question that was answered: known to the registry, and an answer that
+    -- comes with a backup spares it
+    local Registry, stamps = require("koassistant.storage.storage_registry"), {}
+    for _idx, key in ipairs(Registry.SETTINGS_SUBKEYS.internal) do
+        if key:match("_decided$") then
+            stamps[key] = true
+            TestRunner:assertEqual(Registry.kindOf(key), "answer", key)
+        end
+    end
+    TestRunner:assertTrue(stamps._panels_decided, "the registry knows the stamp")
 end)
 
 TestRunner:test("the first setup asks six questions, a long-pressed word only where there is a choice; Run everything asks them all", function()
@@ -913,7 +1024,7 @@ TestRunner:test("the first setup asks six questions, a long-pressed word only wh
     end
     TestRunner:assertEqual(chain({}, 1, { mark_complete = true }),
         "0/6 > provider 1/6 > privacy 2/6 > language 3/6 > dictionary 4/6 > gestures 5/6 > icons 6/6 > finish 6/6",
-        "a new reader's chain: nothing about button marks or text selection, the icons last")
+        "a new reader's chain: nothing about button marks or the selection menu, the icons last")
     TestRunner:assertEqual(chain({ api_keys = { anthropic = "stand-in" } }, 0, { mark_complete = true }),
         "0/6 > provider 1/6 > privacy 2/6 > language 3/6 > dictionary 4/6 > gestures 5/6 > icons 6/6 > finish 6/6",
         "a provider and no dictionary: an AI answer or not")
@@ -1162,7 +1273,7 @@ end
 -- what a reader who keeps everything answers
 local KEEP = { "Start", "Keep as it is", "Keep as they are", "● No icons", "Skip" }
 -- the windows of a wizard that asks everything, from the first to the icons
-local ASKED = "Welcome to KOAssistant > AI provider > Privacy > Language > Long press on a word > Text selection"
+local ASKED = "Welcome to KOAssistant > AI provider > Privacy > Language > Long press on a word > Selection menu"
     .. " > Button marks > Open it with a gesture > Icons"
 
 TestRunner:test("after a Fresh start, Run the wizard asks every question, and what was kept stays (B519)", function()

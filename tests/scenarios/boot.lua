@@ -581,17 +581,26 @@ function S.top()
     return stack[#stack] and stack[#stack].widget
 end
 
---- The buttons a dialog shows, top to bottom: { { text, button }, ... }; in a
---- window built by hand (no button table of its own), every Button and
---- CheckButton (a radio row's too) in its widget tree, `checked` set for those
+--- The buttons a dialog shows, top to bottom: { { text, button }, ... }, `shown` set for
+--- the tab a window stands on; in a window built by hand (no button table of its own),
+--- every Button and CheckButton (a radio row's too) in its widget tree, `checked` set
+--- for those
 function S.buttons(w)
     w = w or S.top()
     local out = {}
     -- ButtonDialog's field, then InputDialog's (either may be missing)
     for _idx, field in ipairs({ "buttontable", "button_table" }) do
         local bt = w and w[field]
-        for _r, row in ipairs(bt and bt.buttons_layout or {}) do
-            for _c, b in ipairs(row) do out[#out + 1] = { text = b.text, button = b } end
+        -- the rows as they were asked for (an empty one, a double line, is in no layout)
+        local asked = {}
+        for _r, row in ipairs(bt and bt.buttons or {}) do
+            if #row > 0 then asked[#asked + 1] = row end
+        end
+        for r, row in ipairs(bt and bt.buttons_layout or {}) do
+            for c, b in ipairs(row) do
+                local as_asked = asked[r] and asked[r][c]
+                out[#out + 1] = { text = b.text, button = b, shown = as_asked and as_asked.tab == "shown" or nil }
+            end
         end
     end
     if #out == 0 and type(w) == "table" and not w.item_table then
@@ -630,11 +639,12 @@ function S.pageName(w)
     return type(w) == "table" and w.full_page and w.text:match("^[^\n]*") or ""
 end
 
---- The texts of S.buttons, or of a menu's rows
+--- The texts of S.buttons, or of a menu's rows. The tab a window stands on (a frame on
+--- the screen) reads in brackets: "[For this book]", "Global"; S.tap takes either bare
 function S.texts(w)
     w = w or S.top()
     local out = {}
-    for _idx, b in ipairs(S.buttons(w)) do out[#out + 1] = b.text end
+    for _idx, b in ipairs(S.buttons(w)) do out[#out + 1] = b.shown and "[" .. b.text .. "]" or b.text end
     if #out == 0 and w and w.item_table then
         for _idx, it in ipairs(w.item_table) do out[#out + 1] = it.text end
     end

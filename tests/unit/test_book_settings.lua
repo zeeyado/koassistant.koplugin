@@ -2593,7 +2593,7 @@ local function rowTexts(dialog)
     local out = {}
     for _i, row in ipairs(dialog.buttons) do
         local cells = {}
-        for _j, btn in ipairs(row) do cells[#cells + 1] = btn.text end
+        for _j, btn in ipairs(row) do cells[#cells + 1] = require("ui_recorder").words(btn) end
         out[#out + 1] = table.concat(cells, " | ")
     end
     return out
@@ -2610,7 +2610,7 @@ TestRunner:test("the picker's book tab: Follow global, every listed style, Custo
         local dialog = seen.pickers[#seen.pickers]
         TestRunner:assertEqual(dialog.title, "Image style")
         local texts = rowTexts(dialog)
-        TestRunner:assertEqual(texts[1], "● For this book | ○ Global", "the tabs every per-book setting has")
+        TestRunner:assertEqual(texts[1], "[For this book] | Global", "the tabs every per-book setting has")
         TestRunner:assertEqual(texts[2], "● Follow global (Watercolor)")
         TestRunner:assertEqual(texts[3], "○ Book illustration")
         TestRunner:assertEqual(texts[1 + #StyleWriter.STYLES], "○ Comic", "every listed style, in the list's order")
@@ -2653,7 +2653,7 @@ TestRunner:test("the picker's book tab: Follow global, every listed style, Custo
         TestRunner:assertEqual(box.input, "an etching, fine lines")
         box.buttons[1][1].callback()
         TestRunner:assertEqual(#seen.pickers, before + 1, "the list again")
-        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "● For this book | ○ Global", "on the same tab")
+        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "[For this book] | Global", "on the same tab")
         TestRunner:assertEqual(ds._data[KIS], "an etching, fine lines")
         TestRunner:assertEqual(closed, 2)
         -- an emptied box saved is a Cancel: Follow global is the row for that
@@ -2676,7 +2676,7 @@ TestRunner:test("the picker's Global tab is the Style setting; it opens there fo
         BookSettings.showImageStylePicker(opts)
         local dialog = seen.pickers[#seen.pickers]
         local texts = rowTexts(dialog)
-        TestRunner:assertEqual(texts[1], "○ For this book | ● Global", "no style of its own: the Global tab, as before the book had one")
+        TestRunner:assertEqual(texts[1], "For this book | [Global]", "no style of its own: the Global tab, as before the book had one")
         TestRunner:assertEqual(texts[3], "● Watercolor")
         tapRow(dialog, "Ink drawing")
         TestRunner:assertEqual(plugin.features().image_gen_style, "ink")
@@ -2698,7 +2698,7 @@ TestRunner:test("the picker's Global tab is the Style setting; it opens there fo
         ds._data[KIS] = "film"
         BookSettings.showImageStylePicker(opts)
         texts = rowTexts(seen.pickers[#seen.pickers])
-        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[1], "[For this book] | Global")
         TestRunner:assertEqual(texts[2], "○ Follow global (Custom (a 1920s travel poster))")
 
         -- no book in scope: the setting's list alone, no tabs
@@ -2715,7 +2715,7 @@ TestRunner:test("a group's picker: Not set, the styles, Custom… for the group"
         BookSettings.showImageStylePicker({ doc_settings = ds, plugin = plugin, scope = "group", target_override = "book" })
         local dialog = seen.pickers[#seen.pickers]
         local texts = rowTexts(dialog)
-        TestRunner:assertEqual(texts[1], "● For this group | ○ Global")
+        TestRunner:assertEqual(texts[1], "[For this group] | Global")
         TestRunner:assertEqual(texts[2], "● Not set (books follow global: Book illustration)")
         tapRow(dialog, "Custom…")
         local box = seen.boxes[#seen.boxes]
@@ -2813,7 +2813,7 @@ TestRunner:test("the layout picker's book tab: Follow global and the three layou
         local dialog = seen.pickers[#seen.pickers]
         TestRunner:assertEqual(dialog.title, "Image layout")
         local texts = rowTexts(dialog)
-        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[1], "[For this book] | Global")
         TestRunner:assertEqual(texts[2], "● Follow global (Storyboard)")
         TestRunner:assertEqual(texts[3], "○ One scene")
         TestRunner:assertEqual(texts[4], "○ Storyboard")
@@ -2842,7 +2842,7 @@ TestRunner:test("the layout picker's Global tab is the Layout setting", function
         BookSettings.showImageLayoutPicker({ doc_settings = ds, plugin = plugin })
         local dialog = seen.pickers[#seen.pickers]
         local texts = rowTexts(dialog)
-        TestRunner:assertEqual(texts[1], "○ For this book | ● Global", "no layout of its own: the Global tab")
+        TestRunner:assertEqual(texts[1], "For this book | [Global]", "no layout of its own: the Global tab")
         TestRunner:assertEqual(texts[2], "● One scene", "One scene until one is picked")
         tapRow(dialog, "Storyboard")
         TestRunner:assertEqual(plugin.features().image_gen_layout, "storyboard")
@@ -2884,7 +2884,7 @@ TestRunner:test("a pick in either list, with an older Storyboard style stored: t
         opts.doc_settings = ds
         BookSettings.showImageLayoutPicker(opts)
         texts = rowTexts(seen.pickers[#seen.pickers])
-        TestRunner:assertEqual(texts[1], "● For this book | ○ Global")
+        TestRunner:assertEqual(texts[1], "[For this book] | Global")
         TestRunner:assertEqual(texts[2], "○ Follow global (One scene)", "one marked row: the book has a layout")
         TestRunner:assertEqual(texts[4], "● Storyboard")
         tapRow(seen.pickers[#seen.pickers], "Follow global")
@@ -3001,7 +3001,7 @@ TestRunner:test("its list, for the book and for all: turned on, KOReader's own s
         local dialog = open()
         TestRunner:assertEqual(dialog.title:match("^(.-)\n"), "Select from Page on Long-Press")
         TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-            "● For this book | ○ Global / ● Follow global (Off) / ○ Off / ○ On pages without text / ○ On every page / Close")
+            "[For this book] | Global / ● Follow global (Off) / ○ Off / ○ On pages without text / ○ On every page / Close")
         tapRow(dialog, "On pages without text")
         TestRunner:assertEqual(ds._data[KPH], "no_text")
         TestRunner:assertEqual(table.concat(order, ", "), "asked page, back")
@@ -3016,7 +3016,7 @@ TestRunner:test("its list, for the book and for all: turned on, KOReader's own s
         TestRunner:assertEqual(table.concat(order, ", "), "back, back, back")
         -- the other tab: for all books, with the same question
         order = {}
-        tapRow(open(), "○ Global")
+        tapRow(open(), "Global")
         tapRow(seen.pickers[#seen.pickers], "On every page")
         TestRunner:assertEqual(plugin.features().page_hold, "always")
         TestRunner:assertNil(ds._data[KPH])
@@ -3042,7 +3042,7 @@ TestRunner:test("Book Settings has its row for a book of fixed pages, and none f
         ds._data[KPH] = nil
         TestRunner:assertEqual(rowOf({ has_pages = true }), "Select from Page on long-press: Follow global (On every page)")
         tapRow(seen.pickers[#seen.pickers], "Select from Page on long-press")
-        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "● For this book | ○ Global", "its list, on the book's tab")
+        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "[For this book] | Global", "its list, on the book's tab")
     end)
     SDS.resolve = saved_resolve
     if not ok then error(err, 0) end

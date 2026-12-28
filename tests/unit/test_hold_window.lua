@@ -61,7 +61,7 @@ local function rows(dialog)
     local out = {}
     for _i, row in ipairs((dialog or top()).buttons) do
         local cells = {}
-        for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+        for _j, b in ipairs(row) do cells[#cells + 1] = require("ui_recorder").words(b) end
         out[#out + 1] = #row == 0 and "==" or table.concat(cells, " + ")
     end
     return table.concat(out, " / ")
@@ -102,6 +102,16 @@ TestRunner:test("from top to bottom: the name, one sentence, the rows, a double 
     TestRunner:assertEqual(top().added.width, 500)
     TestRunner:assertEqual(top().text, top().added.text, "and the dialog says what it is")
     TestRunner:assertEqual(rows(), "One + Two / Three ▾ / == / All Settings… + Close")
+end)
+
+TestRunner:test("a sentence that says what is so now is asked for at every drawing", function()
+    local set = "one thing"
+    open{ about = function() return "It is set to " .. set .. "." end, rows = function(win)
+        return { { { text = "Change", callback = function() set = "another" win.redraw() end } } }
+    end }
+    TestRunner:assertEqual(top().added.text, "It is set to one thing.")
+    tap("Change")
+    TestRunner:assertEqual(top().added.text, "It is set to another.")
 end)
 
 TestRunner:test("a part nobody gave is not there", function()
@@ -273,17 +283,17 @@ TestRunner:test("a setting a book can have its own value of: its tabs, its value
         rows = function() return { { { text = "One more" } } } end,
     }
     TestRunner:assertEqual(top().title, "Web Search", "the button's name, not the setting's")
-    TestRunner:assertEqual(rows(), "○ For this book + ● Global / ○ On + ● Off / Depth ▾ / One more / == / All Settings… + Close")
+    TestRunner:assertEqual(rows(), "For this book + [Global] / ○ On + ● Off / Depth ▾ / One more / == / All Settings… + Close")
     tap("○ On")
     TestRunner:assertEqual(features.all_key, true)
-    TestRunner:assertEqual(rows(), "○ For this book + ● Global / ● On + ○ Off / Depth ▾ / One more / == / All Settings… + Close")
-    tap("○ For this book")
+    TestRunner:assertEqual(rows(), "For this book + [Global] / ● On + ○ Off / Depth ▾ / One more / == / All Settings… + Close")
+    tap("For this book")
     TestRunner:assertEqual(rows(),
-        "● For this book + ○ Global / ● Follow global (On) / ○ On + ○ Off / Depth ▾ / One more / == / All Settings… + Close")
+        "[For this book] + Global / ● Follow global (On) / ○ On + ○ Off / Depth ▾ / One more / == / All Settings… + Close")
     note = "This book is marked finished."
     tap("○ Off")
     TestRunner:assertEqual(book.own_key, false)
-    TestRunner:assertEqual(rows():match("^(.-) / Depth"), "● For this book + ○ Global / ○ Follow global (On) / ○ On + ● Off", "still this book's tab")
+    TestRunner:assertEqual(rows():match("^(.-) / Depth"), "[For this book] + Global / ○ Follow global (On) / ○ On + ● Off", "still this book's tab")
     TestRunner:assertEqual(top().text, "The AI looks things up on the web before it answers.\nThis book is marked finished.",
         "how things stand, under the sentence")
     tap("Close")
@@ -293,7 +303,7 @@ TestRunner:test("a setting a book can have its own value of: its tabs, its value
         key = "own_key", global = function() return false end, field = "all_key",
         options = { { value = true, label = "On" }, { value = false, label = "Off" } },
     } } }
-    tap("○ Global")
+    tap("Global")
     tap("Close")
     TestRunner:assertEqual(table.concat(log, " | "), "closed false")
     TestRunner:assertTrue(BookSettings.layeredRows ~= nil)

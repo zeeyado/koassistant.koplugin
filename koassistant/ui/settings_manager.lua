@@ -416,6 +416,13 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             -- Static submenu with predefined items
             menu_item.sub_item_table = self:generateMenuFromSchema(plugin, schema, item.items)
         end
+        -- `box`: the first of the settings it stands for is a switch, and that switch is a
+        -- box before the name. A tap on the box turns it over, a tap on the name opens the
+        -- list (KOReader's own way, as on its page Font-family fonts)
+        if item.box then
+            local switch = self:createMenuItem(plugin, schema:getItemById(item.of[1]), schema)
+            menu_item.checked_func, menu_item.checkmark_callback = switch.checked_func, switch.callback
+        end
     end
 
     -- What a list is called, for the window that says so on top of it (settings_window.lua;

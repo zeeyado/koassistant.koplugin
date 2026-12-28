@@ -153,7 +153,7 @@ local function rows() return table.concat(ui:texts(), " | ") end
 local function marked()
     local out = {}
     for _idx, text in ipairs(ui:texts()) do
-        if text:find("● ", 1, true) == 1 then out[#out + 1] = (text:gsub("^● ", "")) end
+        out[#out + 1] = text:match("^● (.*)$") or text:match("^%[(.*)%]$")
     end
     return table.concat(out, " / ")
 end
@@ -551,7 +551,7 @@ test("for a text: every Type, what the picked one does, and what a pick ends", f
     local ds = bookOf()
     ds:saveSetting(RESEARCH, false); ds:saveSetting(XRAY_TYPE, "fiction")
     open()
-    eq(rows(), "● For this book | ○ Global | ○ Follow global (Automatic) | ● Automatic (Paper) | ○ Book | ○ Fiction | ○ Nonfiction"
+    eq(rows(), "[For this book] | Global | ○ Follow global (Automatic) | ● Automatic (Paper) | ○ Book | ○ Fiction | ○ Nonfiction"
         .. " | ○ Academic book | ○ Textbook | ○ Paper | ○ Article | ○ Manual | Your own word… | Close")
     ok(ui:top().title:find("Research Mode was turned off before, so that does not count", 1, true), ui:top().title)
     ok(ui:top().title:find("New X-Rays: Fiction, set before.", 1, true), ui:top().title)

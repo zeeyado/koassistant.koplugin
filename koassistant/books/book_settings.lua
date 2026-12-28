@@ -1900,22 +1900,9 @@ function BookSettings.buildDomainResearchButtons(state, cb, opts)
     local buttons = {}
     local function dot(active) return active and "● " or "○ " end
 
-    -- Target toggle row: [For this book] [Global] — only when a book is in scope
+    -- (tabs only when a book is in scope)
     if state.has_book then
-        table.insert(buttons, {
-            {
-                text = dot(state.is_book_target) .. BookSettings.forThisPlace(state.scope),
-                callback = function()
-                    if not state.is_book_target then cb.set_target("book") end
-                end,
-            },
-            {
-                text = dot(not state.is_book_target) .. _("Global"),
-                callback = function()
-                    if state.is_book_target then cb.set_target("global") end
-                end,
-            },
-        })
+        table.insert(buttons, BookSettings.tabsRow(state.scope, state.is_book_target, cb.set_target))
     end
 
     if state.is_book_target then
@@ -2117,6 +2104,7 @@ function BookSettings.showDomainResearch(opts)
         -- picker in this file): the caller's surface must come back
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end,
     }
+    require("koassistant.ui.tabs").dress(dialog)
     UIManager:show(dialog)
 end
 
@@ -2220,6 +2208,17 @@ end
 --- The name of a two-layer picker's first tab.
 function BookSettings.forThisPlace(scope)
     return BookSettings.byPlace(scope, _("For this book"), _("For this group"), _("For this folder"))
+end
+
+--- The tabs of a window that shows a value of a book's (a group's, a folder's) and the
+--- one for all books: a row for its buttons, drawn as tabs by Tabs.dress.
+-- @param on_place boolean the book's own tab is the one that is shown
+-- @param show function("book" | "global") the window with that tab
+function BookSettings.tabsRow(scope, on_place, show)
+    return require("koassistant.ui.tabs").row{
+        { text = BookSettings.forThisPlace(scope), active = on_place, callback = function() show("book") end },
+        { text = _("Global"), active = not on_place, callback = function() show("global") end },
+    }
 end
 
 --- What a book holds under a key itself: a value, a marker (BookStore.marker,
@@ -2583,22 +2582,9 @@ function BookSettings.layeredRows(spec, opts, host)
     if spec.top_rows then
         for _idx, row in ipairs(spec.top_rows(ctx)) do table.insert(buttons, row) end
     end
-    -- Target toggle row: [For this book] [Global] — only when a book is in scope
+    -- (tabs only when a book is in scope)
     if doc_settings and not spec.book_only then
-        table.insert(buttons, {
-            {
-                text = dot(is_book_target) .. BookSettings.forThisPlace(opts.scope),
-                callback = function()
-                    if not is_book_target then host.setTarget("book") end
-                end,
-            },
-            {
-                text = dot(not is_book_target) .. _("Global"),
-                callback = function()
-                    if is_book_target then host.setTarget("global") end
-                end,
-            },
-        })
+        table.insert(buttons, BookSettings.tabsRow(opts.scope, is_book_target, host.setTarget))
     end
 
     -- The values, one to a row, the picked one marked (or two to a row where the
@@ -2755,6 +2741,7 @@ function BookSettings.showLayeredPicker(spec, opts)
     if line then title = title .. "\n" .. line end
     dialog = ButtonDialog:new{ title = title, buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
+    require("koassistant.ui.tabs").dress(dialog)
     UIManager:show(dialog)
 end
 
@@ -4522,37 +4509,23 @@ function BookSettings.showXrayCategoriesPicker(opts)
         return n
     end
     local function dot(active) return active and "● " or "○ " end
-    -- Category toggles are ✓ / ✗ (maintainer 2026-08-25): the layer rows
-    -- above them are a radio group (● / ○), and a shared hollow circle made
-    -- the two unrelated row kinds read as one list.
+    -- Category toggles are ✓ / ✗ (maintainer 2026-08-25): the rows above them
+    -- (what the book follows) are a radio group (● / ○), and a shared hollow
+    -- circle made the two unrelated row kinds read as one list.
     local function mark(active) return active and "✓ " or "✗ " end
     local buttons = {}
-    -- Target toggle row [For this book] [Global], the layered-picker engine's
-    -- header (maintainer 2026-08-25: every two-layer picker carries it) — only
-    -- when a book is in scope; the Settings entry has none and shows no row
+    -- The tabs every two-layer picker has (maintainer 2026-08-25), only when a
+    -- book is in scope; the Settings entry has none and shows no row
     local book_in_scope = doc_settings ~= nil
         or (is_global and (opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)) ~= nil)
     if book_in_scope then
-        buttons[#buttons + 1] = {
-            { text = dot(not is_global) .. BookSettings.forThisPlace(opts.scope),
-              callback = function()
-                  if not is_global then return end
-                  if dialog then UIManager:close(dialog); dialog = nil end
-                  local reopen = {}
-                  for k, v in pairs(opts) do reopen[k] = v end
-                  reopen.target = "book"
-                  BookSettings.showXrayCategoriesPicker(reopen)
-              end },
-            { text = dot(is_global) .. _("Global"),
-              callback = function()
-                  if is_global then return end
-                  if dialog then UIManager:close(dialog); dialog = nil end
-                  local reopen = {}
-                  for k, v in pairs(opts) do reopen[k] = v end
-                  reopen.target = "global"
-                  BookSettings.showXrayCategoriesPicker(reopen)
-              end },
-        }
+        buttons[#buttons + 1] = BookSettings.tabsRow(opts.scope, not is_global, function(target)
+            if dialog then UIManager:close(dialog); dialog = nil end
+            local reopen = {}
+            for k, v in pairs(opts) do reopen[k] = v end
+            reopen.target = target
+            BookSettings.showXrayCategoriesPicker(reopen)
+        end)
     end
     if not is_global then
         local from_folders = foldersOnly(doc_settings)
@@ -4634,6 +4607,7 @@ function BookSettings.showXrayCategoriesPicker(opts)
             if opts.on_close then opts.on_close() end
         end,
     }
+    require("koassistant.ui.tabs").dress(dialog)
     UIManager:show(dialog)
 end
 

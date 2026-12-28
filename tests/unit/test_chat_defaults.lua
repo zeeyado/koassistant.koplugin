@@ -91,12 +91,13 @@ local function visit(kind, state, act)
     change.onto(handed)
     return change.on, handed
 end
--- The words and the rows of a window, "==" for its double line
+-- The words and the rows of a window, "==" for its double line, the tab that is shown
+-- in brackets
 local function window(ui)
     local rows = {}
     for _idx, row in ipairs(ui:top().buttons) do
         local cells = {}
-        for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+        for _j, b in ipairs(row) do cells[#cells + 1] = Recorder.words(b) end
         rows[#rows + 1] = #row == 0 and "==" or table.concat(cells, " + ")
     end
     return table.concat(rows, " / "), ui:top().title
@@ -117,7 +118,7 @@ TestRunner:test("a look changes nothing, whichever way it ends", function()
         TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tap("Close") end), "nothing", kind .. ": Close")
         TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tapOutside() end), "nothing", kind .. ": a tap outside")
         TestRunner:assertEqual(visit(kind, { book = {} }, function(ui)
-            ui:tap(kind == "domain" and "○ Global" or "○ For this book")
+            ui:tap(kind == "domain" and "Global" or "For this book")
             ui:tap("Close")
         end), "nothing", kind .. ": the other tab, then Close")
     end
@@ -141,7 +142,7 @@ TestRunner:test("a pick is this chat's from now on, for this book and for all of
         TestRunner:assertEqual(state.features[field], value, kind .. ": it is saved")
         state = {}
         on = visit(kind, state, function(ui)
-            ui:tap("○ For this book")
+            ui:tap("For this book")
             ui:tap("○ " .. label)
         end)
         TestRunner:assertEqual(on, value, kind .. ": for this book")
@@ -173,13 +174,13 @@ end)
 TestRunner:test("a default for all books is not this chat's while its book has its own", function()
     local state = { features = { enable_web_search = true }, book = { [BookSettings.KEY_WEB_SEARCH] = true } }
     TestRunner:assertEqual(visit("web", state, function(ui)
-        ui:tap("○ Global")
+        ui:tap("Global")
         ui:tap("○ Off")
     end), "nothing", "the book's own On holds here")
     TestRunner:assertEqual(state.features.enable_web_search, false, "the other books have the new one")
     state = { features = { enable_book_tools = true }, book = { [BookSettings.KEY_TOOLS] = true } }
     TestRunner:assertEqual(visit("text", state, function(ui)
-        ui:tap("○ Global")
+        ui:tap("Global")
         ui:tap("○ Off")
     end), nil, "the same for Text: the chat's own On or Off is left alone")
     TestRunner:assertEqual(state.features.enable_book_tools, false)
@@ -195,7 +196,7 @@ TestRunner:test("Scope: a part picked is this chat's from now on, for this book 
     TestRunner:assertEqual(state.features.text_along, "to_position")
     state = {}
     TestRunner:assertEqual(visit("scope", state, function(ui)
-        ui:tap("○ For this book")
+        ui:tap("For this book")
         ui:tap("○ Full document")
     end), "full")
     TestRunner:assertEqual(state.book[BookSettings.KEY_TEXT_ALONG], "full")
@@ -206,7 +207,7 @@ TestRunner:test("Scope: a part picked is this chat's from now on, for this book 
     -- for all books while this one has its own: not this chat's
     state = { features = { text_along = "full" }, book = { [BookSettings.KEY_TEXT_ALONG] = "chapter" } }
     TestRunner:assertEqual(visit("scope", state, function(ui)
-        ui:tap("○ Global")
+        ui:tap("Global")
         ui:tap("○ Nothing")
     end), "nothing")
     TestRunner:assertEqual(state.features.text_along, "none")
@@ -226,7 +227,7 @@ TestRunner:test("Context: how much goes along, picked where the button is held; 
     TestRunner:assertEqual(state.features.highlight_context_mode, "none")
     state = {}
     TestRunner:assertEqual(visit("context", state, function(ui)
-        ui:tap("○ For this book")
+        ui:tap("For this book")
         ui:tap("○ Paragraph(s)")
     end), "paragraph")
     TestRunner:assertEqual(state.book[BookSettings.KEY_HIGHLIGHT_CONTEXT], "paragraph")
@@ -259,7 +260,7 @@ end)
 
 TestRunner:test("a general chat has no book: the one default there is", function()
     TestRunner:assertEqual(visit("web", { no_book = true }, function(ui)
-        TestRunner:assertEqual(ui:has("○ For this book"), false, "no tab of a book")
+        TestRunner:assertEqual(ui:has("For this book"), false, "no tab of a book")
         ui:tap("○ On")
     end), true)
 end)
@@ -298,7 +299,7 @@ TestRunner:test("a depth, an effort, a size: handed to the chat, its button left
     -- for the book alone: what holds for it is what the chat gets
     local state = { book = {} }
     on, handed = visit("text", state, function(ui)
-        ui:tap("○ For this book")
+        ui:tap("For this book")
         ui:tap("Search Depth: Follow global (Standard) ▾")
         ui:tap("○ Thorough (up to 16 lookups)")
     end)
@@ -396,20 +397,20 @@ TestRunner:test("the button's name, what it is for, what a tap on it does, its d
     end
     local rows, title = look("scope")
     TestRunner:assertEqual(title, "Scope\nWhat of the text goes along with every message.\nA tap on the button picks it for this chat.")
-    TestRunner:assertEqual(rows, "○ For this book + ● Global / ● Nothing + ○ Current chapter / ○ Up to current position + ○ Full document"
+    TestRunner:assertEqual(rows, "For this book + [Global] / ● Nothing + ○ Current chapter / ○ Up to current position + ○ Full document"
         .. " / == / Move + Remove from Toolbar / All Settings… + Close")
     rows, title = look("context", { features = { spoiler_free_chat = false } })
     TestRunner:assertEqual(title, "Context\nHow much text around the passage goes along.\nA tap on the button picks it for this chat.")
-    TestRunner:assertEqual(rows, "○ For this book + ● Global / ○ None + ● Sentence / ○ Paragraph(s) + ○ Characters"
+    TestRunner:assertEqual(rows, "For this book + [Global] / ○ None + ● Sentence / ○ Paragraph(s) + ○ Characters"
         .. " / Send with Every Request: Nothing ▾ / == / Move + Remove from Toolbar / All Settings… + Close")
     rows, title = look("web")
     TestRunner:assertEqual(title:match("[^\n]*$"), "A tap on the button changes this chat alone.")
-    TestRunner:assertEqual(rows, "○ For this book + ● Global / ○ On + ● Off / Search Depth: Standard ▾ / == / Move + Remove from Toolbar"
+    TestRunner:assertEqual(rows, "For this book + [Global] / ○ On + ● Off / Search Depth: Standard ▾ / == / Move + Remove from Toolbar"
         .. " / All Settings… + Close")
     -- a tap on Domain opens the picker of the same setting: nothing is said of this chat alone
     rows, title = look("domain")
     TestRunner:assertEqual(title, "Domain\nThe field the AI answers from.")
-    TestRunner:assertEqual(rows:find("^● For this book %+ ○ Global / Domain: Follow global %(None%) ▾ / Type: ") ~= nil, true, rows)
+    TestRunner:assertEqual(rows:find("^%[For this book%] %+ Global / Domain: Follow global %(None%) ▾ / Type: ") ~= nil, true, rows)
     -- a button that Quick has changed: why, in the place of what a tap does
     rows, title = look("web", { note = "Quick keeps it off.", fixed = true })
     TestRunner:assertEqual(title:match("[^\n]*$"), "Quick keeps it off.")

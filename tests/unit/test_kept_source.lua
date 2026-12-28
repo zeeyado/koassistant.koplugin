@@ -442,16 +442,16 @@ test("one action's picker: the choices it can have, and what each tab writes", f
     local o = { plugin = plugin, document_path = BOOK, action = EXPLAIN, on_pick = function(v) told = v end }
     KeptSource.showPicker(o)
     ok(ui:top().title:find("Source of " .. EXPLAIN.text, 1, true) == 1, ui:top().title)
-    eq(all(), "○ For this book | ● Global | ● Ask every time | ○ Search the text | ○ Send the text"
+    eq(all(), "For this book | [Global] | ● Ask every time | ○ Search the text | ○ Send the text"
         .. " | ○ Use the summary | ○ AI knowledge only | Close")
-    ui:tap("○ For this book")
-    eq(all(), "● For this book | ○ Global | ● Follow global (Ask every time) | ○ Ask every time | ○ Search the text"
+    ui:tap("For this book")
+    eq(all(), "[For this book] | Global | ● Follow global (Ask every time) | ○ Ask every time | ○ Search the text"
         .. " | ○ Send the text | ○ Use the summary | ○ AI knowledge only | Close")
     ui:tap("○ Search the text")
     eq(resolve(), "smart_retrieval"); eq(told, "smart_retrieval"); eq(#ui.stack, 0)
     KeptSource.showPicker(o)
     ok(ui:has("● Search the text"), "opens on this book's value")
-    ui:tap("○ Global")
+    ui:tap("Global")
     ui:tap("○ Send the text")
     eq(settings.features.action_sources[EXPLAIN.id], "full_text")
 end)
@@ -467,7 +467,7 @@ test("an action without the search, one that needs the text; a scope kept from t
     settings.features.action_sources = { [EXPLAIN.id] = "smart_retrieval/read_so_far" }
     bookOf():saveSetting(KEY, "full_text/full")
     KeptSource.showPicker({ plugin = plugin, document_path = BOOK, action = EXPLAIN })
-    eq(all(), "● For this book | ○ Global | ○ Follow global (Search the text (up to your position)) | ○ Ask every time"
+    eq(all(), "[For this book] | Global | ○ Follow global (Search the text (up to your position)) | ○ Ask every time"
         .. " | ○ Search the text | ○ Search the text (up to your position) | ○ Send the text"
         .. " | ● Send the text (full document) | ○ Use the summary | ○ AI knowledge only | Close")
 end)
@@ -485,7 +485,7 @@ test("the list: each action with what counts here; its picker opens on the same 
     ok(ui:has("● Follow global (Use the summary)"), all())
     ui:tap("○ AI knowledge only")
     ok(ui:has(THEMATIC.text .. ": AI knowledge only"), "back on the list, with the new value: " .. all())
-    ui:tap("○ Global")
+    ui:tap("Global")
     ok(ui:has(EXPLAIN.text .. ": Ask every time") and ui:has(THEMATIC.text .. ": Use the summary"), all())
     ui:tap("Close")
     eq(closed, 1); eq(#ui.stack, 0)
@@ -511,7 +511,7 @@ test("a folder's screen, and a group's with its question for the books in it", f
     ui:tap("Source for each action ▸")
     ok(ui:has(EXPLAIN.text .. ": not set"), all())
     ui:tap(EXPLAIN.text .. ": not set")
-    ok(ui:has("● For this folder") and ui:has("● Not set (books follow global: Ask every time)"), all())
+    ok(ui:has("[For this folder]") and ui:has("● Not set (books follow global: Ask every time)"), all())
     ui:tap("○ Send the text")
     eq(FolderSettings.get("/lib", KEY), "full_text")
     local value, layer = resolve()
@@ -601,7 +601,7 @@ test("Source, and the popup once while a pick is kept", function()
     eq(rows.once, nil, "a tap asks: the popup is the tap")
     eq(rows.always.text, "Source: Ask every time ▾")
     rows.always.callback(function() back = true end)
-    ui:tap("○ For this book")
+    ui:tap("For this book")
     ui:tap("○ Search the text")
     ok(back, "and the window it was picked in comes back")
     rows = KeptSource.holdRows(plugin, EXPLAIN, opts)
@@ -617,7 +617,7 @@ test("Source, and the popup once while a pick is kept", function()
     eq(rows.once, nil, "no book is open: the popup has nothing to choose from")
     eq(rows.always.text, "Source: AI knowledge only ▾")
     rows.always.callback()
-    ok(not ui:has("○ For this book") and ui:has("● AI knowledge only"), all())
+    ok(not ui:has("For this book") and ui:has("● AI knowledge only"), all())
 end)
 
 -- ------------------------------------------------------------------ restore everything

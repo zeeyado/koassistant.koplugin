@@ -117,6 +117,9 @@ local IMAGE_DETAIL_OPTIONS = {
     { value = "best", text = _("Best") },
 }
 
+-- How a bypass is turned on and off from its row
+local BYPASS_BOX = _("Tap the box to turn it on or off: the action you picked stays. Tap the name to pick another one. A gesture and a tile on a panel can switch it too.")
+
 -- The Content Filter setting (B879): one row, on the Provider Settings page and
 -- again among the images'; the Gemini model menu shows it too (main.lua).
 -- Constants.leastStrictFilter is its one reader. The stored values keep their
@@ -1756,14 +1759,17 @@ local SettingsSchema = {
                 },
                 {
                     -- Off, or the action that takes a long press on a word: the switch
-                    -- and its action as one list (dictionaryBypassItems)
+                    -- and its action as one list (dictionaryBypassItems), and the switch
+                    -- alone as a `box` before the name
                     id = "dictionary_bypass",
                     type = "submenu",
                     text_func = function(plugin) return plugin:bypassLabel("dictionary") end,
                     name = _("Dictionary Bypass"),
                     of = { "dictionary_bypass_enabled", "dictionary_bypass_action" },
+                    box = true,
                     callback = "dictionaryBypassItems",
-                    help_text = _("What a long-press on a word runs in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Off: KOReader does its own thing. KOReader's Dictionary button in the highlight menu still opens its dictionary. Can also be switched with a gesture.")
+                    help_text = _("What a long-press on a word runs in place of KOReader's dictionary, whatever KOReader's own Long-press on text settings say. Off: KOReader does its own thing. KOReader's Dictionary button in the highlight menu still opens its dictionary.")
+                        .. "\n\n" .. BYPASS_BOX
                         .. "\n\n" .. _("With Look up in X-Ray, a word that has an X-Ray entry opens it directly; any other word goes to KOReader's dictionary. The AI button under KOReader's dictionary in the Minimal Popup (Buttons in the Popup) runs this action too, whether the bypass is on or off."),
                 },
                 {
@@ -2316,8 +2322,10 @@ local SettingsSchema = {
                     text_func = function(plugin) return plugin:bypassLabel("highlight") end,
                     name = _("Highlight Bypass"),
                     of = { "highlight_bypass_enabled", "highlight_bypass_action" },
+                    box = true,
                     callback = "highlightBypassItems",
-                    help_text = _("What selecting text runs at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Off: KOReader does its own thing. A very long press still opens the highlight menu. Can also be switched with a gesture."),
+                    help_text = _("What selecting text runs at once, in place of KOReader's highlight menu, or of whatever KOReader's own Long-press on text is set to (Highlight, Translate and so on). Off: KOReader does its own thing. A very long press still opens the highlight menu.")
+                        .. "\n\n" .. BYPASS_BOX,
                 },
                 {
                     -- What counts as a word (B791). KOReader has no count: a

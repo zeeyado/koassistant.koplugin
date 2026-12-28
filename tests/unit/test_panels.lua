@@ -38,6 +38,17 @@ local function standIn(name, module)
     kept_modules[name] = package.loaded[name] or false
     package.loaded[name] = module
 end
+-- KOReader's util, whole enough for the copy a tile is moved on: in the suite an earlier
+-- file's stand-in can still be there, and it has no tableDeepCopy
+local function deepCopy(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for k, v in pairs(value) do copy[k] = deepCopy(v) end
+    return copy
+end
+standIn("util", setmetatable({ tableDeepCopy = deepCopy }, {
+    __index = function() return function() return nil end end,
+}))
 standIn("docsettings", {
     getSidecarDir = function() return "/nowhere" end,
     isHashLocationEnabled = function() return false end,
@@ -232,7 +243,7 @@ TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", f
     TestRunner:assertEqual(kept(plugin(), QA),
         "action:xray action:recap action:book_info action:summarize_full_document action:main_points action:analyze_highlights "
         .. "action:extract_insights action:key_arguments action:discussion_questions action:quiz "
-        .. "action:suggest_from_library translate_page select_from_page new_book_chat continue_last_chat general_chat "
+        .. "action:suggest_from_library translate_page select_from_page line:1 new_book_chat continue_last_chat general_chat "
         .. "book_chats notebook view_caches background_tasks book_group book_overview book_settings ai_quick_settings")
 end)
 
@@ -354,7 +365,7 @@ TestRunner:test("the words on a tile: name and value, a sign before them, and th
     -- the three that lead to a window of their own say so, or say the value most ask about
     -- (no language set, and none known from KOReader's: the AI is told English)
     Panels.show(plugin{ answers = { getEffectivePrimaryLanguage = false } }, QS)
-    TestRunner:assertTrue(words():find("| Long Press on Text | Language: English | Privacy & Data |", 1, true) ~= nil
+    TestRunner:assertTrue(words():find("| Text Selection: Default | Language: English | Privacy & Data |", 1, true) ~= nil
         and words():find("| Browse… |", 1, true) ~= nil, words())
 end)
 
@@ -363,7 +374,7 @@ local function rowsOf(w)
     local out = {}
     for _idx, row in ipairs((w or top()).buttons) do
         local cells = {}
-        for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+        for _j, b in ipairs(row) do cells[#cells + 1] = require("ui_recorder").words(b) end
         out[#out + 1] = #row == 0 and "==" or table.concat(cells, " + ")
     end
     return table.concat(out, " / ")
@@ -517,7 +528,8 @@ TestRunner:test("every tile has a long press: its name, one sentence, its page w
                     close = function() end, reopen = function() end, redraw = function() end })
                 local w = top()
                 TestRunner:assertTrue(w ~= nil and #shown == 1, id .. ": one window")
-                TestRunner:assertEqual(w.title, (tile.title or tile.name) .. "\n" .. tile.about, id)
+                -- (one of them says what is so now in its sentence's place)
+                TestRunner:assertEqual(w.title, (tile.title or tile.name) .. "\n" .. (tile.now and tile.now() or tile.about), id)
                 local about = tile.about
                 TestRunner:assertTrue(#about >= 20 and #about <= 110 and about:find("%.$") ~= nil, id .. ": one short sentence (" .. about .. ")")
                 TestRunner:assertTrue(about:find("\226\128\148", 1, true) == nil, id .. ": no em dash")
@@ -623,25 +635,25 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
         local p, store = plugin{ book = BOOK, ds = ds }
         Panels.show(p, QS)
         hold("^Spoiler Protection: On")
-        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / ● On + ○ Off" .. FOOT)
-        button("^○ For this book$").callback()
-        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / ● Follow global (On) / ○ On + ○ Off" .. FOOT)
+        TestRunner:assertEqual(rowsOf(), "For this book + [Global] / ● On + ○ Off" .. FOOT)
+        button("^For this book$").callback()
+        TestRunner:assertEqual(rowsOf(), "[For this book] + Global / ● Follow global (On) / ○ On + ○ Off" .. FOOT)
         button("^○ Off$").callback()
         button("^Close$").callback()
         button("^Spoiler Protection: Off %(book%)")
         hold("^Domain: ")
-        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / Domain: Follow global (None) ▾ / Type: Automatic ▾"
+        TestRunner:assertEqual(rowsOf(), "[For this book] + Global / Domain: Follow global (None) ▾ / Type: Automatic ▾"
             .. " / Background: not set ▾" .. FOOT)
-        button("^○ Global$").callback()
-        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Type: Automatic ▾" .. FOOT)
+        button("^Global$").callback()
+        TestRunner:assertEqual(rowsOf(), "For this book + [Global] / Domain: None ▾ / Type: Automatic ▾" .. FOOT)
         button("^Type: ").callback()
         TestRunner:assertEqual(top().title:match("^[^\n]+"), "Type")
         TestRunner:assertEqual(#shown, 2, "its picker over the panel")
         button("^○ Paper$").callback()
         TestRunner:assertEqual(store.features.work_type, "paper")
-        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Type: Paper ▾" .. FOOT,
+        TestRunner:assertEqual(rowsOf(), "For this book + [Global] / Domain: None ▾ / Type: Paper ▾" .. FOOT,
             "back on the tab it was opened from")
-        button("^○ For this book$").callback()
+        button("^For this book$").callback()
         TestRunner:assertTrue(rowsOf():find("Type: Follow global (Paper) ▾", 1, true) ~= nil, rowsOf())
         shown = {}
         Panels.show(p, QA)
@@ -694,131 +706,118 @@ end)
 -- How the window that a tap opens ends
 local TAP_FOOT = " / == / All Settings… + Close"
 
-TestRunner:test("Long Press on Text: a tap shows what a word, a passage and a scanned page do, and its long press the same", function()
-    local p = plugin()
+-- The window of Text Selection as shipped, up to its foot
+local SELECTION = "Dictionary Bypass: Off + Quick Define ▾ / Highlight Bypass: Off + Translate ▾"
+    .. " / KOReader's Dictionary in the Popup: Off / Select from Page on Long-Press: Off ▾ / Short Selections as a Word: Off ▾"
+local SHIPPED_SELECTION = "Default: KOReader's dictionary for a single word, its highlight menu for more."
+    .. " A bypass runs an action at once instead."
+
+-- The panel with the window of its tile over it
+local function openSelection(o)
+    local p, store = plugin(o)
     Panels.show(p, QS)
-    local panel = top()
-    button("^Long Press on Text$").callback()
+    button("^Text Selection: ").callback()
+    return p, store
+end
+
+TestRunner:test("Text Selection: a tap shows both bypasses and what else selecting text does, and a long press the same", function()
+    local p = openSelection()
+    local panel = shown[1]
     TestRunner:assertEqual(#shown, 2, "over the panel")
-    TestRunner:assertEqual(top().title, "Long Press on Text\nWhat a long press on a word or a passage does.")
-    local ROWS = "A Word: KOReader's dictionary window ▾ / A Passage: The highlight menu ▾ / A Scanned Page: Off ▾"
-        .. " / Short Selections as a Word: Off ▾"
-    TestRunner:assertEqual(rowsOf(), ROWS .. TAP_FOOT)
+    TestRunner:assertEqual(top().title, "Text Selection\n" .. SHIPPED_SELECTION)
+    TestRunner:assertEqual(rowsOf(), SELECTION .. TAP_FOOT)
     button("^Close$").callback()
     TestRunner:assertTrue(top() == panel, "a look draws nothing again")
-    hold("^Long Press on Text$")
-    TestRunner:assertEqual(rowsOf(), ROWS .. FOOT)
+    hold("^Text Selection: Default$")
+    TestRunner:assertEqual(rowsOf(), SELECTION .. FOOT)
     button("^All Settings…$").callback()
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "highlight_settings")
     TestRunner:assertEqual(#shown, 0)
 end)
 
-TestRunner:test("A Word: KOReader's dictionary, the small popup, or an action at once, which turns the bypass on", function()
-    local p, store = plugin()
-    Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    button("^A Word: ").callback()
-    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Long Press on a Word")
-    TestRunner:assertEqual(#shown, 1, "the list stands in the window's place")
-    local list = listed(p)
-    TestRunner:assertTrue(list:find("● KOReader's dictionary window | The dictionary in a small popup | One of these at once, with no menu: | ", 1, true) == 1, list)
-    TestRunner:assertTrue(select(2, list:gsub("● ", "")) == 1, "one is picked: " .. list)
-    TestRunner:assertTrue(p.args.showQuickSettingsPopup[2][3].callback == nil, "the line between them is no choice")
-    pick(p, "The dictionary in a small popup")
-    TestRunner:assertEqual(store.features.dictionary_in_popup, true)
-    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 0, "no bypass was turned over")
-    TestRunner:assertTrue(rowsOf():find("^A Word: The dictionary in a small popup ▾ / ") ~= nil, rowsOf())
-    -- an action: by the bypass, whose own words nobody has to know
-    button("^A Word: ").callback()
-    pick(p, "Explain")
-    TestRunner:assertEqual(store.features.dictionary_bypass_action, "explain")
-    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, true)
-    TestRunner:assertEqual(store.features.dictionary_in_popup, true, "a word that still goes to a dictionary goes where it went")
-    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 1)
-    TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], "dictionary", "what keeps it from running is said")
-    TestRunner:assertEqual(#shown, 1, "before the window is back")
+TestRunner:test("a bypass in that window: a switch that keeps its action, and the tile says that one is on", function()
+    for _idx, one in ipairs({
+        { kind = "dictionary", row = "Dictionary Bypass", sync = "syncDictionaryBypass", ships = "Quick Define", list = "buildDictionaryBypassActionMenu" },
+        { kind = "highlight", row = "Highlight Bypass", sync = "syncHighlightBypass", ships = "Translate", list = "buildHighlightBypassActionMenu" },
+    }) do
+        local p, store = openSelection()
+        button("^" .. one.row .. ": Off$").callback()
+        TestRunner:assertEqual(store.features[one.kind .. "_bypass_enabled"], true)
+        TestRunner:assertEqual(called(p, one.sync), 1, "put to work")
+        TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], one.kind, "what keeps it from running is said")
+        p.args.warnIfLongPressBlocks[2]()
+        TestRunner:assertTrue(rowsOf():find(one.row .. ": On + " .. one.ships .. " ▾", 1, true) ~= nil, rowsOf())
+        -- its action: picked beside it, with nothing turned over
+        button("^" .. one.ships .. " ▾$").callback()
+        TestRunner:assertEqual(called(p, one.list), 1, one.list)
+        pick(p, "Explain")
+        TestRunner:assertEqual(store.features[one.kind .. "_bypass_action"], "explain")
+        TestRunner:assertEqual(store.features[one.kind .. "_bypass_enabled"], true)
+        TestRunner:assertTrue(rowsOf():find(one.row .. ": On + Explain ▾", 1, true) ~= nil, rowsOf())
+        button("^Close$").callback()
+        UIManager:close(shown[1].buttons and shown[2] or shown[1]) -- (the notice that names the action)
+        TestRunner:assertEqual(#shown, 1, "the panel, drawn again")
+        -- off again: the action is still the reader's
+        button("^Text Selection: Bypass$").callback()
+        button("^" .. one.row .. ": On$").callback()
+        TestRunner:assertEqual(store.features[one.kind .. "_bypass_enabled"], false)
+        TestRunner:assertEqual(store.features[one.kind .. "_bypass_action"], "explain")
+        TestRunner:assertTrue(rowsOf():find(one.row .. ": Off + Explain ▾", 1, true) ~= nil, rowsOf())
+        button("^Close$").callback()
+        button("^Text Selection: Default$")
+    end
+    -- KOReader's own setting stops it: the window waits for the answer, and says what is so by then
+    local p = openSelection{ koreader = { default_highlight_action = "nothing" } }
+    TestRunner:assertTrue(top().title:find("no text is selected, and no bypass runs", 1, true) ~= nil, top().title)
+    button("^Highlight Bypass: Off$").callback()
+    TestRunner:assertEqual(#shown, 1, "only the panel under it: the notice stands alone")
+    koreader.default_highlight_action = "ask" -- (its Change It)
     p.args.warnIfLongPressBlocks[2]()
-    TestRunner:assertTrue(rowsOf():find("^A Word: Explain ▾ / ") ~= nil, rowsOf())
-    -- another action: nothing is turned over
-    button("^A Word: ").callback()
-    TestRunner:assertTrue(listed(p):find("● Explain |", 1, true) ~= nil and listed(p):find("● KOReader", 1, true) == nil, listed(p))
-    pick(p, "ELI5")
-    p.args.warnIfLongPressBlocks[2]()
-    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 1)
-    -- and back
-    button("^A Word: ").callback()
-    pick(p, "KOReader's dictionary window")
-    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, false)
-    TestRunner:assertEqual(store.features.dictionary_in_popup, false)
-    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 2)
-    TestRunner:assertEqual(called(p, "warnIfLongPressBlocks"), 2, "nothing to say about KOReader's own")
-    TestRunner:assertTrue(rowsOf():find("^A Word: KOReader's dictionary window ▾ / ") ~= nil, rowsOf())
+    TestRunner:assertEqual(#shown, 2)
+    TestRunner:assertEqual(top().title, "Text Selection\n" .. SHIPPED_SELECTION)
+    TestRunner:assertTrue(rowsOf():find("Highlight Bypass: On + Translate ▾", 1, true) ~= nil, rowsOf())
+end)
+
+TestRunner:test("Text Selection: its sentence says what KOReader is set to, in the words of KOReader's own menu", function()
+    local function says(koreader, features, answers)
+        openSelection{ koreader = koreader, features = features, answers = answers }
+        return (top().title:gsub("^Text Selection\n", ""))
+    end
+    TestRunner:assertEqual(says{}, SHIPPED_SELECTION)
+    TestRunner:assertEqual(says{ default_highlight_action = "select" },
+        "KOReader is set to its dictionary for a single word and to \"Select and highlight\" for more. A bypass runs an action at once instead.")
+    TestRunner:assertEqual(says{ highlight_action_on_single_word = true },
+        "KOReader is set to \"Ask with popup dialog\", for a single word too. A bypass runs an action at once instead.")
+    -- the one choice that stops every long press, a single word's too
+    local on = { dictionary_bypass_enabled = true, dictionary_bypass_action = "explain" }
+    for _idx, single_word in ipairs({ false, true }) do
+        TestRunner:assertEqual(says({ default_highlight_action = "nothing", highlight_action_on_single_word = single_word }, on,
+            { _longPressBlocks = true }), "KOReader is set to \"Do nothing\" on a long press: no text is selected, and no bypass runs.")
+    end
+    TestRunner:assertTrue(rowsOf():find("^Dictionary Bypass: On %+ Explain ▾ / Highlight Bypass: Off %+ ") ~= nil, rowsOf())
     button("^Close$").callback()
-    TestRunner:assertEqual(#shown, 1, "the panel, drawn again")
-    -- where KOReader treats a held word like a passage, that is what the row says
-    p = plugin{ koreader = { highlight_action_on_single_word = true } }
-    Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    TestRunner:assertTrue(rowsOf():find("^A Word: Like a passage, as set in KOReader ▾ / ") ~= nil, rowsOf())
-    button("^A Word: ").callback()
-    TestRunner:assertTrue(listed(p):find("● Like a passage, as set in KOReader | One of these at once, with no menu: | ", 1, true) == 1, listed(p))
-    -- (but for a word that Short Selections as a Word sends to the dictionary)
-    p = plugin{ koreader = { highlight_action_on_single_word = true }, features = { short_selection_words = 3, dictionary_in_popup = true } }
-    Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    TestRunner:assertTrue(rowsOf():find("^A Word: The dictionary in a small popup ▾ / .* / Short Selections as a Word: Up to 3 words ▾ / ") ~= nil, rowsOf())
+    button("^Text Selection: Bypass %(not running%)$")
 end)
 
-TestRunner:test("A Passage: what KOReader does with it, by the name of its own menu, or an action at once", function()
-    local p, store = plugin()
-    Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    button("^A Passage: ").callback()
-    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Long Press on a Passage")
-    TestRunner:assertTrue(listed(p):find("● The highlight menu | One of these at once, with no menu: | ", 1, true) == 1, listed(p))
-    pick(p, "Translate")
-    TestRunner:assertEqual(store.features.highlight_bypass_action, "translate")
-    TestRunner:assertEqual(store.features.highlight_bypass_enabled, true)
-    TestRunner:assertEqual(called(p, "syncHighlightBypass"), 1)
-    TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], "highlight")
-    p.args.warnIfLongPressBlocks[2]()
-    TestRunner:assertTrue(rowsOf():find(" / A Passage: Translate ▾ / ") ~= nil, rowsOf())
-    button("^A Passage: ").callback()
-    pick(p, "The highlight menu")
-    TestRunner:assertEqual(store.features.highlight_bypass_enabled, false)
-    TestRunner:assertEqual(called(p, "syncHighlightBypass"), 2)
-    -- another choice of KOReader's
-    Panels.show(plugin{ koreader = { default_highlight_action = "select" } }, QS)
-    button("^Long Press on Text$").callback()
-    TestRunner:assertTrue(rowsOf():find(" / A Passage: Select and highlight ▾ / ") ~= nil, rowsOf())
-    -- the one that stops every long press: said beside each value
-    Panels.show(plugin{ koreader = { default_highlight_action = "nothing" }, answers = { _longPressBlocks = true },
-        features = { dictionary_bypass_enabled = true, dictionary_bypass_action = "explain" } }, QS)
-    button("^Long Press on Text$").callback()
-    TestRunner:assertTrue(rowsOf():find("^A Word: Explain %(not running%) ▾ / A Passage: Do nothing %(not running%) ▾ / A Scanned Page: Off ▾ / ") ~= nil,
-        rowsOf())
-end)
-
-TestRunner:test("A Scanned Page: Select from Page on a long press, this book's own where the open one has pages", function()
+TestRunner:test("Select from Page on Long-Press: this book's own where the open one has pages, for all books elsewhere", function()
     local BookSettings = require("koassistant.books.book_settings")
+    local PageHold = require("koassistant.ui.page_hold")
     local kept_picker, asked = BookSettings.showPageHoldPicker, nil
     BookSettings.showPageHoldPicker = function(o) asked = o end
-    local p, store = plugin{ book = BOOK }
-    Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    button("^A Scanned Page: Off ▾$").callback()
-    TestRunner:assertTrue(asked.plugin == p and asked.ui == nil, "an EPUB has no scanned pages: for all books alone")
-    store.features.page_hold = require("koassistant.ui.page_hold").CHOICES[2].value
+    local p, store = openSelection{ book = BOOK }
+    button("^Select from Page on Long%-Press: Off ▾$").callback()
+    TestRunner:assertTrue(asked.plugin == p and asked.ui == nil, "an EPUB has pages of text: for all books alone")
+    store.features.page_hold = PageHold.CHOICES[2].value
     asked.on_close()
-    TestRunner:assertTrue(rowsOf():find(" / A Scanned Page: " .. require("koassistant.ui.page_hold").CHOICES[2].label .. " ▾ / ", 1, true) ~= nil,
+    TestRunner:assertTrue(rowsOf():find(" / Select from Page on Long-Press: " .. PageHold.CHOICES[2].label .. " ▾ / ", 1, true) ~= nil,
         rowsOf())
     -- a PDF
     p = plugin{ book = "/books/a scan.pdf" }
     p.ui.document.info = { has_pages = true }
     p.ui.paging = {}
     Panels.show(p, QS)
-    button("^Long Press on Text$").callback()
-    button("^A Scanned Page: ").callback()
+    button("^Text Selection: ").callback()
+    button("^Select from Page on Long%-Press: ").callback()
     BookSettings.showPageHoldPicker = kept_picker
     TestRunner:assertTrue(asked.ui == p.ui, "this book beside all books")
 end)
@@ -950,9 +949,10 @@ TestRunner:test("an action: a tap runs it, a long press opens its own window wit
     hold("^Recap")
     ActionHold.show = kept_show
     held.opts.move()
-    TestRunner:assertEqual(top().title, "Tap its new place")
+    TestRunner:assertEqual(top().title, "Tap a new position")
     TestRunner:assertEqual(#shown, 1, "in the panel's place")
     button("^X%-Ray").callback()
+    button("^Done$").callback()
     TestRunner:assertTrue(kept(p, QA):find("^action:recap action:xray ") ~= nil, kept(p, QA))
 end)
 
@@ -960,49 +960,89 @@ end)
 
 local FEW = { "general_chat", "manage_actions", "chat_history", "book_groups", "library_actions" }
 
-TestRunner:test("Move: the panel asks for the place, and a tap on a tile gives it", function()
+-- How the panel ends while a tile is moved
+local MOVING = " / == / Cancel + To the End + Done"
+
+TestRunner:test("Move: a tap on another tile shows the panel with the tile there, as often as wanted; Done keeps it", function()
     local p = plugin{ features = arranged(QS, FEW) }
+    local before = table.concat(FEW, " ")
     local closed = 0
     Panels.show(p, QS, function() closed = closed + 1 end)
     hold("^Groups$")
     button("^Move$").callback()
     TestRunner:assertEqual(#shown, 1, "one panel, and no window over it")
-    TestRunner:assertEqual(top().title, "Tap its new place")
+    TestRunner:assertEqual(top().title, "Tap a new position")
     TestRunner:assertTrue(top().left_icon_tap_callback == nil, "no gear meanwhile")
-    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / Chat History + Groups / Library Chat/Action / (at the end)")
-    TestRunner:assertEqual(button("^Groups$").enabled, false, "the moved one is no place for itself")
-    TestRunner:assertTrue(button("^Groups$").background ~= nil and button("^Manage Actions$").background == nil, "and it is marked")
+    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / Chat History + Groups / Library Chat/Action" .. MOVING)
+    local function marked()
+        local out = {}
+        for _idx, b in ipairs(buttons()) do
+            if b.background ~= nil then out[#out + 1] = b.text .. (b.font_bold and "" or " (not bold)") end
+        end
+        return table.concat(out, ", ")
+    end
+    TestRunner:assertEqual(marked(), "Groups", "the one that moves is marked, and no other")
     TestRunner:assertTrue(button("^Manage Actions$").hold_callback == nil, "a long press asks nothing now")
+    button("^Groups$").callback()
+    TestRunner:assertEqual(#shown, 1, "a tap on itself does nothing")
+    -- where it would stand is shown, and nothing is kept yet
     button("^Manage Actions$").callback()
+    TestRunner:assertEqual(#shown, 1)
+    TestRunner:assertEqual(top().title, "Tap a new position")
+    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Groups / Manage Actions + Chat History / Library Chat/Action" .. MOVING)
+    TestRunner:assertEqual(marked(), "Groups")
+    TestRunner:assertEqual(kept(p, QS), before)
+    button("^To the End$").callback()
+    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / Chat History + Library Chat/Action / Groups" .. MOVING)
+    button("^General Chat/Action$").callback()
+    TestRunner:assertEqual(rowsOf(), "Groups + General Chat/Action / Manage Actions + Chat History / Library Chat/Action" .. MOVING)
+    TestRunner:assertEqual(kept(p, QS), before)
+    button("^Done$").callback()
     TestRunner:assertEqual(top().title, "Quick Settings")
-    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Groups / Manage Actions + Chat History / Library Chat/Action")
+    TestRunner:assertEqual(rowsOf(), "Groups + General Chat/Action / Manage Actions + Chat History / Library Chat/Action")
+    TestRunner:assertEqual(kept(p, QS), "book_groups general_chat manage_actions chat_history library_actions")
     -- one that stood before the other gets its place too
-    hold("^General Chat/Action$")
+    hold("^Groups$")
     button("^Move$").callback()
     button("^Chat History$").callback()
-    TestRunner:assertEqual(kept(p, QS), "book_groups manage_actions chat_history general_chat library_actions")
-    hold("^Groups$")
-    button("^Move$").callback()
-    button("^%(at the end%)$").callback()
-    TestRunner:assertEqual(kept(p, QS), "manage_actions chat_history general_chat library_actions book_groups")
-    -- X: as it was, and the panel is back
-    hold("^Groups$")
-    button("^Move$").callback()
-    top():onClose()
-    TestRunner:assertEqual(top().title, "Quick Settings")
+    button("^Done$").callback()
+    TestRunner:assertEqual(kept(p, QS), "general_chat manage_actions chat_history book_groups library_actions")
     TestRunner:assertEqual(#shown, 1)
-    TestRunner:assertEqual(kept(p, QS), "manage_actions chat_history general_chat library_actions book_groups")
     TestRunner:assertEqual(closed, 0, "nobody was told that the panel closed")
     top():onClose()
     TestRunner:assertEqual(closed, 1, "and the one that is back knows who to tell")
 end)
 
-TestRunner:test("a line: the panel asks for the tile under it", function()
+TestRunner:test("Move given up: Cancel and X leave the panel as it was, and Done with nothing tapped writes nothing", function()
+    local p, store = plugin()
+    for _idx, way in ipairs({ "^Cancel$", "X", "^Done$" }) do
+        Panels.show(p, QS)
+        local as_it_was = rowsOf()
+        hold("^Web Search: ")
+        button("^Move$").callback()
+        if way ~= "^Done$" then
+            button("^Behavior: ").callback()
+            TestRunner:assertTrue(rowsOf():find("^Model: [^/]+ / Web Search: Off %+ Behavior: ") ~= nil, rowsOf())
+        end
+        if way == "X" then top():onClose() else button(way).callback() end
+        TestRunner:assertEqual(top().title, "Quick Settings", way)
+        TestRunner:assertEqual(#shown, 1, way)
+        TestRunner:assertEqual(rowsOf(), as_it_was, way)
+        TestRunner:assertTrue(store.features.panels == nil, way .. ": a panel nobody arranged stays one, and takes what a release adds")
+    end
+end)
+
+TestRunner:test("a separator: the panel asks for the tile under it, and shows it there", function()
     local p = plugin{ features = arranged(QS, FEW) }
     Panels.show(p, QS, nil, "line:1")
-    TestRunner:assertEqual(top().title, "Tap the first tile under the line")
-    TestRunner:assertTrue(words():find("at the end", 1, true) == nil, "a line at the end would not show")
+    TestRunner:assertEqual(top().title, "Tap the tile under the separator")
+    TestRunner:assertEqual(rowsOf():match(" / == / (.*)$"), "Cancel + Done", "at the end one would not show")
+    button("^Library Chat/Action$").callback()
+    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / Chat History + Groups / == / Library Chat/Action / == / Cancel + Done")
     button("^Chat History$").callback()
+    TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / == / Chat History + Groups / Library Chat/Action / == / Cancel + Done")
+    TestRunner:assertEqual(kept(p, QS), table.concat(FEW, " "))
+    button("^Done$").callback()
     TestRunner:assertEqual(kept(p, QS), "general_chat manage_actions line:1 chat_history book_groups library_actions")
     TestRunner:assertEqual(rowsOf(), "General Chat/Action + Manage Actions / == / Chat History + Groups / Library Chat/Action")
 end)

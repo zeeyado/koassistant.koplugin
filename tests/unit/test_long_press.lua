@@ -304,7 +304,7 @@ TestRunner:test("the plan: which switch takes a touch, and when KOReader must be
     TestRunner:assertEqual(plan.lift, false, "nothing of ours on: KOReader's action")
 end)
 
--- The Setup Wizard and the panels' Long Press on Text ask the same question
+-- What the Setup Wizard asks with
 TestRunner:test("what a held word brings up: read and set in one place", function()
     local function now(features) return LongPress.wordPlace(features) end
     TestRunner:assertEqual(now({}), "window", "as shipped")
@@ -320,11 +320,6 @@ TestRunner:test("what a held word brings up: read and set in one place", functio
     features = { dictionary_in_popup = true }
     LongPress.setWordPlace(features, "ai")
     TestRunner:assertEqual(features.dictionary_in_popup, true, "a word that still goes to a dictionary goes where it went")
-    -- KOReader's own setting that makes a held word a passage; a word by our count stays one
-    local function passage(data, on) return LongPress.wordIsPassage(LongPress.read(settings(data)), LongPress.switches(on)) end
-    TestRunner:assertEqual(passage({}, {}), false)
-    TestRunner:assertEqual(passage({ highlight_action_on_single_word = true }, {}), true)
-    TestRunner:assertEqual(passage({ highlight_action_on_single_word = true }, { short_selection_words = 3 }), false)
     -- its Long-press actions by the names of its own menu
     TestRunner:assertEqual(LongPress.actionLabel("select"), LongPress.ACTION_NAMES.select)
     TestRunner:assertEqual(LongPress.actionLabel("one_of_a_later_koreader"), "one_of_a_later_koreader")
@@ -568,7 +563,7 @@ TestRunner:test("the Settings rows ask when turned on, and never when turned off
     TestRunner:assertEqual(#asked, 4, "turning one off asks nothing")
 end)
 
-TestRunner:test("a bypass is one list: Off, then the actions; a pick turns it on with that action, Off keeps the action", function()
+TestRunner:test("a bypass is one row that names its action; its list: Off, then the actions; a pick turns it on with that action, Off keeps the action", function()
     for _i, kind in ipairs({ "dictionary", "highlight" }) do
         local AskGPT, rs, stored = plugin({ default_highlight_action = "ask" })
         AskGPT.updateConfigFromSettings = function() end
@@ -592,7 +587,7 @@ TestRunner:test("a bypass is one list: Off, then the actions; a pick turns it on
                 for _j, item in ipairs(items) do if item.checked_func() then return item.text end end
             end
             local name = kind == "dictionary" and "Dictionary Bypass: " or "Highlight Bypass: "
-            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. "Off")
+            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. (kind == "dictionary" and "Quick Define" or "Translate"), "what it would run (that it is off: the box)")
             TestRunner:assertEqual(#items, 4)
             TestRunner:assertEqual(items[1].text, "Off")
             TestRunner:assertEqual(items[1].separator, true)
@@ -606,7 +601,8 @@ TestRunner:test("a bypass is one list: Off, then the actions; a pick turns it on
             TestRunner:assertEqual(#ui.shown, 0, "KOReader's long press asks what to do: nothing to say")
             items[1].callback()
             TestRunner:assertEqual(stored.features[kind .. "_bypass_enabled"], false)
-            TestRunner:assertEqual(stored.features[key], "explain", "for the day a gesture turns it on again")
+            TestRunner:assertEqual(stored.features[key], "explain", "for the day the box or a gesture turns it on again")
+            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. "Explain")
             TestRunner:assertEqual(on(), "Off")
             TestRunner:assertEqual(AskGPT.synced, 2)
             -- an action of the reader's that is gone

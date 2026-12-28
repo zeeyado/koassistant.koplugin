@@ -40,6 +40,7 @@ setting (the input window's and the Reply box's toolbar, the highlight menu)
 has the same window (PanelTiles.window):
 
     about   one sentence: what it is or does. EVERY tile has one
+    now     function(): the sentence in the window, where it says how things stand
     help    more than that, where there is more to say: a long press on its row in the
             lists a tile is picked from
     title   its name there, where the one on the tile is cut short
@@ -78,6 +79,9 @@ local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 
 local PanelTiles = {}
+
+-- The tiles by their ids, by the setting they stand for, by the panel they open
+local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
 
 local function BookSettings() return require("koassistant.books.book_settings") end
 local function GestureTargets() return require("koassistant.ui.gesture_targets") end
@@ -295,6 +299,7 @@ end
 local function bypass(o)
     return {
         id = o.id, name = o.name, title = o.title, about = o.about, settings = o.settings,
+        kind_of_bypass = o.kind,
         path = "features." .. o.key, gesture = "koassistant_toggle_" .. o.kind .. "_bypass",
         rows = { switch(o.key), setting(o.kind .. "_bypass_action") },
         -- the bypasses' own icon: ⚡ is Quick Answer's
@@ -304,111 +309,39 @@ local function bypass(o)
             -- on while KOReader's Long-press action is "Do nothing": the tile says so
             return ctx.plugin:_longPressBlocks(o.kind) and _("On (not running)") or _("On")
         end,
-        tap = function(ctx)
+        -- Turned over. What it was tapped in goes meanwhile, and is back once the
+        -- reader has answered what keeps the bypass from running, if anything does
+        turn = function(ctx, close, back)
             local f = save(ctx, function(f) f[o.key] = not f[o.key] end)
             ctx.plugin[o.sync](ctx.plugin)
-            ctx.close()
+            close()
             if f[o.key] then
-                ctx.plugin:warnIfLongPressBlocks(o.kind, ctx.reopen)
+                ctx.plugin:warnIfLongPressBlocks(o.kind, back)
             else
-                ctx.reopen()
+                back()
             end
         end,
+        tap = function(ctx) BY_ID[o.id].turn(ctx, ctx.close, ctx.reopen) end,
     }
 end
 
--- ── What a long press on text does ──────────────────────────────────────────
+-- ── What selecting text does ────────────────────────────────────────────────
 
--- A word or a passage as a row: what a long press on it brings up now, and the list
--- that is picked from. First what KOReader does with it, then the actions: one of
--- those runs at once, by the bypass, which picking it turns on.
--- @param o { name, title = the list's, kind = the bypass ("dictionary" | "highlight"),
---   sync, on = function(features) turns the bypass on, others = function(ctx) ->
---   { { text, now = whether it is that one without the bypass, pick = function(features) }, ... } }
-local function press(o)
-    local bypass_key, action_key = o.kind .. "_bypass_enabled", o.kind .. "_bypass_action"
-    local function value(ctx)
-        local text
-        if ctx.features[bypass_key] then
-            local QuickPanel = require("koassistant.ui.quick_panel")
-            local entry = QuickPanel.entry(ctx.plugin, action_key)
-            text = select(2, QuickPanel.words(entry.item, entry.menu_item))
-        else
-            for _idx, other in ipairs(o.others(ctx)) do
-                if other.now then text = other.text end
-            end
-        end
-        -- (KOReader's Long-press action is "Do nothing")
-        return ctx.plugin:_longPressBlocks(o.kind) and T(_("%1 (not running)"), text) or text
+-- A bypass as one row, the Settings menu's: its switch, and beside it the action it runs.
+-- The switch is turned over as on the bypass's own tile, so that the sentence above the
+-- rows is right again once the reader has answered what keeps it from running
+local function bypassRow(id)
+    return function(ctx, win)
+        local QuickPanel = require("koassistant.ui.quick_panel")
+        local tile = BY_ID[id]
+        local row = QuickPanel.buttons(ctx.plugin, QuickPanel.entry(ctx.plugin, tile.kind_of_bypass .. "_bypass"), win.redraw)
+        row[1].callback = function() tile.turn(ctx, win.close, win.redraw) end
+        return row
     end
-    return dial(o.name, value, function(ctx, done)
-        local plugin, items, turned_on = ctx.plugin, {}, false
-        local on = ctx.features[bypass_key] == true
-        local function set(change)
-            local f = save(ctx, change)
-            plugin:updateConfigFromSettings()
-            if (f[bypass_key] == true) ~= on then plugin[o.sync](plugin) end
-        end
-        for i, other in ipairs(o.others(ctx)) do
-            items[i] = {
-                text = other.text, radio = true, checked_func = function() return not on and other.now end,
-                callback = function() set(other.pick) end,
-            }
-        end
-        items[#items + 1] = { text = _("One of these at once, with no menu:") }
-        local entry = require("koassistant.ui.quick_panel").entry(plugin, action_key)
-        for _idx, action in ipairs(entry.menu_item.sub_item_table_func()) do
-            items[#items + 1] = {
-                text = action.text, radio = true, checked_func = function() return on and action.checked_func() end,
-                callback = function()
-                    turned_on = true
-                    set(function(f)
-                        f[action_key] = action.action_id
-                        o.on(f)
-                    end)
-                end,
-            }
-        end
-        showList(ctx, o.title, items, function()
-            if turned_on then plugin:warnIfLongPressBlocks(o.kind, done) else done() end
-        end)
-    end)
 end
 
-local pressOnWord = press{
-    name = _("A Word"), title = _("Long Press on a Word"), kind = "dictionary", sync = "syncDictionaryBypass",
-    on = function(f) require("koassistant.core.long_press").setWordPlace(f, "ai") end,
-    others = function(ctx)
-        local LongPress = require("koassistant.core.long_press")
-        if LongPress.wordIsPassage(LongPress.read(G_reader_settings), LongPress.switches(ctx.features)) then
-            return { { text = _("Like a passage, as set in KOReader"), now = true,
-                pick = function(f) f.dictionary_bypass_enabled = false end } }
-        end
-        local others = {}
-        for i, place in ipairs({ "window", "popup" }) do
-            others[i] = {
-                text = LongPress.WORD_PLACES[place], now = LongPress.wordPlace(ctx.features) == place,
-                pick = function(f) LongPress.setWordPlace(f, place) end,
-            }
-        end
-        return others
-    end,
-}
-
-local pressOnPassage = press{
-    name = _("A Passage"), title = _("Long Press on a Passage"), kind = "highlight", sync = "syncHighlightBypass",
-    on = function(f) f.highlight_bypass_enabled = true end,
-    others = function()
-        local LongPress = require("koassistant.core.long_press")
-        local action = LongPress.read(G_reader_settings).action
-        return { { text = action == "ask" and _("The highlight menu") or LongPress.actionLabel(action), now = true,
-            pick = function(f) f.highlight_bypass_enabled = false end } }
-    end,
-}
-
--- Select from Page on Long-Press, by what it is for: a book's own value counts in a
--- PDF or a DjVu alone
-local pressOnScan = dial(_("A Scanned Page"), function(ctx)
+-- (a book's own value counts in a PDF or a DjVu alone)
+local pageHoldRow = dial(_("Select from Page on Long-Press"), function(ctx)
     local value, layer = BookSettings().resolvePageHold(bookOf(ctx), ctx.features)
     local text
     for _idx, choice in ipairs(require("koassistant.ui.page_hold").CHOICES) do
@@ -421,9 +354,24 @@ end, function(ctx, done)
         ui = BookSettings().isPageBased(ctx.ui) and ctx.ui or nil, on_close = done })
 end)
 
--- ── The settings ────────────────────────────────────────────────────────────
+-- What KOReader does with selected text by its own settings, and what a bypass is for
+local function selectionNow()
+    local LongPress = require("koassistant.core.long_press")
+    local state = LongPress.read(G_reader_settings)
+    local action = LongPress.actionLabel(state.action)
+    if state.action == "nothing" then
+        return T(_("KOReader is set to \"%1\" on a long press: no text is selected, and no bypass runs."), action)
+    end
+    if state.single_word then
+        return T(_("KOReader is set to \"%1\", for a single word too. A bypass runs an action at once instead."), action)
+    end
+    if state.action ~= "ask" then
+        return T(_("KOReader is set to its dictionary for a single word and to \"%1\" for more. A bypass runs an action at once instead."), action)
+    end
+    return _("Default: KOReader's dictionary for a single word, its highlight menu for more. A bypass runs an action at once instead.")
+end
 
-local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
+-- ── The settings ────────────────────────────────────────────────────────────
 
 local SETTINGS = {
     {
@@ -662,13 +610,28 @@ local SETTINGS = {
         end,
     },
     {
-        id = "long_press", name = _("Long Press on Text"), emoji = "\u{1F446}",
-        about = _("What a long press on a word or a passage does."),
-        rows = { pressOnWord, pressOnPassage, pressOnScan, setting("short_selection_words") },
+        id = "long_press", name = _("Text Selection"), emoji = "\u{1F446}",
+        about = _("What selecting text does: KOReader's dictionary or highlight menu, or an action at once."),
+        now = selectionNow,
+        rows = {
+            bypassRow("d_bypass"), bypassRow("h_bypass"), setting("dictionary_in_popup"),
+            pageHoldRow, setting("short_selection_words"),
+        },
         settings = "highlight_settings",
+        value = function(ctx)
+            local on, runs = false, false
+            for _idx, kind in ipairs({ "dictionary", "highlight" }) do
+                if ctx.features[kind .. "_bypass_enabled"] then
+                    on = true
+                    runs = runs or not ctx.plugin:_longPressBlocks(kind)
+                end
+            end
+            if not on then return _("Default") end
+            return runs and _("Bypass") or _("Bypass (not running)")
+        end,
         window = {},
     },
-    -- (the two switches behind it can still have tiles of their own)
+    -- (the two switches in it can have tiles of their own)
     bypass{ id = "h_bypass", name = _("H.Bypass"), title = _("Highlight Bypass"), kind = "highlight",
         about = _("Selecting a passage runs an action at once, in place of the highlight menu."),
         key = "highlight_bypass_enabled", sync = "syncHighlightBypass", settings = "highlight_settings" },
@@ -1341,6 +1304,9 @@ function PanelTiles.run(plugin, tile_id)
     return true
 end
 
+-- The sentence of a tile in its window; a function where it says what is so now
+local function aboutOf(tile) return tile.now or tile.about end
+
 -- A tile's window, over the panel, which is drawn again once something was changed:
 -- the one of its long press, or the one a tap opens
 -- @param o { rows, place = function(win)|nil, and what else the long press has: about,
@@ -1374,7 +1340,7 @@ for _idx, tile in pairs(BY_ID) do
     if window then
         tile.tap = function(ctx)
             showWindow(tile, ctx, {
-                about = not window.bare and tile.about or nil, rows = window.rows or tile.rows,
+                about = not window.bare and aboutOf(tile) or nil, rows = window.rows or tile.rows,
                 place = window.place and function(win) return window.place(ctx, win) end or nil,
             })
         end
@@ -1387,7 +1353,7 @@ function PanelTiles.hold(tile, ctx)
     if tile.hold then return tile.hold(ctx) end
     local plugin = ctx.plugin
     showWindow(tile, ctx, {
-        about = tile.about,
+        about = aboutOf(tile),
         layered = tile.layered and { spec = tile.layered(ctx), opts = { plugin = plugin, ui = ctx.ui } },
         rows = tile.rows,
         place = function(win)
@@ -1461,7 +1427,7 @@ function PanelTiles.kindOf(tile)
     if tile.kind == "action" then return _("action") end
     if tile.kind == "page" then return _("page") end
     if tile.kind == "panel" then return _("panel") end
-    return _("line")
+    return _("separator")
 end
 
 --- The tiles there are, by what they are, for the lists one is picked from.

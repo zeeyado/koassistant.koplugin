@@ -38,7 +38,7 @@ The ids of tiles:
                         Actions are tiles of ours)
     koreader:<id>=<value>  one of KOReader's own functions, or another plugin's,
                         with the value it is run with (koreader_functions.lua)
-    line:<n>            a line between tiles (<n>: only to tell two apart)
+    line:<n>            a separator between tiles (<n>: only to tell two apart)
 
 @module koassistant.ui.panel_store
 ]]
@@ -132,6 +132,7 @@ local IN_PLACE_OF = { long_press = "h_bypass", languages = "language", browse = 
 -- (after the actions)
 local QUICK_ACTIONS = {
     "translate_page", "select_from_page",
+    "line:1",
     "new_book_chat", "continue_last_chat", "general_chat", "book_chats",
     "notebook", "view_caches", "background_tasks", "book_group", "book_overview",
     "book_settings", "ai_quick_settings",
@@ -523,8 +524,25 @@ function PanelStore.adoptOldLists(settings, features)
         if features["qa_show_" .. old] == false then off[tile_id] = true end
     end
     for _idx, old in ipairs(listAt("qa_utilities_order") or QUICK_ACTIONS) do stored[#stored + 1] = names[old] or old end
-    adopt("quick_actions", PanelStore.shipped("quick_actions"), stored, off)
+    -- (the separator it ships with came with v0.27)
+    local shipped = {}
+    for _idx, tile_id in ipairs(PanelStore.shipped("quick_actions")) do
+        if not PanelStore.isLine(tile_id) then shipped[#shipped + 1] = tile_id end
+    end
+    adopt("quick_actions", shipped, stored, off)
     if features.qa_left_align == true then PanelStore.setLeft(features, "quick_actions", true) end
+end
+
+--- Whether Quick Settings still is a list the reader had arranged before v0.27, which
+--- was kept when the panel got another set of tiles (the Setup Wizard asks about it).
+-- @param settings, features as adoptOldLists takes them
+function PanelStore.keepsOldQuickSettings(settings, features)
+    if not PanelStore.isArranged(features, "quick_settings") then return false end
+    if type(settings:readSetting("qs_items_order")) == "table" then return true end
+    for _idx, tile_id in ipairs(QUICK_SETTINGS_BEFORE) do
+        if features["qs_show_" .. tile_id] == false then return true end
+    end
+    return false
 end
 
 return PanelStore

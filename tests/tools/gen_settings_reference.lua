@@ -145,8 +145,8 @@ Gen.DYNAMIC_LABELS = {
     additional_languages = "Additional Languages: …",
     dictionary_language = "Dictionary Language: …",
     dictionary_context_mode = "Context Mode: Sentence / Paragraph / Characters / None",
-    dictionary_bypass = "Dictionary Bypass: Off / an action",
-    highlight_bypass = "Highlight Bypass: Off / an action",
+    dictionary_bypass = "Dictionary Bypass: an action",
+    highlight_bypass = "Highlight Bypass: an action",
     translation_language = "Translation Language: …",
     translate_hide_highlight_mode = "Original Text: Follow Global / Always Hide / Hide Long / Never Hide",
     minimal_popup_actions = "Actions Using Minimal Popup: …",
@@ -241,7 +241,7 @@ function Gen.generate(schema)
     w("")
     w("The first page of the menu holds what a tap opens, the next two the settings. The plugin's own Settings window (the KOAssistant Settings gesture, More Settings… on Quick Settings, every All Settings… button) shows the settings alone.")
     w("")
-    w("A row's type: **toggle** (on or off), **choice** (a list of values), **number**, **action** (opens a screen or runs something), **submenu** (holds more rows). Some rows stand on two pages: they are explained on the first and named on the second. \"Settings → …\" paths on the other pages follow the same words as this page.")
+    w("A row's type: **toggle** (on or off), **choice** (a list of values), **number**, **action** (opens a screen or runs something), **submenu** (holds more rows). A row that is **toggle, choice** has a box before its name: a tap on the box turns it on or off, a tap on the name opens its list. Some rows stand on two pages: they are explained on the first and named on the second. \"Settings → …\" paths on the other pages follow the same words as this page.")
     w("")
 
     -- what each row does, and when it is grayed out
@@ -262,6 +262,7 @@ function Gen.generate(schema)
         return text .. (text ~= "" and " " or "") .. "(Grayed out unless " .. table.concat(parts, " and ") .. ".)"
     end
     local function default(item)
+        if item.box then return valueText({}, schema:getItemById(item.of[1]).default) end
         for _idx, o in ipairs(item.of and item.options or {}) do
             local is = true
             for id, value in pairs(o.set) do is = is and schema:getItemById(id).default == value end
@@ -325,7 +326,7 @@ function Gen.generate(schema)
             if item.door then
                 w(string.format("| %s | | The same row as %s. | | | |", plain(r.path), plain(schema.pathOf(item.id))))
             else
-                local kind = item.of and item.type == "submenu" and "choice" or TYPE_WORD[item.type] or item.type
+                local kind = item.box and "toggle, choice" or item.of and item.type == "submenu" and "choice" or TYPE_WORD[item.type] or item.type
                 local page = r.owner ~= "Settings-Reference" and string.format("[%s](%s)", Gen.PAGE_NAMES[r.owner] or r.owner, r.owner) or ""
                 w(string.format("| %s | %s | %s | %s | %s | %s |", plain(r.path), kind, does(item), default(item), choices(item), page))
             end

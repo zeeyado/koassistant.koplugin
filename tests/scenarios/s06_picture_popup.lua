@@ -133,7 +133,7 @@ S.settle()
 S.tap("Style: Book illustration ▾")
 local style_rows = S.texts()
 S.note("style list:", table.concat(style_rows, " | "))
-S.check(style_rows[1] == "○ For this book" and style_rows[2] == "● Global",
+S.check(style_rows[1] == "For this book" and style_rows[2] == "[Global]",
     "Style opens the For this book / Global list, on Global")
 S.check(S.find("● Book illustration") ~= nil and S.find("○ Watercolor") ~= nil and S.find("○ Custom…") ~= nil,
     "with the styles, the one in use marked, and Custom…")
@@ -145,7 +145,7 @@ S.check(title() == "Generate Image" and S.find("Style: Watercolor ▾") ~= nil, 
 local BookSettings = require("koassistant.books.book_settings")
 local book_ds = require("koassistant.storage.doc_settings").resolve(file, ui)
 S.tap("Style: Watercolor ▾")
-S.tap("○ For this book")
+S.tap("For this book")
 S.check(S.find("● Follow global (Watercolor)") ~= nil, "the book's tab starts on Follow global, naming the setting")
 S.shot("style_list_book")
 S.tap("○ Woodcut")
@@ -156,7 +156,7 @@ S.check(title() == "Generate Image" and S.find("Style: Woodcut (book) ▾") ~= n
 S.check(S.top()._scroll == nil and S.top()._frame.dimen.h == frame.dimen.h, "and the popup keeps its height")
 S.shot("popup_book_style")
 S.tap("Style: Woodcut (book) ▾")
-S.check(S.find("● For this book") ~= nil and S.find("● Woodcut") ~= nil,
+S.check(S.find("[For this book]") ~= nil and S.find("● Woodcut") ~= nil,
     "a book with a style of its own opens on its tab, its pick marked")
 -- back to following: the rest of this scenario reads the setting
 S.tap("○ Follow global (Watercolor)")
@@ -167,7 +167,7 @@ S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_STYLE) == nil and S.find("Sty
 S.tap("Layout: One scene ▾")
 local layout_rows = S.texts()
 S.note("layout list:", table.concat(layout_rows, " | "))
-S.check(layout_rows[1] == "○ For this book" and layout_rows[2] == "● Global",
+S.check(layout_rows[1] == "For this book" and layout_rows[2] == "[Global]",
     "Layout opens the For this book / Global list, on Global")
 S.check(S.find("● One scene") ~= nil and S.find("○ Storyboard") ~= nil and S.find("○ Map or diagram") ~= nil,
     "with the three layouts, the one in use marked")
@@ -177,7 +177,7 @@ S.check(features().image_gen_layout == "map", "Map or diagram is saved as the la
 S.check(title() == "Generate Image" and S.find("Layout: Map or diagram ▾") ~= nil and S.find("Style: Watercolor ▾") ~= nil,
     "back in the popup: the new layout, the style as it was")
 S.tap("Layout: Map or diagram ▾")
-S.tap("○ For this book")
+S.tap("For this book")
 S.check(S.find("● Follow global (Map or diagram)") ~= nil, "the book's tab starts on Follow global, naming the setting")
 S.tap("○ Storyboard")
 S.check(book_ds:readSetting(BookSettings.KEY_IMAGE_LAYOUT) == "storyboard", "Storyboard is saved as this book's layout")
@@ -191,7 +191,7 @@ S.check(require("koassistant.images.prompt_writer").styleText(ImageGenerator.wit
     == "a wordless storyboard of three or four panels in reading order, drawn as a watercolor painting",
     "a run of this book carries the book's layout with the Style setting's look")
 S.tap("Layout: Storyboard (book) ▾")
-S.check(S.find("● For this book") ~= nil and S.find("● Storyboard") ~= nil,
+S.check(S.find("[For this book]") ~= nil and S.find("● Storyboard") ~= nil,
     "a book with a layout of its own opens on its tab, its pick marked")
 -- back to following, and the setting back to One scene: the rest reads the settings
 S.tap("○ Follow global (Map or diagram)")

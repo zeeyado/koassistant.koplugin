@@ -93,6 +93,13 @@ TestRunner:test("entries: a chat's own model and the reader's lead the list when
         "x", "once")
 end)
 
+-- The tabs a list is opened with, the shown one in brackets: "[For this chat] | Global"
+local function tabs(opts)
+    local out = {}
+    for i, tab in ipairs(opts.tabs) do out[i] = tab.active and "[" .. tab.text .. "]" or tab.text end
+    return table.concat(out, " | ")
+end
+
 -- gearRows with the list and the panel stood in: what a pick and a changed
 -- model do, for the reader's own model and for a chat's
 local function gearHarness(chat, own)
@@ -159,9 +166,8 @@ TestRunner:test("gearRows for a chat: the list opens on For this chat, where a p
     TestRunner:assertEqual(rows[1][1].text, "Model: chat-model (this chat)", "the model the next reply goes to, and that it is this chat's own")
     rows[1][1].callback()
     local opts = state.list.opts
-    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "● For this chat | ○ Global",
+    TestRunner:assertEqual(tabs(opts), "[For this chat] | Global",
         "the two tabs of every setting with two layers, this chat's first")
-    TestRunner:assertTrue(opts.tabs[1].active == true and not opts.tabs[2].active, "the tab shown is the active one")
     TestRunner:assertEqual(opts.lead[1].text, "○ Follow global (mine)", "the way back to the reader's model, which it names")
     TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "openai/chat-model", "the list marks the chat's model")
     TestRunner:assertEqual(opts.first[1].model .. " " .. opts.first[2].model, "chat-model mine", "the chat's model and the reader's lead it")
@@ -193,7 +199,7 @@ TestRunner:test("the Global tab: a pick is the reader's model for good, and the 
     rows[1][1].callback()
     state.list.opts.tabs[2].callback()
     local opts = state.list.opts
-    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "○ For this chat | ● Global")
+    TestRunner:assertEqual(tabs(opts), "For this chat | [Global]")
     TestRunner:assertEqual(opts.lead, nil, "no Follow row: this tab is what is followed")
     TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "anthropic/mine", "the reader's own model is the marked one")
     TestRunner:assertEqual(#opts.first .. " " .. opts.first[1].model, "1 mine", "and is listed whether or not it is a favorite")
@@ -260,12 +266,12 @@ TestRunner:test("the model of a pick's menu: its own when one is kept, and a lis
     -- none kept: the reader's model is in use, so its tab is the one shown
     TestRunner:assertEqual(ModelSwitch.forPick(plugin), "mine")
     local opts = open()
-    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "○ Select from Page | ● Global")
+    TestRunner:assertEqual(tabs(opts), "Select from Page | [Global]")
     TestRunner:assertEqual(opts.current.model, "mine")
     -- its own tab: the way back first, then the models that read pictures
     opts.tabs[1].callback()
     opts = state.list.opts
-    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "● Select from Page | ○ Global")
+    TestRunner:assertEqual(tabs(opts), "[Select from Page] | Global")
     TestRunner:assertEqual(opts.lead[1].text, "● Follow global (mine)")
     TestRunner:assertTrue(opts.only("anthropic", "claude-haiku-5-5"))
     TestRunner:assertTrue(opts.only("openai", "nobody-knows-1"), "one nobody described can be picked")
@@ -277,7 +283,7 @@ TestRunner:test("the model of a pick's menu: its own when one is kept, and a lis
     TestRunner:assertEqual(ModelSwitch.forPick(plugin), "small")
     -- opened again: its own tab, with the kept one marked and the reader's under it
     opts = open()
-    TestRunner:assertEqual(opts.tabs[1].text, "● Select from Page")
+    TestRunner:assertEqual(tabs(opts), "[Select from Page] | Global")
     TestRunner:assertEqual(opts.lead[1].text, "○ Follow global (mine)")
     TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "openai/small")
     TestRunner:assertEqual(opts.first[1].model .. " " .. opts.first[2].model, "small mine")
@@ -304,7 +310,7 @@ TestRunner:test("a chat's gear is the same list and lists every model; the gear 
     TestRunner:assertEqual(rows[1][1].text, "Model: small", "one about something picked from a page")
     TestRunner:assertEqual(rows[2][1].text, "Quick Settings")
     rows[1][1].callback()
-    TestRunner:assertEqual(state.list.opts.tabs[1].text, "● Select from Page")
+    TestRunner:assertEqual(tabs(state.list.opts), "[Select from Page] | Global")
     state.list.opts.pick("openai", "other")
     state.list.on_switched()
     TestRunner:assertEqual(state.kept() .. " " .. after, "openai/other 1", "the window draws itself again")
@@ -369,8 +375,8 @@ TestRunner:test("the list under tabs: the tabs' row, the lead rows, the models, 
             current = false,
             start = { provider = "anthropic", model = "mine" },
             tabs = {
-                { text = "● For this chat", active = true, callback = function() ran[#ran + 1] = "chat" end },
-                { text = "○ Global", callback = function() ran[#ran + 1] = "global" end },
+                { text = "For this chat", active = true, callback = function() ran[#ran + 1] = "chat" end },
+                { text = "Global", callback = function() ran[#ran + 1] = "global" end },
             },
             lead = { { text = "● Follow global (mine)", callback = function() ran[#ran + 1] = "follow" end } },
             pick = function(provider, model) ran[#ran + 1] = provider .. "/" .. model end,
@@ -382,10 +388,10 @@ TestRunner:test("the list under tabs: the tabs' row, the lead rows, the models, 
     local texts = {}
     for _i, row in ipairs(dialog.buttons) do
         local cells = {}
-        for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+        for _j, b in ipairs(row) do cells[#cells + 1] = require("ui_recorder").words(b) end
         texts[#texts + 1] = table.concat(cells, " + ")
     end
-    TestRunner:assertEqual(texts[1], "● For this chat + ○ Global", "the tabs first, in one row")
+    TestRunner:assertEqual(texts[1], "[For this chat] + Global", "the tabs first, in one row")
     TestRunner:assertEqual(texts[2], "● Follow global (mine)", "then the lead row")
     TestRunner:assertTrue(texts[3]:find("fav", 1, true) ~= nil and texts[3]:find("^○ ") ~= nil, "then the models, none marked (" .. texts[3] .. ")")
     TestRunner:assertTrue(texts[#texts]:find("More models", 1, true) ~= nil, "More models… last")

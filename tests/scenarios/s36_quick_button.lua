@@ -152,11 +152,11 @@ S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: On", "and the menu's b
 -- ── A book with a value of its own ──────────────────────────────────────────
 
 S.hold("⚡ Quick Answer: On")
-S.check(S.top().title == "Quick Answer" and table.concat(S.texts(), " | ") == "○ For this book | ● Global | ● On | ○ Off"
+S.check(S.top().title == "Quick Answer" and table.concat(S.texts(), " | ") == "For this book | [Global] | ● On | ○ Off"
         .. " | What It Turns Off… | Move | Remove from Menu | All Settings… | Close",
     "the long press: the setting itself, what it turns off, its place in the menu: " .. table.concat(S.texts(), " | "))
 S.shot("held")
-S.tap("○ For this book")
+S.tap("For this book")
 S.tap("○ Off")
 S.check(S.find("● Off") ~= nil, "a pick shows at once, the window stays")
 S.tap("Close", S.top())

@@ -17,6 +17,10 @@ own window over the panel (PanelTiles.hold), which is drawn again once
 something was changed there. `on_close` runs when the reader closes the panel
 (X, a tap outside, Back), and never when a tile opened something in its place.
 
+While a tile is moved the panel shows where it would stand: a tap on another tile
+puts it there, gray among the others, as often as the reader likes. Done keeps it so,
+Cancel and X leave the panel as it was.
+
 @module koassistant.ui.panels
 ]]
 
@@ -210,9 +214,10 @@ local function buttonRows(tiles, left, button)
 end
 
 -- The tiles of a panel that show now, in its order
-local function shownTiles(plugin, id, ctx)
+-- @param features the settings that say so, or a trial of them
+local function shownTiles(plugin, id, ctx, features)
     local tiles = {}
-    for _idx, entry in ipairs(PanelStore.tiles(ctx.features, id)) do
+    for _idx, entry in ipairs(PanelStore.tiles(features, id)) do
         local tile = PanelTiles.get(plugin, entry)
         if tile and PanelTiles.isShown(tile, ctx) then tiles[#tiles + 1] = tile end
     end
@@ -227,9 +232,10 @@ local function editor() return require("koassistant.ui.panel_editor") end
 -- @param id string the panel's id (koassistant/ui/panel_store.lua)
 -- @param on_close function|nil runs when the reader closes the panel
 -- @param placing string|table|nil a tile that gets a new place: the panel then
---   asks for it. A tap on a tile puts it there, X leaves everything as it was
+--   asks for it
+-- @param trial table|nil this function's own: the panels as they would be so far
 -- @return true
-function Panels.show(plugin, id, on_close, placing)
+function Panels.show(plugin, id, on_close, placing, trial)
     plugin:ensureInitialized()
     local ctx = PanelTiles.context(plugin, id)
     local name = PanelStore.name(ctx.features, id)
@@ -263,21 +269,24 @@ function Panels.show(plugin, id, on_close, placing)
     function ctx.move(entry) Panels.show(plugin, id, on_close, entry) end
 
     local moved = placing and PanelStore.idOf(placing)
-    -- The place was picked: in front of the tapped tile or behind it, or at the end
+    trial = moved and (trial or { panels = util.tableDeepCopy(ctx.features.panels or {}) })
+    -- A place was picked: the tapped tile's, or the end
     local function place(target_id)
-        PanelStore.change(plugin.settings, function(f) PanelStore.moveTo(f, id, placing, target_id) end)
-        ctx.redraw()
+        PanelStore.moveTo(trial, id, placing, target_id)
+        trial.changed = true
+        ctx.close()
+        Panels.show(plugin, id, on_close, placing, trial)
     end
     local left = PanelStore.isLeft(ctx.features, id)
-    local rows = buttonRows(shownTiles(plugin, id, ctx), left, function(tile)
+    local rows = buttonRows(shownTiles(plugin, id, ctx, trial or ctx.features), left, function(tile)
         local button = {
             text = PanelTiles.words(tile, ctx),
             align = left and "left" or nil,
-            font_bold = false,
+            font_bold = tile.id == moved,
         }
         if tile.id == moved then
-            button.enabled = false
             button.background = Blitbuffer.COLOR_LIGHT_GRAY
+            button.callback = function() end
         elseif moved then
             button.callback = function() place(tile.id) end
         else
@@ -288,8 +297,20 @@ function Panels.show(plugin, id, on_close, placing)
         end
         return button
     end)
-    if moved and not PanelStore.isLine(moved) then
-        rows[#rows + 1] = { { text = _("(at the end)"), font_bold = false, callback = function() place(nil) end } }
+    if moved then
+        -- (a separator never stands at the end)
+        local foot = { { text = _("Cancel"), callback = ctx.redraw } }
+        if not PanelStore.isLine(moved) then
+            foot[2] = { text = _("To the End"), callback = function() place(nil) end }
+        end
+        foot[#foot + 1] = { text = _("Done"), callback = function()
+            if trial.changed then
+                PanelStore.change(plugin.settings, function(f) PanelStore.setTiles(f, id, PanelStore.tiles(trial, id)) end)
+            end
+            ctx.redraw()
+        end }
+        rows[#rows + 1] = {}
+        rows[#rows + 1] = foot
     elseif #rows == 0 then
         -- Nothing on it, or nothing that could open now
         rows[1] = { #PanelStore.tiles(ctx.features, id) == 0
@@ -299,7 +320,7 @@ function Panels.show(plugin, id, on_close, placing)
 
     dialog = PanelWindow:new{
         title = not moved and name
-            or PanelStore.isLine(moved) and _("Tap the first tile under the line") or _("Tap its new place"),
+            or PanelStore.isLine(moved) and _("Tap the tile under the separator") or _("Tap a new position"),
         buttons = rows,
         left_icon_tap_callback = not moved and function() editor().showGear(plugin, id, editor().over(ctx)) end or nil,
         close_callback = function()
