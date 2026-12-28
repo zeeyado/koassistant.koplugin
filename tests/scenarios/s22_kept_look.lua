@@ -45,14 +45,7 @@ package.loaded["koassistant.request.gpt_query"] = {
 local function looks()
     return SafeDocSettings.resolve(file, ui):readSetting(ImageGenerator.LOOKS_KEY)
 end
--- The window on top, the on-screen keyboard aside (an input box sits under
--- its keyboard on a device without keys: KOA_SCREEN)
-local function top()
-    local stack = S.UIManager._window_stack
-    for i = #stack, 1, -1 do
-        if stack[i].widget.name ~= "VirtualKeyboard" then return stack[i].widget end
-    end
-end
+local top = S.box
 local function title()
     local w = top()
     return w and (w.title or (w._frame and w._frame[1] and w._frame[1][1] and w._frame[1][1].title)) or ""

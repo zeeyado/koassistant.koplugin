@@ -50,6 +50,9 @@ local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 
 G_defaults = require("luadefaults"):open()
+-- (KOReader keeps drawn pages in a share of the free memory, which it cannot tell on a Mac: its 16 MB
+-- are too few for one page laid out anew on a screen as fine as an e-reader's, and it ends there)
+if os.getenv("KOA_SCREEN") then G_defaults:saveSetting("DGLOBAL_CACHE_SIZE_MINIMUM", 128 * 1024 * 1024) end
 G_reader_settings = require("luasettings"):open(DataStorage:getDataDir() .. "/settings.reader.lua")
 -- Only this plugin loads: the stock plugins stay out of the run
 do
@@ -590,6 +593,15 @@ end
 function S.top()
     local stack = UIManager._window_stack
     return stack[#stack] and stack[#stack].widget
+end
+
+--- The window on top, KOReader's on-screen keyboard aside: on a device without keys (KOA_SCREEN)
+--- it stands above the box it types into
+function S.box()
+    local stack = UIManager._window_stack
+    for i = #stack, 1, -1 do
+        if stack[i].widget.name ~= "VirtualKeyboard" then return stack[i].widget end
+    end
 end
 
 --- The buttons a dialog shows, top to bottom: { { text, button }, ... }, `shown` set for

@@ -66,7 +66,10 @@ S.settle()
 S.tap({ "^Show More Actions" })
 S.settle()
 local more_top, more_bottom = window("every_action")
-S.check(more_top == AIR and more_bottom <= Screen:getHeight(), "with every action shown too, and it ends on the screen")
+-- (on a small screen it takes nearly all of it: half of what is left stands above it)
+local left = Screen:getHeight() - (more_bottom - more_top)
+S.check(more_top == math.min(AIR, math.floor(left / 2)) and more_bottom <= Screen:getHeight(),
+    "with every action shown too, and it ends on the screen")
 S.closeAll()
 
 S.plugin:onKOAssistantBookChat()

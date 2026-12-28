@@ -5,6 +5,7 @@
 -- Usage:
 --   lua tests/run_tests.lua              # Run integration tests (providers)
 --   lua tests/run_tests.lua --unit       # Run unit tests only (fast, free)
+--   lua tests/run_tests.lua --unit --share=<folder>  # One of several runs that share the unit tests
 --   lua tests/run_tests.lua --all        # Run all tests
 --   lua tests/run_tests.lua anthropic    # Test single provider
 --   lua tests/run_tests.lua --verbose    # Show responses
@@ -72,6 +73,8 @@ local function parseArgs()
             args.help = true
         elseif a == "--unit" then
             args.unit = true
+        elseif a:match("^%-%-share=.") then
+            args.share = a:match("^%-%-share=(.+)$")
         elseif a == "--all" then
             args.all = true
         elseif a == "--full" then
@@ -96,6 +99,8 @@ Usage: lua tests/run_tests.lua [options] [provider]
 
 Options:
   --unit           Run unit tests only (fast, no API calls)
+  --share=<folder> With --unit: one of several runs at once, each taking the next
+                   test file nobody has taken (tests/README.md)
   --all            Run both unit and integration tests
   --full           Run comprehensive tests (behaviors, temps, domains, languages)
   --models         Validate ALL models (minimal cost ~1 token per model)
@@ -172,8 +177,12 @@ local function keepState()
     end
 end
 
--- Run unit tests
-local function runUnitTests()
+-- Run unit tests. With `share` this is one of several runs at once: that folder holds
+-- todo/ with one empty file per test file, named like it, and an empty taken/. A name
+-- moved from the one to the other is this run's: the system does that in one step, so
+-- no two runs get the same.
+local function runUnitTests(share)
+    local move = os.rename -- a test may leave a stand-in for it
     print("")
     print(string.rep("=", 70))
     print("  Unit Tests (No API Calls)")
@@ -185,7 +194,13 @@ local function runUnitTests()
         return true
     end
 
+    if share and not move(share .. "/todo", share .. "/todo") then
+        print("\n    ✗ --share: there is no folder " .. share .. "/todo")
+        return false
+    end
+
     local all_passed = true
+    local ran = 0
 
     -- No unit test reads the real keys file (tests/lib/mock_koreader.lua says why);
     -- what runs after the unit tests in this process (--all) reads it again
@@ -197,6 +212,10 @@ local function runUnitTests()
     for _, test_file in ipairs(tests) do
         -- Extract test name
         local test_name = test_file:match("([^/]+)%.lua$")
+        if share and not move(share .. "/todo/" .. test_name, share .. "/taken/" .. test_name) then
+            goto continue
+        end
+        ran = ran + 1
         print(string.format("\n  Running: %s", test_name))
 
         -- Fresh random numbers for every file: one that starts them from a fixed
@@ -235,10 +254,12 @@ local function runUnitTests()
                 end
             end
         end
+        ::continue::
     end
 
     putBack()
     Mocks.showRealKeys()
+    print(string.format("\n  Unit test files run: %d", ran))
     return all_passed
 end
 
@@ -470,7 +491,7 @@ local success = true
 
 -- Run unit tests if --unit or --all
 if args.unit or args.all then
-    local unit_success = runUnitTests()
+    local unit_success = runUnitTests(args.share)
     success = success and unit_success
 end
 

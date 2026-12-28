@@ -75,7 +75,7 @@ end
 local function replyBox(viewer)
     viewer:askAnotherQuestion()
     S.settle()
-    local texts = S.texts(viewer.input_dialog or S.top())
+    local texts = S.texts(viewer.input_dialog or S.box())
     S.tap("Close")
     return " " .. table.concat(texts, " | ") .. " "
 end

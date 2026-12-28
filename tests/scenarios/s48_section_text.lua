@@ -525,9 +525,13 @@ searchDoor("PDF")
 chatDoors("PDF")
 
 setUp(epub)
-S.ui:handleEvent(Event:new("SetFontSize", 26))
-S.settle(4)
-S.ui.toc:fillToc()
+-- (letters as large as it takes for 2.3 Steps to run over the end of a page, on any screen)
+for size = 26, 38, 2 do
+    S.ui:handleEvent(Event:new("SetFontSize", size))
+    S.settle(4)
+    S.ui.toc:fillToc()
+    if pageOf("2.3 Steps") < pageOf("3 Results") then break end
+end
 do
     local mid = 0
     for _i, entry in ipairs(S.ui.toc.toc) do

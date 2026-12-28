@@ -228,15 +228,26 @@ lua tests/inspect.lua --web --port 3000
 
 ### Unit Tests (no API calls)
 
-Located in `tests/unit/` — **104 files, ~3,180 checks** (run `lua tests/run_tests.lua --unit` for the live count; the runner prints a per-file summary and no grand total).
+Located in `tests/unit/`. `lua tests/run_tests.lua --unit` prints a summary for each file and, last, how many files it ran; its exit code decides (there is no count of all checks).
 
-**Contract every test file must follow:** end with `return TestRunner.failed == 0` (or return a `runAll` table). ⚠ The harness treats a `nil` return as PASSING — a forgotten return line yields a false green. Read the printed per-file summaries, not just the exit code.
+**Contract every test file must follow:** end with `return TestRunner.failed == 0` (or return a `runAll` table). A file that returns nothing fails.
+
+**No file depends on the ones before it.** All files run in one process, and before each one the runner puts back what stood when it began: the globals, `package.loaded` and `package.preload`, and one level deep every module that was loaded then. What a test changes deeper inside a shared table it puts back itself.
+
+**Several runs at once can share the files,** each taking the next one nobody has taken, which is quicker on a machine with several cores:
+
+```bash
+share=$(mktemp -d); mkdir "$share/todo" "$share/taken"
+for t in tests/unit/*.lua; do : > "$share/todo/$(basename "$t" .lua)"; done
+for n in 1 2 3 4; do lua tests/run_tests.lua --unit "--share=$share" > "$share/run$n.txt" & done; wait
+grep 'Unit test files run' "$share"/run*.txt   # together: all there are
+```
 
 **Running a single file:** there is no filter flag; run directly from the repo root: `lua tests/unit/test_xray_parser.lua`.
 
 **Two rules for a test that touches the machine** (several sessions run this suite on one machine at the same time): it never reads the developer's keys file (in every unit test the stand-ins answer `require("apikeys")` with an empty table, for the whole suite and for a file run on its own; a test that needs keys puts its own table in `package.loaded["apikeys"]` and puts back what was there), and it names its scratch folder per run (`"/tmp/koassistant_<what>_test_" .. os.time() .. "_" .. math.random(100000)`), never one fixed name: with a fixed one, a run removes the files of another.
 
-The 104 files, with what each one pins:
+What they pin, file by file (newer files are not all in this list):
 
 - `test_action_cache_parity.lua` - ActionCache `set()` / `saveCache()` / `loadCache()` field parity through a real disk round-trip
 - `test_action_display_text.lua` - `ActionService.getActionDisplayText`: the badge text on action buttons
@@ -684,7 +695,7 @@ tests/
 │   ├── test_full_provider.lua    # Comprehensive tests (--full)
 │   ├── test_model_validation.lua # Model validation (--models)
 │   └── test_reasoning.lua        # Reasoning integration tests (--reasoning)
-└── unit/                      # 104 files - see "Unit Tests" above for the per-file list
+└── unit/                      # see "Unit Tests" above
 ```
 
 ## Troubleshooting

@@ -378,12 +378,16 @@ local function marked(from_xp, to_xp)
     doc:resetBufferCache()
     UIManager:setDirty(S.ui.dialog, "partial")
     UIManager:forceRePaint()
-    local b, n = wordAt(from_xp, to_xp), 0
-    for x = math.floor(b.x), math.floor(b.x + b.w) - 1 do
-        local a = Screen.bb:getPixel(x, math.floor(b.y) + 1):getColor8().a
-        if a > 100 and a < 250 then n = n + 1 end
+    local b, most = wordAt(from_xp, to_xp), 0
+    for y = math.floor(b.y) + 1, math.floor(b.y + b.h / 4) do -- (above the letters; the gray begins some rows down)
+        local n = 0
+        for x = math.floor(b.x), math.floor(b.x + b.w) - 1 do
+            local a = Screen.bb:getPixel(x, y):getColor8().a
+            if a > 100 and a < 250 then n = n + 1 end
+        end
+        most = math.max(most, n)
     end
-    return n > b.w * 0.8
+    return most > b.w * 0.8
 end
 send("GotoPage", 9)
 rest()
@@ -416,6 +420,7 @@ S.shot("search")
 S.closeAll()
 rest()
 S.check(wrong() == nil, "the search closed: right")
+S.check(not marked(hit[1], hit[2]), "and its hit is a word like any other again")
 
 -- KOReader's list of all results: a tap on one shows it on its page, under a small window that goes to the next
 local at

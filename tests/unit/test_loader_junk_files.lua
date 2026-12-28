@@ -30,7 +30,13 @@ require("mock_koreader")
 
 local BehaviorLoader = require("koassistant.prompts.behavior_loader")
 local DomainLoader = require("koassistant.prompts.domain_loader")
+local Paths = require("koassistant.core.paths")
 local TestRunner = require("test_runner"):new()
+
+-- The reader's two folders are this run's own: in the tree's, another run of the
+-- suite would meet these files (B1163), and a tree without them asserted nothing.
+local OWN = string.format("/tmp/koassistant_junk_files_%d_%d/", os.time(), math.random(1, 1e9))
+os.execute(string.format("mkdir -p '%sbehaviors' '%sdomains'", OWN, OWN))
 
 -- A real AppleDouble header, as macOS writes it onto a FAT volume: the magic,
 -- the "Mac OS X" creator, the attribute block naming com.apple.quarantine, and
@@ -43,7 +49,6 @@ local APPLEDOUBLE = "\0\5\22\7\0\2\0\0Mac OS X        \0\2\0\0\0\9"
 local CLEAN = "# Test Behavior\n\nPlain text that must still load.\n"
 local TRUNCATED = "# Test\n\nA multi-byte character cut in half: caf\195"
 
--- Distinct names so a crashed run never eats a reader's own file.
 local FIXTURES = {
     ["._koa_test_junk.md"] = APPLEDOUBLE,       -- the AppleDouble sidecar
     [".koa_test_hidden.md"] = CLEAN,            -- an ordinary dotfile
@@ -61,7 +66,6 @@ end
 
 local function place(dir)
     for name, content in pairs(FIXTURES) do
-        os.remove(dir .. name)   -- a previous crashed run
         if not write(dir, name, content) then return false end
     end
     return true
@@ -71,13 +75,13 @@ local function clear(dir)
     for name in pairs(FIXTURES) do os.remove(dir .. name) end
 end
 
-local function check(label, dir, load_fn)
-    local ok = place(dir)
-    if not ok then
-        TestRunner:assertTrue(true, label .. ": folder not writable, nothing asserted")
-        return
-    end
+local function check(label, folder, load_fn)
+    local dir = OWN .. folder
+    TestRunner:assertTrue(place(dir), label .. ": the files are in place")
+    local root = Paths.ROOT
+    Paths.ROOT = OWN
     local loaded = load_fn()
+    Paths.ROOT = root
     clear(dir)
 
     TestRunner:assertEqual(loaded["._koa_test_junk"], nil,
@@ -91,11 +95,11 @@ local function check(label, dir, load_fn)
 end
 
 TestRunner:test("behaviors: junk files are refused, clean files still load", function()
-    check("behaviors", plugin_dir .. "/behaviors/", BehaviorLoader.load)
+    check("behaviors", "behaviors/", BehaviorLoader.load)
 end)
 
 TestRunner:test("domains: junk files are refused, clean files still load", function()
-    check("domains", plugin_dir .. "/domains/", DomainLoader.load)
+    check("domains", "domains/", DomainLoader.load)
 end)
 
 TestRunner:test("the shipped behaviors and domains are all loadable text", function()
@@ -107,5 +111,7 @@ TestRunner:test("the shipped behaviors and domains are all loadable text", funct
     TestRunner:assertTrue(builtin_b.standard ~= nil, "standard.md loads")
     TestRunner:assertTrue(builtin_b.dictionary_direct ~= nil, "dictionary_direct.md loads")
 end)
+
+for _i, folder in ipairs({ "behaviors", "domains", "" }) do os.remove(OWN .. folder) end
 
 return TestRunner:summary()

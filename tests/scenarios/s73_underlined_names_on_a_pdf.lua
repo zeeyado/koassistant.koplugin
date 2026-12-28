@@ -306,7 +306,8 @@ S.check(up_and_down and read_by_app == 0, "six drags up: right, and nothing is r
 -- a line cut by the foot of the screen
 local foot = h - S.ui.view.footer:getHeight()
 local over, cut = 0, 0
-for _i = 1, 40 do
+for i = 1, 200 do
+    if i > 40 and cut > 0 then break end -- (on a finer screen a line comes there later)
     S.ui.paging:onScrollPanRel(7)
     UIManager:forceRePaint()
     for _j, m in ipairs(S.marks({ as_drawn = true })) do if m.y + m.h > foot then over = over + 1 end end
