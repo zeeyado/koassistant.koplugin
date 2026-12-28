@@ -250,6 +250,34 @@ TestRunner:test("a large folder is looked through for a minute at the most; what
     TestRunner:assertEqual(found["/there/Copied.epub"], ROOT .. "/deep/Under another name.epub")
 end)
 
+-- ── What a file sync puts aside (takeCopies; the join itself: tests/scenarios/s82) ──
+
+TestRunner:test("a file sync's copies are known by the names those apps give; no other file is one", function()
+    os.execute("mkdir -p '" .. ROOT .. "/book.sdr'")
+    local dir = ROOT .. "/book.sdr/"
+    local names = {
+        "koassistant_chats.lua", "koassistant_cache.lua",
+        "koassistant_chats.sync-conflict-20261228-170312-ABCDEFG.lua",  -- Syncthing
+        "koassistant_chats (conflicted copy 2026-12-28 170312).lua",  -- Nextcloud
+        "koassistant_chats_conflict-20261228-170312.lua",  -- ownCloud, older
+        "koassistant_chats (Reader's conflicted copy 2026-12-28).lua",  -- Dropbox
+        "koassistant_chats (In Konflikt stehende Kopie 2026-12-28).lua",
+        "koassistant_chats (Copie en conflit 2026-12-28).lua",
+        -- a reader's own copy, a file being written, KOReader's own file: none of them is one
+        "koassistant_chats copy.lua", "koassistant_chats.lua.old",
+        "koassistant_chats.sync-conflict-20261228-170312-ABCDEFG.lua.tmp",
+        "metadata.epub.sync-conflict-20261228-170312-ABCDEFG.lua",
+    }
+    for _idx, name in ipairs(names) do file("book.sdr/" .. name, "return {}") end
+    local copies = BookSync._copiesOf({ dir .. "koassistant_chats.lua", dir .. "koassistant_cache.lua",
+        dir .. "koassistant_pinned.lua" })
+    local got = {}
+    for _idx, copy in ipairs(copies[dir .. "koassistant_chats.lua"]) do got[copy:sub(#dir + 1)] = true end
+    for i, name in ipairs(names) do TestRunner:assertEqual(got[name], (i >= 3 and i <= 8) or nil, name) end
+    TestRunner:assertEqual(copies[dir .. "koassistant_cache.lua"], nil)
+    TestRunner:assertEqual(next(BookSync._copiesOf({ ROOT .. "/none.sdr/koassistant_chats.lua" })), nil, "a book without a folder")
+end)
+
 os.execute("rm -rf '" .. ROOT .. "'")
 os.time = time -- luacheck: ignore 122
 BookSync.books, BookSync.codeOf, _G.G_reader_settings = books, codeOf, saved_settings

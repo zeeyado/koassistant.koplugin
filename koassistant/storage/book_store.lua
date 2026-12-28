@@ -468,6 +468,11 @@ function BookStore.writeChats(document_path, chats)
     return true
 end
 
+--- The chats in a copy of such a file (BookSync.takeCopies); nil when it cannot be read.
+function BookStore.chatsIn(file)
+    return readKeyFile(file, "chats")
+end
+
 function BookStore.hasChatsFile(document_path)
     local file = BookStore.pathFor(document_path, BookStore.CHATS_FILE)
     return file ~= nil and lfs.attributes(file, "mode") == "file"

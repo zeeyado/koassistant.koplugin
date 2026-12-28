@@ -1327,6 +1327,15 @@ function Notebook.bring(document_path, text, merge, before)
     return true
 end
 
+--- The entries of a copy of a book's notebook that a file sync put aside (BookSync.takeCopies)
+--- join the notebook's.
+--- @param file string the copy
+--- @return boolean whether they are there
+function Notebook.take(document_path, file)
+    local text = wholeText(file)
+    return text ~= nil and Notebook.bring(document_path, text, true, function() end)
+end
+
 --- Delete a book's notebook and what points to it (the caller writes KOReader's settings,
 --- which have the index, to the disk).
 function Notebook.remove(document_path)

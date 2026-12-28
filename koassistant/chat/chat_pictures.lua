@@ -183,6 +183,15 @@ function ChatPictures.settle(path, brought, before)
     return true
 end
 
+--- Pictures of the same book from a copy of its file (BookSync.takeCopies), once the
+--- chats are there.
+--- @return boolean  whether all of them are in the book's file now
+function ChatPictures.join(path, other)
+    if not ChatPictures.settle(path, other, function() end) then return false end
+    local file = fileOf(path)
+    return covers(other, file and read(file) or {})
+end
+
 -- Puts pictures into the book's file as this chat's, and marks the records of
 -- the ones that are in it
 local function keep(path, chat_id, records)

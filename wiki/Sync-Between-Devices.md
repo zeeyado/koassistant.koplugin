@@ -2,6 +2,8 @@
 
 Your chats, X-Rays and other saved results on each of your e-readers, phones and computers, through a folder in your own cloud. What you paid an AI for on one device, you do not pay for again on the next. There is no KOAssistant server and no account with us: KOReader's own Cloud storage carries the files, and the folder is yours. The same folder can hold your [backups](Backups-and-Updates#backups-in-the-cloud-folder), with or without a sync.
 
+An app such as Syncthing already keeps your book folders the same on your devices? Then you need none of this: see [With a file sync of your own](#with-a-file-sync-of-your-own-such-as-syncthing).
+
 ## What it needs
 
 - **KOReader 2026.07 or newer**, with its **Cloud storage** plugin on (it is, unless you turned it off in KOReader's Plugin management).
@@ -102,6 +104,19 @@ What each step means for the other devices:
 | Delete a book in KOReader | Its chats and results go with it. If you put the same file back, open it and sync, they return | Nothing |
 
 The choice of the folder is never in a backup, so a restored device does not start to sync by itself.
+
+## With a file sync of your own, such as Syncthing
+
+What KOAssistant keeps for a book lies in the book's `.sdr` folder, beside KOReader's own files. If an app carries your books **with their `.sdr` folders** from device to device, that data travels along, and there is nothing to set.
+
+- **What travels:** the book's chats and their pictures, its X-Rays with the earlier versions, its saved results and pinned answers, the names you corrected, its own settings, and its notebook if it is saved with the book.
+- **What does not:** general and library chats, groups, and all other settings. They are in KOReader's settings folder, and that one belongs to each device. A [backup](#backup-restore-and-reset-beside-a-sync) brings them over.
+- **Books on a new device** show their chats and results as soon as you open them. The lists of all books (Chat History, the saved results) have a book once you opened it on that device, or all at once after **Settings → Backup, Sync & Reset → Data Indexes → Rebuild Data Indexes** ([Data indexes](Backups-and-Updates#data-indexes)).
+- **You used the same book on two devices before the app ran?** Of a file that changed on both, such an app keeps one version and puts the other beside it, with "conflict" in its name. KOAssistant joins the two when you open the book, by the rules [above](#work-on-two-devices-before-they-synced), and removes the extra file. Nothing is lost; only a chat you had deleted on one of them may be back. For the book's own settings the version the app kept counts.
+- **Let the app finish** before you open a book on the other device.
+- **Another place for the `.sdr` folders** (KOReader's Book metadata location): the app has to carry that folder. It works best beside the books; in KOReader's settings folder they are found by the book's path, which is seldom the same on two devices.
+
+Use one of the two for your books, such an app or the cloud folder. With both, a chat you deleted may come back.
 
 ## Privacy
 

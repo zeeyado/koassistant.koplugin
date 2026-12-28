@@ -24,7 +24,8 @@ story guide is made anew from its file on each device.
 
 A backup holds the same parts as the same records, with the X-Ray's earlier
 versions as one more, and brings them back through the same writers ("In a
-backup", below; restore.lua).
+backup", below; restore.lua). So does what an app that syncs whole files puts aside
+("The copies a file sync puts aside").
 
 @module koassistant.storage.book_sync
 ]]
@@ -289,6 +290,14 @@ local function further(a, b)
     return (tonumber(a.timestamp) or 0) >= (tonumber(b.timestamp) or 0)
 end
 
+-- What a store is read from: nil and true = its own file; the copy of it that a file sync
+-- put aside; false = nothing, another one's copy is read (takeCopies)
+local function sourceOf(ctx, file)
+    if not ctx.copy then return nil, true end
+    if ctx.copy.of == file then return ctx.copy.file, true end
+    return nil, false
+end
+
 -- Chats: a record is the chat as it is stored, without its place
 
 Parts.chats = {}
@@ -300,8 +309,13 @@ function Parts.chats.files(path)
 end
 
 function Parts.chats.read(ctx)
-    local records = {}
-    for id, chat in pairs(require("koassistant.chat.chat_history_manager"):new():readStore(ctx.path)) do
+    local records, chats = {}, nil
+    if ctx.copy then
+        chats = require("koassistant.storage.book_store").chatsIn(ctx.copy.file) or {}
+    else
+        chats = require("koassistant.chat.chat_history_manager"):new():readStore(ctx.path)
+    end
+    for id, chat in pairs(chats) do
         records[id] = rewrite(chat, to_tokens)
         records[id].document_path = nil
     end
@@ -420,14 +434,19 @@ end
 
 function Parts.results.read(ctx)
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local records = {}
-    for _idx, pin in ipairs(require("koassistant.artifacts.pinned_manager").getPinnedForDocument(ctx.path)) do
+    local PinnedManager = require("koassistant.artifacts.pinned_manager")
+    local records, files = {}, Parts.results.files(ctx.path)
+    local copy, looks = sourceOf(ctx, files[1])
+    local pins = copy and (PinnedManager.readFile(copy) or {})
+        or looks and PinnedManager.getPinnedForDocument(ctx.path) or {}
+    for _idx, pin in ipairs(pins) do
         local record = rewrite(pin, to_tokens)
         record.document_path = nil
         if type(pin.id) == "string" and pin.id ~= "" then records["p:" .. pin.id] = record end
     end
     if STORE_CODES[ctx.path] then return records end
-    local entries = ActionCache.allEntries(ctx.path)
+    copy, looks = sourceOf(ctx, files[2])
+    local entries = looks and ActionCache.allEntries(ctx.path, copy) or {}
     local live = entries[ActionCache.XRAY_CACHE_KEY] or entries.xray
     entries[ActionCache.XRAY_CACHE_KEY], entries.xray = nil, nil
     if ActionCache.isStoryGuide(live) then
@@ -441,7 +460,8 @@ function Parts.results.read(ctx)
         if type(entry) == "table" and entry.result then records["r:" .. key] = rewrite(entry, to_tokens) end
     end
     local lists = nameLists()
-    for name, entry in pairs(ActionCache.getUserAliases(ctx.path)) do
+    copy, looks = sourceOf(ctx, files[3])
+    for name, entry in pairs(looks and ActionCache.getUserAliases(ctx.path, copy) or {}) do
         if lists[name] then
             for _idx, element in ipairs(entry) do
                 records["l:" .. name .. ":" .. fingerprint(element)] = { value = element }
@@ -641,7 +661,7 @@ local function listPart(id, ways)
     end
     function kind.read(ctx)
         if STORE_CODES[ctx.path] then return {} end
-        local rungs = call("get", ctx.path)
+        local rungs = call("get", ctx.path, ctx.copy and ctx.copy.file)
         for _idx, rung in ipairs(rungs) do
             if require("koassistant.artifacts.action_cache").isStoryGuide(rung) then ctx.left[id] = true end
         end
@@ -999,7 +1019,7 @@ end
 ---   has, and an X-Ray that goes is kept among the earlier versions. ui, features,
 ---   xray = for the part "versions", the X-Ray the backup has of the book,
 ---   before(files) = called before those files are written, when there is something new
---- @return boolean whether it was saved
+--- @return boolean whether it was saved, table { [id] = record, or false: taken out } what was new
 function BookSync.restore(path, part, records, opts)
     local kind = Parts[part]
     local ctx = { path = path, ui = opts.ui, features = opts.features, from_backup = true,
@@ -1018,11 +1038,115 @@ function BookSync.restore(path, part, records, opts)
             end
         end
     end
-    if next(changes) == nil then return true end
+    if next(changes) == nil then return true, changes end
     if opts.before then opts.before(filesOf(path, part)) end
-    return kind.apply(ctx, changes) == true
+    return kind.apply(ctx, changes) == true, changes
+end
+
+-- ── The copies a file sync puts aside ────────────────────────────────────────
+
+-- Syncthing, Nextcloud's app, Dropbox and the like carry whole files. Of one that was
+-- changed on two devices they keep one and put the other beside it, on every device, under
+-- a name with "conflict" in it: koassistant_chats.sync-conflict-20261228-170312-ABCDEFG.lua
+-- (Dropbox writes it in the reader's language: "conflit", "Konflikt")
+
+-- @param files table paths of files of ours, all in one folder
+-- @return table { [file] = the copies of it, in the order of their names }
+local function copiesOf(files)
+    local dir, out = files[1] and files[1]:match("^(.*)/"), {}
+    if not dir or lfs.attributes(dir, "mode") ~= "directory" then return out end
+    for name in lfs.dir(dir) do
+        for _idx, file in ipairs(name:lower():find("[ck]onfli[ck]?t") and files or {}) do
+            local stem, ending = file:match("([^/]+)(%.%w+)$")
+            if name:sub(1, #stem) == stem and name:sub(-#ending) == ending then
+                out[file] = out[file] or {}
+                table.insert(out[file], dir .. "/" .. name)
+            end
+        end
+    end
+    for _file, copies in pairs(out) do table.sort(copies) end
+    return out
+end
+
+-- One of them joined with what the book has, as two devices' that never synced.
+-- @param came table { chat = n, result = n } what came is counted into it
+-- @return boolean whether all that is in it is there now
+local function takeCopy(path, part, file, copy, opts, came)
+    local kind = Parts[part]
+    if broken(copy) or broken(file) then return false end
+    if kind.inUse and select(2, kind.inUse(path)) then return false end
+    local theirs = kind.read({ path = path, ui = opts.ui, left = {}, copy = { of = file, file = copy } })
+    local how = { merge = true, ui = opts.ui, features = opts.features }
+    if theirs[XRAY] then
+        -- (a story guide lets no other X-Ray in: the copy waits until it is gone)
+        local ActionCache = require("koassistant.artifacts.action_cache")
+        if ActionCache.isStoryGuide(ActionCache.getXrayCache(path)) then return false end
+    end
+    local saved, new = BookSync.restore(path, part, theirs, how)
+    if saved and theirs[XRAY] then
+        -- (where the book's own X-Ray goes further, this one is among the earlier versions)
+        saved = BookSync.restore(path, "versions", {}, { merge = true, xray = theirs[XRAY], ui = opts.ui,
+            features = opts.features })
+    end
+    if not saved then return false end
+    -- (looked at once more: only then the copy goes)
+    local _saved, missing = BookSync.restore(path, part, theirs, how)
+    for id, record in pairs(new) do
+        local thing = record and not missing[id] and BookSync.thing(part, id)
+        if thing then came[thing] = (came[thing] or 0) + 1 end
+    end
+    return next(missing) == nil
+end
+
+--- What lies in such copies beside a book joins what the book has: nothing of either side is
+--- lost, and a copy goes once all of it is there. One that cannot be read yet, or that is
+--- about something in use, waits for the next time.
+--- @param opts table { ui, features }
+--- @return table|nil { chat = n, result = n } what came; nil = there was no copy
+function BookSync.takeCopies(path, opts)
+    local files, ways, came = {}, {}, {}
+    local function add(file, way)
+        if file then files[#files + 1], ways[file] = file, way end
+    end
+    local pathFor = require("koassistant.storage.book_store").pathFor
+    local ChatPictures = require("koassistant.chat.chat_pictures")
+    local Notebook = require("koassistant.chat.notebook")
+    for _idx, part in ipairs({ "chats", "ahead", "results", "versions" }) do
+        for _jdx, own in ipairs(Parts[part].files(path)) do
+            add(own, function(copy) return takeCopy(path, part, own, copy, opts, came) end)
+        end
+        if part == "chats" then
+            local own = pathFor(path, ChatPictures.FILE)
+            add(own, function(copy)
+                local pictures = not broken(own) and readTable(copy)
+                return pictures and ChatPictures.join(path, pictures)
+            end)
+        end
+    end
+    -- (one in a folder of the reader's own is theirs to look after)
+    local notebook = Notebook.getPath(path)
+    if notebook and notebook == pathFor(path, notebook:match("[^/]+$")) then
+        add(notebook, function(copy) return Notebook.take(path, copy) end)
+    end
+    -- What each device finds again by itself: nothing of the reader's is in it
+    for _idx, entry in ipairs(require("koassistant.storage.storage_registry").byLocation("sidecar_file")) do
+        if entry.rebuildable then add(pathFor(path, entry.ref), function() return true end) end
+    end
+    local copies = copiesOf(files)
+    if next(copies) == nil then return nil end
+    for _idx, file in ipairs(files) do
+        for _jdx, copy in ipairs(copies[file] or {}) do
+            if ways[file](copy) then
+                os.remove(copy)
+            else
+                logger.dbg("KOAssistant: a file sync's copy waits for the next time:", file:match("[^/]+$"))
+            end
+        end
+    end
+    return came
 end
 
 BookSync._parts = Parts  -- (the tests: what each kind does with a record changed on both sides)
+BookSync._copiesOf = copiesOf
 
 return BookSync

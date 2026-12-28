@@ -463,7 +463,10 @@ function AskGPT:init()
       end)
       -- What another device has for this book (before an X-Ray update by itself is due)
       UIManager:scheduleIn(3, function()
-        if self.ui and self.ui.document and self.ui.document.file == heal_file then self:_syncBookByItself(heal_file) end
+        if self.ui and self.ui.document and self.ui.document.file == heal_file then
+          self:_takeCopies(heal_file)
+          self:_syncBookByItself(heal_file)
+        end
       end)
     end
   end
@@ -17618,6 +17621,22 @@ function AskGPT:_syncBookByItself(file)
   local features = self.settings:readSetting("features") or {}
   if features.cloud_sync_auto ~= true then return end
   require("koassistant.storage.cloud_sync").sync(self, { path = file, quiet = true })
+end
+
+--- An app that syncs whole files (Syncthing and the like) put a second version of a
+--- file of ours beside the open book, because two devices had changed it: what is in
+--- it joins what the book has.
+function AskGPT:_takeCopies(file)
+  local ok, came = pcall(function()
+    return require("koassistant.storage.book_sync").takeCopies(file,
+      { ui = self.ui, features = self.settings:readSetting("features") or {} })
+  end)
+  if not ok then
+    logger.warn("KOAssistant: the copies of a file sync could not be taken:", came)
+  elseif came then
+    self:afterSync({ [file] = true })
+    require("koassistant.storage.cloud_sync").noticeOf(came)
+  end
 end
 
 --- A sync has ended.

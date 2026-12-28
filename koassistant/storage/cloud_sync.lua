@@ -548,6 +548,13 @@ local function counted(things)
     return #out > 0 and table.concat(out, "\n") or nil
 end
 
+--- What came, in one line that goes by itself: nobody waited for it.
+--- @param came table { chat = n, result = n }
+function CloudSync.noticeOf(came)
+    local text = counted(came)
+    if text then notice(_("Received from your other devices:") .. " " .. text:gsub("• ", ""):gsub("\n", ", ")) end
+end
+
 --- A sync's end in words.
 --- @param report table CloudSync.run's
 --- @return string
@@ -757,8 +764,7 @@ local function start(plugin, folder, provider, account, opts)
                 say(T(_("Sync between devices\n\n%1"), CloudSync.reason(report.why)))
             end
         else
-            local came = counted(report.came)
-            if came then notice(_("Received from your other devices:") .. " " .. came:gsub("• ", ""):gsub("\n", ", ")) end
+            CloudSync.noticeOf(report.came)
         end
         local next_one = after
         after = nil

@@ -152,7 +152,7 @@ Chats sit in three places: **book chats** next to the book, in the `.sdr` folder
 
 **Deleting a book** in KOReader's file manager deletes its KOAssistant data with it: chat history, saved artifacts, pinned artifacts, Book Settings, X-Ray search terms and a sidecar notebook, as KOReader deletes a book's settings, highlights and notes. General and library chats and pins are unaffected; central and custom-folder notebooks survive. KOReader's own **Reset** on a book (file browser long-press → Reset) clears KOReader's reading position, highlights and settings and no longer touches KOAssistant's chats, artifacts or per-book settings.
 
-**On several devices.** [Sync Between Devices](Sync-Between-Devices) keeps the chats the same on all your devices, through a folder in your own cloud. A chat you go on with in two places before they synced is kept as two chats; one you delete goes from the other devices too.
+**On several devices.** [Sync Between Devices](Sync-Between-Devices) keeps the chats the same on all your devices, through a folder in your own cloud. A chat you go on with in two places before they synced is kept as two chats; one you delete goes from the other devices too. An app that syncs your book folders, such as Syncthing, carries them as well ([how that works](Sync-Between-Devices#with-a-file-sync-of-your-own-such-as-syncthing)).
 
 **Storage modes.** All three of KOReader's metadata storage modes work: "Book folder" (`.sdr` folders beside the books, the default), "KOReader settings folder" (centralized), and "Hash-based". Every per-book file (chats, Book Settings, saved results, notebook, pins, X-Ray search terms) follows the mode, and switching modes moves the files on first access.
 

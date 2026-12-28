@@ -191,9 +191,10 @@ end
 
 --- Load cache from file
 --- @param document_path string The document file path
+--- @param copy string|nil read this copy of the file instead (BookSync.takeCopies)
 --- @return table cache The cache table (empty if not found)
-local function loadCache(document_path)
-    local path = ActionCache.getPath(document_path)
+local function loadCache(document_path, copy)
+    local path = copy or ActionCache.getPath(document_path)
     if not path then return {} end
 
     local attr = lfs.attributes(path)
@@ -611,9 +612,10 @@ end
 
 --- Every entry a book has, as it is stored (the sync between devices reads
 --- them all; a list or a run asks for the one it needs).
+--- @param copy string|nil the ones in this copy of its file instead
 --- @return table { [key] = entry }
-function ActionCache.allEntries(document_path)
-    return loadCache(document_path)
+function ActionCache.allEntries(document_path, copy)
+    return loadCache(document_path, copy)
 end
 
 --- Entries another device made (sync), each written as it is and all in one
@@ -1340,9 +1342,10 @@ end
 --- Format: { [item_name] = { add = { ... }, ignore = { ... } } }
 --- Backward compatible with old format { [item_name] = { "alias1", "alias2" } }
 --- @param document_path string The document file path
+--- @param copy string|nil read this copy of the file instead
 --- @return table aliases Mapping of item name → { add = {...}, ignore = {...} }
-function ActionCache.getUserAliases(document_path)
-    local path = ActionCache.getUserAliasesPath(document_path)
+function ActionCache.getUserAliases(document_path, copy)
+    local path = copy or ActionCache.getUserAliasesPath(document_path)
     if not path then return {} end
 
     local attr = lfs.attributes(path)
@@ -2364,9 +2367,10 @@ end
 
 --- Load the checkpoint ring for a book (newest first).
 --- @param document_path string The document file path
+--- @param copy string|nil read this copy of the file instead
 --- @return table Array of { progress_decimal, progress_page, timestamp, archived_at, result }
-function ActionCache.getXrayCheckpoints(document_path)
-    local path = ActionCache.getXrayCheckpointsPath(document_path)
+function ActionCache.getXrayCheckpoints(document_path, copy)
+    local path = copy or ActionCache.getXrayCheckpointsPath(document_path)
     if not path then return {} end
 
     local attr = lfs.attributes(path)
@@ -2614,9 +2618,10 @@ end
 
 --- Load the ladder for a book, ascending by progress.
 --- @param document_path string The document file path
+--- @param copy string|nil read this copy of the file instead
 --- @return table Array of checkpoint-shaped rung entries (CHECKPOINT_COPY_FIELDS)
-function ActionCache.getXrayLadder(document_path)
-    local path = ActionCache.getXrayLadderPath(document_path)
+function ActionCache.getXrayLadder(document_path, copy)
+    local path = copy or ActionCache.getXrayLadderPath(document_path)
     if not path then return {} end
 
     local attr = lfs.attributes(path)
