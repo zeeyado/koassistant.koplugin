@@ -31,6 +31,19 @@ local _ = require("koassistant.core.gettext")
 
 local Migrations = {}
 
+-- What a run writes on its own copy of the settings and is no setting. Until v0.16.0 that copy WAS the
+-- stored table, so the next setting that was saved put all of it into the file, and nothing ever took it
+-- out: a word went out with the sentence around a word of another book, and where new chats are not saved
+-- by themselves a chat that was not saved said Autosaved (B1162). Never a name the settings schema has.
+Migrations.RUN_STATE = {
+  "is_general_context", "is_book_context", "is_library_context", "is_multi_book_context",
+  "book_metadata", "book_context", "books_info", "selection_data",
+  "dictionary_context", "_original_context", "_original_context_mode",
+  "chat_saved", "storage_key", "expanded_from_skip",
+  "compact_view", "dictionary_view", "translate_view", "simple_view", "minimal_buttons",
+  "is_full_page_translate", "translate_hide_quote", "vocab_word_auto_added", "loading_action_name",
+}
+
 --- Run the one-time feature migrations against a persisted features table.
 --- @param features table decoded features table (never nil)
 --- @return boolean needs_save true when anything changed
@@ -66,22 +79,17 @@ function Migrations.run(features)
     end
   end
 
-  -- Clean up transient flags that should never be persisted
-  -- These are set at runtime for dictionary lookups but should not be saved
-  if features.compact_view ~= nil then
-    features.compact_view = nil
-    needs_save = true
-    logger.info("KOAssistant: Cleaned up stray compact_view flag")
+  -- What one run of an old version left here (at every start: no stamp)
+  local left = 0
+  for _idx, k in ipairs(Migrations.RUN_STATE) do
+    if features[k] ~= nil then
+      features[k] = nil
+      left = left + 1
+    end
   end
-  if features.dictionary_view ~= nil then
-    features.dictionary_view = nil
+  if left > 0 then
     needs_save = true
-    logger.info("KOAssistant: Cleaned up stray dictionary_view flag")
-  end
-  if features.minimal_buttons ~= nil then
-    features.minimal_buttons = nil
-    needs_save = true
-    logger.info("KOAssistant: Cleaned up stray minimal_buttons flag")
+    logger.info("KOAssistant: Took what one run had left out of the settings:", left, "keys")
   end
 
   -- ONE-TIME migration to new behavior system (v0.6+)

@@ -430,6 +430,90 @@ TestRunner:test("translate_to migrates; stray transient view flags removed", fun
     TestRunner:assertEqual(f.minimal_buttons, nil)
 end)
 
+-- B1162. Until v0.16.0 the table a run wrote on was the stored one: the file of a
+-- reader from then still has one run in it.
+local function oneRunLeft()
+    local f = v020Fixture()
+    for _idx, k in ipairs(Migrations.RUN_STATE) do f[k] = true end
+    f.dictionary_context = "An old sentence of another book with >>>word<<< in it."
+    f.book_metadata = { title = "Another Book", author = "A. Writer" }
+    f.storage_key = "__SKIP__"
+    -- settings whose names stand beside them
+    f.dictionary_context_mode, f.dictionary_context_chars = "paragraph", 80
+    f.auto_save_all_chats, f.auto_save_chats = false, true
+    f.hide_highlighted_text = true
+    return f
+end
+
+TestRunner:test("what one run of an old version left in the settings goes, the settings beside it stay", function()
+    local f = oneRunLeft()
+    Migrations.run(f)
+    for _idx, k in ipairs(Migrations.RUN_STATE) do
+        TestRunner:assertEqual(f[k], nil, k .. " is taken out")
+    end
+    TestRunner:assertEqual(f.dictionary_context_mode, "paragraph")
+    TestRunner:assertEqual(f.dictionary_context_chars, 80)
+    TestRunner:assertEqual(f.auto_save_all_chats, false)
+    TestRunner:assertEqual(f.auto_save_chats, true)
+    TestRunner:assertEqual(f.hide_highlighted_text, true)
+    TestRunner:assertEqual(Migrations.run(f), false, "a second start finds nothing to do")
+    -- one key alone is written back too, with every stamp there already
+    f.chat_saved = true
+    TestRunner:assertEqual(Migrations.run(f), true, "the file is written")
+    TestRunner:assertEqual(f.chat_saved, nil)
+end)
+
+-- (the hand-off as it runs: the start's clean-up, then main.lua's merge of the settings into
+-- what a run goes by)
+TestRunner:test("an old settings file: no sentence and no 'saved' of an old run reaches the next one", function()
+    local fh = assert(io.open("main.lua", "r"))
+    local main = fh:read("*a")
+    fh:close()
+    local from = assert(main:find("\nlocal function putSettings(into, features)\n", 1, true), "the one merge of the settings")
+    local upto = assert(main:find("\nend\n", from, true))
+    local putSettings = assert((loadstring or load)("local config_file_defaults = { features = {} }\n"
+        .. main:sub(from + 1, upto + 4) .. "return putSettings"))()
+    local function start(clean)
+        local f, into = oneRunLeft(), {}
+        if clean then Migrations.run(f) end
+        putSettings(into, f)
+        return into
+    end
+    -- (the control: without the clean-up the merge takes them along)
+    TestRunner:assertEqual(start(false).chat_saved, true, "the merge alone lets it through")
+    local into = start(true)
+    for _idx, k in ipairs(Migrations.RUN_STATE) do
+        TestRunner:assertEqual(into[k], nil, k .. " does not reach a run")
+    end
+    TestRunner:assertEqual(into.auto_save_all_chats, false, "a setting does")
+end)
+
+TestRunner:test("the list of what is no setting: all the merge leaves alone is on it, and nothing the settings have", function()
+    local function source(path)
+        local fh = assert(io.open(path, "r"))
+        local text = fh:read("*a")
+        fh:close()
+        return text
+    end
+    local on = {}
+    for _idx, k in ipairs(Migrations.RUN_STATE) do on[k] = true end
+    local block = assert(source("main.lua"):match("\n  local runtime_only_keys = (%b{})"), "the merge's list")
+    local count = 0
+    for k in block:gmatch("([%w_]+) = true") do
+        count = count + 1
+        TestRunner:assertTrue(on[k], k .. ", which the merge never takes from the settings, is cleared from them")
+    end
+    TestRunner:assertTrue(count >= 11, "the merge's list was read")
+    -- (the merge does take these along, and a run reads them: a word's sentence, whether a chat is saved)
+    for _idx, k in ipairs({ "dictionary_context", "_original_context", "chat_saved", "storage_key", "expanded_from_skip" }) do
+        TestRunner:assertTrue(on[k], k .. " is cleared from the settings")
+    end
+    local schema = source("koassistant/ui/settings_schema.lua")
+    for k in pairs(on) do
+        TestRunner:assertEqual(schema:find("[\"%.]" .. k .. "\""), nil, k .. " is no setting")
+    end
+end)
+
 TestRunner:test("translate_to never clobbers an existing translation_language", function()
     local f = v020Fixture()
     f.translate_to = "French"  -- fixture already has translation_language = "German"
