@@ -595,5 +595,24 @@ TestRunner:test("the provider tables of the wiki and the README list every built
     TestRunner:assertEqual(table.concat(problems, "\n      "), "", "provider tables")
 end)
 
+TestRunner:test("the number of providers the README and the wiki name is the number there are", function()
+    -- (OpenAI with a ChatGPT plan has an id of its own and is OpenAI all the same, as the README says)
+    local there = #ModelLists.getAllProviders() - 1
+    local problems = {}
+    local function check(rel, text)
+        local found = 0
+        for _idx, pattern in ipairs({ "(%d+) built%-in providers", "All (%d+) providers" }) do
+            for n in text:gmatch(pattern) do
+                found = found + 1
+                if tonumber(n) ~= there then problems[#problems + 1] = rel .. ": " .. n end
+            end
+        end
+        return found
+    end
+    TestRunner:assertTrue(check("README.md", readme) >= 3, "the README names the number in three places")
+    for _idx, name in ipairs(pages) do check(name, page_text[name]) end
+    TestRunner:assertEqual(table.concat(problems, ", "), "", "there are " .. there)
+end)
+
 TestRunner:summary()
 return TestRunner.failed == 0

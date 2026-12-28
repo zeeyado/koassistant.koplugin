@@ -10,169 +10,302 @@
 
 <div align="center">
 
-**[Install](#quick-setup)** · [Features](#features-and-capabilities) · [Privacy](#privacy-at-a-glance) · [AI providers](#supported-providers) · [Help](#getting-help) · **[Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki)**
+**[Install](#quick-setup)** · [Features](#features) · [Privacy](#privacy-at-a-glance) · [AI providers](#supported-providers) · [Help](#getting-help) · **[Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki)**
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/tour_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/tour_phone.webp">
-    <img src="screenshots/readme/trio.webp" alt="Three e-readers: a selected passage is explained in a small popup under it; an underlined name is tapped, its card opens, then its full entry, the list of characters and the page again; an Arabic sentence is translated in place">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/top_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/top_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/top_phone.webp">
+    <img src="screenshots/readme/top.webp" alt="Three e-readers side by side, each going through three examples: a passage explained in a small popup, a name with its X-Ray card, its entry and its chapters, a sentence translated in place; a chat with a follow-up, the X-Ray browser, an image generated from a passage and then changed; a word in KOReader's dictionary and in the AI dictionary, a recap and a quiz, and a drawing selected on the image of a page and explained">
   </picture>
 </p>
 
-## Features and capabilities
+## Features
 
-Tap a line to see it in action.
+Each line opens to a short description with pictures.
 
-#### While reading
+<details>
+<summary><b>Selected text</b>: explained, summarized, analyzed or asked about</summary>
 
-<details name="how" open>
-<summary><b>Discuss a passage</b>: questions and follow-ups about the selected text</summary>
+- [Highlight menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat): explain, define, summarize, analyze or connect the selected text, or ask a question about it.
+- Short answers open in a [small popup](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#minimal-popup) beside the selection, longer ones in a [chat window](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) with replies.
+- A [long press](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#a-long-press-on-an-action) on a button has options for one run, such as a quick answer or another model.
+- The same menu works on text [selected in a window](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#selecting-text-in-a-window): an answer, a footnote or a dictionary entry.
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-ask-a-passage_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-ask-a-passage_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-ask-a-passage_phone.webp">
-    <img src="screenshots/readme/how-ask-a-passage.webp" alt="Text is selected, Chat/Action tapped and a question typed; a formatted answer arrives, then a reply and its answer">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-selected-text_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-selected-text_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-selected-text_phone.webp">
+    <img src="screenshots/readme/how-selected-text.webp" alt="Three e-readers: a line in dialect is explained in a small popup under it; an old passage is put into plain words; a typed request is answered with a table">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">Contexts and Chat</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows">Chat Windows</a></sub>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-selected-text_phone.webp">
+    <img src="screenshots/readme/sheet-selected-text.webp" alt="The highlight menu, the menu of a long press on one of its buttons, and the choice of how much text goes along">
+  </picture>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Explain a passage</b>: a short explanation under the selection</summary>
+<details>
+<summary><b>Dictionary</b>: KOReader's own or an AI's, in a small popup</summary>
+
+- [KOReader's dictionaries](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup) in the small popup: offline, with the buttons of KOReader's own window.
+- [AI dictionary](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation): the meaning of a word in its sentence, in any language.
+- [Without a menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#dictionary-bypass): a selected word opens its entry directly.
+- Entries can be kept as notes on their words and exported for [Anki](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export#export-saved-answers-for-anki).
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-explain_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-explain_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-explain_phone.webp">
-    <img src="screenshots/readme/how-explain.webp" alt="A line in dialect is selected, Quick Explain tapped, and the explanation opens under it">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-dictionary_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-dictionary_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-dictionary_phone.webp">
+    <img src="screenshots/readme/how-dictionary.webp" alt="Three e-readers: a rare word in KOReader's own dictionary, with a row of buttons; a German and an English dialect word, each with its meaning in the sentence; an Arabic word explained in English">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">Contexts and Chat</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#minimal-popup">Minimal Popup</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Save an answer as a note</b>: kept with the passage it is about</summary>
+<details>
+<summary><b>Translation</b>: a sentence in place, or the whole page</summary>
+
+- By an AI model or by [Google Translate](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-with-google-instead-of-ai), which needs no key.
+- [Translate Page](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-page) from the Quick Actions panel or by a gesture.
+- [Without a menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#highlight-bypass): a selected sentence is translated directly.
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-keep-a-note_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-keep-a-note_phone.webp">
-    <img src="screenshots/readme/how-keep-a-note.webp" alt="The plus in the popup is tapped, and later a tap on the passage shows the answer again">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translation_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translation_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-translation_phone.webp">
+    <img src="screenshots/readme/how-translation.webp" alt="Three e-readers: an Arabic and a Chinese sentence are translated in a small popup beside them; a German sentence is translated by Google Translate; a whole Chinese page is translated from the Quick Actions panel">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#save-to-note">Save to Note</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export">Conversations, Notebooks and Export</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Select from Page Image</b>: charts, tables, formulas and scanned pages</summary>
+<details>
+<summary><b>Select from Page Image</b>: charts, tables, formulas, drawings and scanned pages</summary>
+
+- A tap takes what is under it: a chart, a table, a formula, a drawing or a word. A frame takes anything else.
+- Explained, looked up, translated, copied or asked about. Works on scanned pages, where KOReader has no text to select.
+- For AI models that read images. In the wiki: [Select from Page Image](wiki/Select-from-Page-Image.md)
+
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-select_phone.webp">
-    <img src="screenshots/readme/how-select.webp" alt="Select from Page Image is picked in the Quick Actions panel, a chart is tapped, Explain Figure picked, and the answer arrives">
+    <img src="screenshots/readme/how-select.webp" alt="Select from Page Image is picked in the Quick Actions panel, a drawing of the phases of the moon in an old manuscript is tapped, an action picked, and the answer arrives; then the same with a star atlas, a machine, a map and a chart">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="wiki/Select-from-Page-Image.md">Select from Page Image</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Generate an image</b>: of a passage, a character or a description</summary>
+<details>
+<summary><b>X-Ray</b>: characters, places and terms, underlined in the text</summary>
+
+- [Cards](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#marks-and-cards-while-you-read): a tap on an underlined name shows who or what it is; a second tap opens the full entry.
+- [Chapter appearances](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#chapter-appearances): where a name comes up, with every mention a tap away.
+- [Kept current](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#keeping-the-x-ray-current) while reading: it covers the pages read so far, and each update adds what is new.
+- In a [series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series), the books' X-Rays share what they know, and one page shows everybody in all of them.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-xray_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-xray_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-xray_phone.webp">
+    <img src="screenshots/readme/how-xray.webp" alt="Three e-readers: an underlined name is tapped, its card opens, then its full entry; the chapters a name appears in, its mentions in one of them, and one of these on its page; the X-Ray's categories, the list of characters, and Current State">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-xray_phone.webp">
+    <img src="screenshots/readme/sheet-xray.webp" alt="A character's connections to the others, the places of a book, and its ideas">
+  </picture>
+</p>
+</details>
+
+<details>
+<summary><b>Images</b>: generated from the text, changed on request, kept in a gallery</summary>
+
+- From a passage, an X-Ray entry or a description; style, shape and detail are set before.
+- An image can be [changed](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#changing-a-picture) by saying what should be different; every version is kept.
+- A character can have [one look](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#a-persons-look-in-every-picture) for every image of a book.
+- A [gallery](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#the-gallery) on the device, by book, person or style.
+
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-image_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-image_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-image_phone.webp">
-    <img src="screenshots/readme/how-image.webp" alt="A description of wind-bent trees is selected, Generate Image tapped and the style Woodcut picked; the image opens on the whole screen">
+    <img src="screenshots/readme/how-image.webp" alt="A description of wind-bent trees is selected, Generate Image tapped and a style picked; the image fills the screen, is changed in words to a winter scene, and both versions are kept">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation">Image Generation</a></sub>
 </p>
-</details>
-
-<details name="how">
-<summary><b>Tables and lists</b>: answers are formatted as they arrive</summary>
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-table_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-table_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-table_phone.webp">
-    <img src="screenshots/readme/how-table.webp" alt="A question asks for a table, and the answer arrives as a formatted table with a heading and a list">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-images_phone.webp">
+    <img src="screenshots/readme/sheet-images.webp" alt="The options for an image, an image with its versions, and the gallery">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#markdown-and-plain-text">Markdown and plain text</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#streaming">Streaming</a></sub>
 </p>
 </details>
 
-#### Dictionary and translation
+<details>
+<summary><b>Recaps, summaries and quizzes</b>: the story so far, a chapter, a whole book</summary>
 
-<details name="how">
-<summary><b>AI dictionary</b>: the meaning of a word in its sentence</summary>
+- [Recap](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions#recap): the story up to the current page.
+- [Summaries, analyses and discussion questions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions) for a section, a chapter or the whole book, an overview before reading, suggestions for what to read next.
+- [Quizzes](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions#quiz) with explanations, offered at the end of a chapter when that is turned on.
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-word-ai_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-word-ai_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-word-ai_phone.webp">
-    <img src="screenshots/readme/how-word-ai.webp" alt="A German, an Arabic and an English dialect word are selected in turn, and the meaning of each opens beside it">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-recap_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-recap_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-recap_phone.webp">
+    <img src="screenshots/readme/how-recap.webp" alt="Three e-readers: a recap of the story so far; the main points of a chapter; a quiz question with its answer and an explanation">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#dictionary-bypass">Dictionary bypass</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#dictionary-settings">Dictionary settings</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>KOReader's dictionaries</b>: offline, in the same small popup</summary>
+<details>
+<summary><b>Spoiler protection</b>: answers stay within the pages read so far</summary>
+
+- On by default; adjustable for all books, for one book or for one chat.
+- Covers chats, actions and the X-Ray. In the wiki: [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-word-dictionary_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-word-dictionary_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-word-dictionary_phone.webp">
-    <img src="screenshots/readme/how-word-dictionary.webp" alt="A rare word is selected and KOReader's own dictionary opens in the small popup">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-spoilers_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-spoilers_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-spoilers_phone.webp">
+    <img src="screenshots/readme/how-spoilers.webp" alt="Half way through a detective story a question is asked about the plot, and the answer gives nothing away">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup">KOReader's dictionary in the Minimal Popup</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Translate a sentence</b>: in place, by an AI model or by Google Translate</summary>
+<details>
+<summary><b>Chat</b>: about a passage, a book, the library or anything else</summary>
+
+- [Attachments](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#session-controls-chips): part of the book's text, the notebook, X-Ray entries, saved results, other chats, text files, images of a page.
+- [Web search, Text Search and reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools): current information from the web, the AI searching the text of the open book.
+- [Library](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#library-mode): how books compare, and what to read next.
+- [Background tasks](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#background-tasks): reading goes on while an answer is made.
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-sentence_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-sentence_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-translate-sentence_phone.webp">
-    <img src="screenshots/readme/how-translate-sentence.webp" alt="A German, an Arabic and a Chinese sentence are translated in turn, each in a small popup under it, then the German one by Google Translate">
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-chat_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-chat_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-chat_phone.webp">
+    <img src="screenshots/readme/how-chat.webp" alt="Text is selected, Chat/Action tapped and a question typed; a formatted answer arrives, then a reply and its answer">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translation">Translation</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-with-google-instead-of-ai">Google Translate</a></sub>
 </p>
-</details>
-
-<details name="how">
-<summary><b>Translate a page</b>: from the Quick Actions panel</summary>
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-page_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-translate-page_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-translate-page_phone.webp">
-    <img src="screenshots/readme/how-translate-page.webp" alt="A corner is tapped, Translate Page picked, and a Chinese page opens in English">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-chat_phone.webp">
+    <img src="screenshots/readme/sheet-chat.webp" alt="The chat input with its toolbar, the list of what can be attached, and the choice of text to include; on a wide screen also the settings of Text Search, a chat about the library, and the list of background tasks">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-page">Translate Page</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels">Setup, Gestures and Panels</a></sub>
 </p>
 </details>
 
-<details name="how">
-<summary><b>Languages</b>: answers in any language the model knows, menus in 26</summary>
+<details>
+<summary><b>Notes, notebooks and saved results</b>: kept with the book, searched and exported</summary>
+
+- [Save to Note](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#save-to-note): an answer becomes the note of its passage, and a tap on the passage shows it again.
+- A [notebook](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export#notebooks) for each book, in an Obsidian vault too; export for Anki.
+- One [browser](https://github.com/zeeyado/koassistant.koplugin/wiki/Artifacts-and-Caching) for the X-Rays, recaps, summaries and quizzes of every book.
+- [Chat history](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export#chat-history) with search, filters, tags and stars.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-note_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-note_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-note_phone.webp">
+    <img src="screenshots/readme/how-note.webp" alt="The plus in the small popup is tapped, and later a tap on the passage shows the answer again">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-results_phone.webp">
+    <img src="screenshots/readme/sheet-results.webp" alt="The books that have saved results, a book's notebook, and its chat history">
+  </picture>
+</p>
+</details>
+
+<details>
+<summary><b>Books, series and folders</b>: a page and settings for each</summary>
+
+- [Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub): one page per book with its saved results, chats, notebook and settings. [Folders](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub#folder-settings) have settings too.
+- [Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series): a series or a project, made by hand or kept in step with a folder or a collection.
+- [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode): a paper, a manual, a textbook or a word of one's own, so that the AI knows what it reads.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-series_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-series_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-series_phone.webp">
+    <img src="screenshots/readme/how-series.webp" alt="A folder is long-pressed in the file browser, New group from folder tapped and Series picked, and the page of the new group opens with its books in order">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-books_phone.webp">
+    <img src="screenshots/readme/sheet-books.webp" alt="The Book Hub of one book, the list of types, and the settings of a folder">
+  </picture>
+</p>
+</details>
+
+<details>
+<summary><b>Panels, gestures and menus</b>: Quick Actions, Quick Settings and panels of one's own</summary>
+
+- Any action, setting or page of the plugin can stand on a [panel](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#quick-panels), KOReader's own functions too.
+- Every panel, action and page can have a [gesture](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#gestures).
+- Every [menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#menus--buttons) can be arranged: which buttons it has, and in which order.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-panel_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-panel_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-panel_phone.webp">
+    <img src="screenshots/readme/how-panel.webp" alt="A corner is tapped, a panel with settings, actions and functions of KOReader's opens, and Toggle night mode turns the screen dark">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-panels_phone.webp">
+    <img src="screenshots/readme/sheet-panels.webp" alt="The Quick Actions panel, the Quick Settings panel, and the list of KOReader's functions for a panel">
+  </picture>
+</p>
+</details>
+
+<details>
+<summary><b>Custom actions and prompts</b>: with a model and settings of their own</summary>
+
+- [Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#creating-actions): new ones with a prompt, a model and a place in any menu, and [changes](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#tuning-built-in-actions) to the built-in ones.
+- [Behaviors and domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains): how the AI answers, and the field it answers from; a background note for one book.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-action_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-action_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-action_phone.webp">
+    <img src="screenshots/readme/how-action.webp" alt="In Manage Actions a new action gets a name, a prompt and a place in the highlight menu; then text is selected, its button tapped, and the answer arrives">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-actions_phone.webp">
+    <img src="screenshots/readme/sheet-actions.webp" alt="The list that arranges the highlight menu, the list of behaviors, and the choice of a domain and a type">
+  </picture>
+</p>
+</details>
+
+<details>
+<summary><b>Languages</b>: answers in any language, menus in 26</summary>
+
+- In the reader's language, the book's, or the one a question is written in; one chat can have [another](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#a-chats-own-language).
+- [Arabic, Hebrew](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#right-to-left-scripts) and other right-to-left scripts, in PDFs too. In the wiki: [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
+
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-languages_phone_still.webp">
@@ -180,206 +313,52 @@ Tap a line to see it in action.
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-languages_phone.webp">
     <img src="screenshots/readme/how-languages.webp" alt="Three e-readers with the menus and an explanation in Arabic, in Chinese and in Spanish">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Languages">Languages</a></sub>
-</p>
-</details>
-
-#### X-Ray, recaps and spoiler protection
-
-<details name="how">
-<summary><b>X-Ray</b>: characters, places and terms, underlined in the text</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-who-is-this_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-who-is-this_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-who-is-this_phone.webp">
-    <img src="screenshots/readme/how-who-is-this.webp" alt="An underlined name is tapped: its card opens, then its full entry; the way back leads through the list of characters and the X-Ray's menu to the page">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">Using X-Ray</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#marks-and-cards-while-you-read">Marks and cards while reading</a></sub>
-</p>
-</details>
-
-<details name="how">
-<summary><b>Every mention of a name</b>: listed by chapter, each one a tap away</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-mentions_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-mentions_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-mentions_phone.webp">
-    <img src="screenshots/readme/how-mentions.webp" alt="An X-Ray entry's chapters are listed, then its mentions in one chapter, then one of them on its page in the book">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#chapter-appearances">Chapter Appearances</a></sub>
-</p>
-</details>
-
-<details name="how">
-<summary><b>Spoiler protection</b>: answers stay within the pages read so far</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-no-spoilers_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-no-spoilers_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-no-spoilers_phone.webp">
-    <img src="screenshots/readme/how-no-spoilers.webp" alt="Half way through a detective story a question is asked about the plot, and the answer gives nothing away">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection">Spoiler Protection</a></sub>
-</p>
-</details>
-
-<details name="how">
-<summary><b>Recap</b>: the story up to the current page</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-recap_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-recap_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/how-recap_phone.webp">
-    <img src="screenshots/readme/how-recap.webp" alt="A corner is tapped, Recap picked, and a summary of the story so far arrives">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions#recap">Recap</a></sub>
-</p>
-</details>
-
-### All features
-
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_phone_still.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio2_still.webp">
-    <source media="(max-width: 600px)" srcset="screenshots/readme/trio2_phone.webp">
-    <img src="screenshots/readme/trio2.webp" alt="Three e-readers: a recap of the story so far; the list of characters in the book and one of them; a quiz question with its answer and an explanation">
-  </picture>
-</p>
-
-**While reading**
-
-- **[Highlight menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)**: translate, explain, define, summarize, analyze or connect the selected text, or ask a question about it. Short answers open in a small popup beside the selection, longer ones in a [chat window](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) with replies. The same menu works on text selected inside an answer, a footnote or a dictionary entry.
-- **[Select from Page Image](wiki/Select-from-Page-Image.md)**: pick a chart, a table, a formula or a word on a scanned page, to look up, translate, copy or ask about. For AI models that read images.
-- **[Dictionary and translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)**: an AI dictionary that takes the sentence into account, KOReader's own dictionaries in the same small popup, translation by an AI model or by Google Translate (no key needed), and lookups that open directly, without a menu.
-- **[Spoiler protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)**: on by default. Answers stay within the pages read so far; adjustable for all books, for one book or for one chat.
-- **[Image generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)**: an image of a passage, of a character or from a description, which can then be changed by saying what should be different, with a gallery on the device.
-
-**Books and series**
-
-- **[X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)**: a guide to the characters, places, ideas and terms up to the current page, updated while reading, with names underlined in the text.
-- **[Recaps, summaries and quizzes](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions)**: the story so far, a summary or an analysis of the document, an overview before reading, discussion questions, a quiz at the end of a chapter, suggestions for what to read next.
-- **[Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)**: a series or a project with a page and settings of its own, made by hand or kept in sync with a folder or a collection. The X-Rays in it share what they know, and one page shows everybody in all of its books.
-- **[Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode)**: a paper, an article, a manual, a textbook or a word of one's own, set for one text, a group, a folder or everything. The AI is told what it is, and papers have prompts and an X-Ray of their own.
-- **[Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub)**: one page per book with its saved results, chats, notebook, group and settings. A folder can have settings too, for every book in it.
-
-**Chat**
-
-- **[Chats](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)** about a passage, a book, the library (what to read next, how books compare) or anything else. Buttons under the text box set what goes along: web search, the book's text, attachments, spoiler protection.
-- **[Web search, Text Search and reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)**: current information from the web, the AI searching the text of the open book, reasoning set per model.
-- **[Notes and notebooks](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export)**: answers saved as notes on their passages, a notebook for each book, export for Anki, notebooks in an Obsidian vault.
-- **[Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)**: answers in any language the AI model knows, or in the language of the book. The interface is translated into 26 languages.
-
-**Customization and data**
-
-- **[Custom actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus)**: new actions with a prompt and a model of their own, changes to the built-in ones, and a choice of what stands in every menu. [Prompts, behaviors and domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains) set how the AI answers.
-- **[35 AI providers](#supported-providers)** with an API key, a ChatGPT plan or a model on a computer at home.
-- **[Privacy controls](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)**: highlights, notes, the notebook, the book's text, the library and reading habits are sent only with permission, given once, for a book or for all books.
-- **[Sync between devices](wiki/Sync-Between-Devices.md)**: the same chats, X-Rays and other saved results on every device, through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
-- **[Updates and backups](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates)**: updates with one tap, backup and restore.
-
-### More screenshots
-
-<details>
-<summary><b>Selected text</b>: the highlight menu, one-time options, what goes along</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-selection_phone.webp">
-    <img src="screenshots/readme/more-selection.webp" alt="The highlight menu, the menu of a long press on one of its buttons, and the choice of how much text goes along">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat">Highlight menu</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#a-long-press-on-an-action">Long press on a button</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#source-selection">Scope and source</a></sub>
 </p>
 </details>
 
 <details>
-<summary><b>Chat</b>: the input window, the answer, a library chat, background tasks</summary>
+<summary><b>Providers and models</b>: 35 built-in providers, or a model on a computer at home</summary>
+
+- With an API key ([some are free](#supported-providers)), a ChatGPT plan, or a [local server](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models#local-servers), where everything stays at home.
+- Another model for one chat, one action or one run; [favorites](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models#favorite-models); [reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools) set per model.
+- The list, with what each can do: [Supported providers](#supported-providers)
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-chat_phone.webp">
-    <img src="screenshots/readme/more-chat.webp" alt="The chat input with its buttons, a chat window, a chat about the library, the choice of text to include, Text Search and the list of background tasks">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-models_phone.webp">
+    <img src="screenshots/readme/sheet-models.webp" alt="The list of providers, the model button's list in the highlight menu, and the reasoning levels of a model">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#managing-the-input-dialog">Chat input</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows">Chat window</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#library-mode">Library chat</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools">Text Search</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#background-tasks">Background tasks</a></sub>
 </p>
 </details>
 
 <details>
-<summary><b>Pictures</b>: a chart on a page, an image of a passage</summary>
+<summary><b>Privacy, sync and backups</b>: what is sent, and where it is kept</summary>
+
+- [Privacy](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data): highlights, notes, the notebook, the book's text, the library and reading habits are sent only with permission, given once, for a book or for all books.
+- [Sync](wiki/Sync-Between-Devices.md) of chats, X-Rays and saved results through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
+- [Backups and updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates): backups by hand or automatic, updates with one tap.
+
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-pictures_phone.webp">
-    <img src="screenshots/readme/more-pictures.webp" alt="The menu on a chart selected on a page, the options for an image of a passage, and a box for an image in one's own words">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-data_phone.webp">
+    <img src="screenshots/readme/sheet-data.webp" alt="The privacy settings, the choice of what syncs, and the window of a new backup">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="wiki/Select-from-Page-Image.md">Select from Page Image</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation">Image Generation</a></sub>
 </p>
 </details>
 
 <details>
-<summary><b>Dictionary, translation and languages</b>: a dictionary entry, translation with the original</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-languages_phone.webp">
-    <img src="screenshots/readme/more-languages.webp" alt="KOReader's dictionary in the small popup, a translation with its original, and the list of answer languages">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup">KOReader's dictionary</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translation">Translation</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Languages">Languages</a></sub>
-</p>
-</details>
+<summary><b>Without AI</b>: what needs no key and no provider</summary>
 
-<details>
-<summary><b>X-Ray</b>: categories, entries, chapter appearances</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-xray_phone.webp">
-    <img src="screenshots/readme/more-xray.webp" alt="The X-Ray's categories, a list of its entries, and the chapters one of them appears in">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#browsing-the-x-ray">Browsing the X-Ray</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#chapter-appearances">Chapter Appearances</a></sub>
-</p>
-</details>
+- [KOReader's dictionaries](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup) in the small popup, with their buttons; an entry can be [kept as a note](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#keeping-a-definition-from-koreaders-dictionary).
+- [Google Translate](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-with-google-instead-of-ai) for a sentence or a whole page.
+- [Panels and gestures](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#koreaders-own-functions-on-a-panel) with KOReader's own functions on them.
+- In PDFs, [margin text](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#selecting-text-in-a-pdf) stays out of a selection, and [Arabic and Hebrew lines](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#arabic-and-hebrew-text-in-pdfs) are read in their order.
 
-<details>
-<summary><b>Books, folders and quizzes</b>: settings for one book or a whole folder</summary>
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-books_phone.webp">
-    <img src="screenshots/readme/more-books.webp" alt="Book Settings, the settings of a folder, and the options of a quiz">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-without-ai_phone.webp">
+    <img src="screenshots/readme/sheet-without-ai.webp" alt="KOReader's dictionary in the small popup, a sentence translated by Google Translate, and a panel with functions of KOReader's">
   </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub">Book Settings</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub#folder-settings">Folder settings</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions#quiz">Quiz</a></sub>
-</p>
-</details>
-
-<details>
-<summary><b>Panels and gestures</b>: Quick Actions, Quick Settings</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-panels_phone.webp">
-    <img src="screenshots/readme/more-panels.webp" alt="The Quick Actions panel, the Quick Settings panel, and the list of gestures">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#quick-panels">Quick panels</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#gestures">Gestures</a></sub>
-</p>
-</details>
-
-<details>
-<summary><b>Settings</b>: the wizard, privacy, providers and models, custom actions</summary>
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="screenshots/readme/more-settings_phone.webp">
-    <img src="screenshots/readme/more-settings.webp" alt="A question of the Setup Wizard, the privacy settings, the provider and model screens, the list of actions, and the settings of a custom action">
-  </picture>
-  <br>
-  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#setup-wizard">Setup Wizard</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data">Privacy & Data</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models">Providers and models</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus#managing-actions">Actions</a></sub>
 </p>
 </details>
 
