@@ -29,6 +29,10 @@ names otherwise.
      entry is connected with first; a tap on one opens that one's page with
      the way back, a tap on the line above them asks which; a thing listed
      twice is a link to its card; "Full entry": the question at once.
+ 10. A name the reader gave somebody themselves (Add name, on an entry's
+     page) counts as the X-Ray's own do: with it two have the name, and the
+     card of both opens in the book and inside the X-Ray's pages alike. Who
+     only has the word as a part of a longer name is not one of them.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -339,17 +343,18 @@ end
 do
     local tr = require("koassistant.core.gettext")
     local HOUSE = { name = "Toll House", description = "Where the Keeper sits at night. Tobias Venn was born there, by the Salt Road." }
-    local function housePage()
+    local function placePage(name)
         S.closeAll()
         S.plugin:_showLiveXray(file)
         S.settle()
         S.tap({ "^" .. tr("World") })
-        S.tap({ "^Toll House" })
+        S.tap({ "^" .. name })
         S.settle()
         UIManager:forceRePaint()
         local top = S.top()
         return type(top) == "table" and top.full_page and top or nil
     end
+    local function housePage() return placePage("Toll House") end
     local function pageLinks(w) return S.nameLinks(w.scroll_text_w.htmlbox_widget) end
     local function linksSay(w)
         local out, last = {}, nil
@@ -429,6 +434,57 @@ do
     S.settle()
     S.check(opens("Tobias Venn"), "and a row opens that one's page (" .. tostring(opened()) .. ")")
     set({ xray_card_landing = "nil" })
+    put({ TOBIAS, ILSE, NAN })
+
+    -- 10. A name the reader gave somebody themselves
+    local ORRIN = { name = "Orrin", role = "Boatwright", description = "Mends the ferry every spring and asks no pay for it." }
+    local DASK = { name = "Orrin Dask", role = "Miller", description = "Grinds for the upper valley and never comes down." }
+    local YARD = { name = "Boat Yard", description = "Where Orrin worked before the flood, above the Salt Road." }
+    local function onCard()
+        local text, out = said(), {}
+        for _idx, name in ipairs({ "Orrin", "Orrin Dask", "Tobias Venn" }) do
+            if text:find(name .. " · ", 1, true) then out[#out + 1] = name end
+        end
+        return table.concat(out, ", ")
+    end
+    local function several() return said():find('"Orrin" can be one of these', 1, true) == 1 end
+    put({ TOBIAS, ILSE, NAN, ORRIN, DASK }, { locations = { ROAD, YARD } })
+    -- as the X-Ray has it: one is called so, another has the word in a longer name
+    open("Orrin")
+    S.check(onCard() == "Orrin" and not several(),
+        "in the book, a name one has whole and another as a part of a longer one: the card of the one (" .. said() .. ")")
+    w = placePage("Boat Yard")
+    if not S.check(w ~= nil and opens("Boat Yard"), "the page of a place whose text says that name") then S.finish() end
+    S.check(linksSay(w) == "Orrin | Salt Road", "the name is a link there (" .. linksSay(w) .. ")")
+    tapName(w, "Orrin")
+    S.check(onCard() == "Orrin" and not several(), "inside the X-Ray the same: the card of the one (" .. said() .. ")")
+    -- the reader says that the ferryman is called so too
+    S.check(ActionCache.setUserAliases(file, { ["Tobias Venn"] = { add = { "Orrin" } } }) == true,
+        "the reader gives the ferryman that name")
+    open("Orrin")
+    S.note("in the book: " .. said())
+    S.check(several() and onCard() == "Orrin, Tobias Venn",
+        "in the book the card of both now, without who only has the word in a longer name (" .. onCard() .. ")")
+    for _i, style in ipairs({ "footnote", "popup" }) do
+        set({ xray_card_style = style })
+        w = placePage("Boat Yard")
+        S.check(linksSay(w) == "Orrin | Salt Road", style .. ": still one link on the page (" .. linksSay(w) .. ")")
+        tapName(w, "Orrin")
+        S.note(style .. ", from the page: " .. said())
+        S.check(several() and onCard() == "Orrin, Tobias Venn",
+            style .. ": inside the X-Ray the card of both too (" .. onCard() .. ")")
+        if style == "footnote" then S.shot("own_name_card") end
+        S.check(touch("Tobias Venn") and opens("Tobias Venn"),
+            style .. ": a tap on the one the reader named opens his page (" .. tostring(opened()) .. ")")
+    end
+    set({ xray_card_style = "footnote", xray_card_landing = false })
+    w = placePage("Boat Yard")
+    tapName(w, "Orrin")
+    local both = asked() or ""
+    S.check(both:find("Orrin", 1, true) ~= nil and both:find("Tobias Venn", 1, true) ~= nil and both:find("Orrin Dask", 1, true) == nil,
+        "Full entry: the question at once, with both (" .. both .. ")")
+    set({ xray_card_landing = "nil" })
+    ActionCache.setUserAliases(file, {})
     put({ TOBIAS, ILSE, NAN })
 end
 
