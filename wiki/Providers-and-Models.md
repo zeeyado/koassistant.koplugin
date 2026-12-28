@@ -386,13 +386,13 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Doubao** | `doubao-seed-2-1-pro-260915`, `doubao-seed-2-2-turbo-261215`, `doubao-seed-2-1-lite-260915` |
 | **Cerebras** | `gpt-oss-120b`, `qwen-3.8-27b` |
 | **MiniMax** | `MiniMax-M3`, `MiniMax-M4`, `MiniMax-M3.1-Flash` |
-| **DeepInfra** | `meta-llama/Llama-3.3-70B-Instruct-Turbo`, `deepseek-ai/DeepSeek-V4-Pro`, `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.4` |
-| **Novita AI** | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.4` |
+| **DeepInfra** | `deepseek-ai/DeepSeek-V4.1-Flash`, `deepseek-ai/DeepSeek-V4-Pro`, `zai-org/GLM-5.4`, `meta-llama/Llama-3.3-70B-Instruct-Turbo` |
+| **Novita AI** | `deepseek/deepseek-v4.1-flash`, `deepseek/deepseek-v4-pro`, `zai-org/glm-5.4` |
 | **Hyperbolic** | `deepseek-v4.1-flash`, `glm-5.3-flash` |
 | **Nebius Token Factory** | `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `zai-org/GLM-5.4`, `zai-org/GLM-5.3-Flash` |
 | **Chutes** | `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.4` |
-| **Featherless** | `Qwen/Qwen3-32B`, `Qwen/Qwen3.8-27B`, `deepseek-ai/DeepSeek-V4.1-Flash-1214` |
-| **Vercel AI Gateway** | `openai/gpt-5.5`, `openai/gpt-6-luna`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-sonnet-5`, `anthropic/claude-haiku-5.5`, `deepseek/deepseek-v4.1-flash` |
+| **Featherless** | `Qwen/Qwen3.8-27B`, `deepseek-ai/DeepSeek-V4.1-Flash-1214`, `Qwen/Qwen3-32B` |
+| **Vercel AI Gateway** | `openai/gpt-6-luna`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-haiku-5.5`, `deepseek/deepseek-v4.1-flash`, `openai/gpt-5.5`, `anthropic/claude-sonnet-5` |
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `global.amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5-6`, `global.anthropic.claude-sonnet-5` and 7 more |
 <!-- /generated: community -->
 

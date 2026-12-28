@@ -120,18 +120,39 @@ end)
 TestRunner:test("_shipped_defaults data integrity", function()
     local shipped = ModelLists._shipped_defaults
     TestRunner:assertTrue(type(shipped) == "table", "_shipped_defaults exists")
-    -- The CURRENT default must be present for every provider that has a history, otherwise a
-    -- future bump could not tell that today's default was auto-baked.
-    for provider, ids in pairs(shipped) do
+    -- The CURRENT default must be present for every built-in provider, otherwise the next
+    -- bump could not tell that today's default was auto-baked: its readers would stay behind.
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
         local current = (ModelLists[provider] or {})[1]
         if current then
             local found = false
-            for _idx, id in ipairs(ids) do
+            for _idx2, id in ipairs(shipped[provider] or {}) do
                 if id == current then found = true break end
             end
             TestRunner:assertTrue(found,
                 string.format("%s: current default '%s' is listed in _shipped_defaults", provider, current))
         end
+    end
+end)
+
+TestRunner:test("four defaults known from the providers' documentation (2026-12-28): baked ones move, picked ones stay", function()
+    for provider, pair in pairs({
+        deepinfra = { from = "meta-llama/Llama-3.3-70B-Instruct-Turbo", to = "deepseek-ai/DeepSeek-V4.1-Flash" },
+        novita = { from = "deepseek/deepseek-v4-pro", to = "deepseek/deepseek-v4.1-flash" },
+        vercel = { from = "openai/gpt-5.5", to = "openai/gpt-6-luna" },
+        featherless = { from = "Qwen/Qwen3-32B", to = "Qwen/Qwen3.8-27B" },
+    }) do
+        local args = { model = pair.from, current_default = ModelLists[provider][1],
+            known_models = ModelLists[provider], shipped_defaults = ModelLists._shipped_defaults[provider],
+            retired = ModelLists._retired[provider] }
+        local action, to = ModelLists.resolveModelRefresh(args)
+        TestRunner:assertEqual(action, "refresh", provider .. ": the old default was auto-baked, it moves")
+        TestRunner:assertEqual(to, pair.to, provider .. ": to the new one")
+        args.explicit = true
+        TestRunner:assertEqual((ModelLists.resolveModelRefresh(args)), "keep", provider .. ": a deliberate pick stays")
+        local listed = false
+        for _idx, id in ipairs(ModelLists[provider]) do if id == pair.from then listed = true end end
+        TestRunner:assertTrue(listed, provider .. ": and can still be picked")
     end
 end)
 

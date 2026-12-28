@@ -596,14 +596,14 @@ local ModelLists = {
         "MiniMax-M3.1-Flash",                       -- docs 2026-12-08: $0.15/$0.60 (M2.7 is no longer on MiniMax's list)
     },
     deepinfra = {
-        "meta-llama/Llama-3.3-70B-Instruct-Turbo",  -- live 2026-08-09 (non-Turbo id does not exist)
+        "deepseek-ai/DeepSeek-V4.1-Flash",          -- default since 2026-12-28; catalog 2026-12-27: $0.14/$0.42
         "deepseek-ai/DeepSeek-V4-Pro",              -- live 2026-08-09 (bare "DeepSeek-V4" does not exist)
-        "deepseek-ai/DeepSeek-V4.1-Flash",          -- catalog 2026-12-27: $0.14/$0.42
         "zai-org/GLM-5.4",                          -- catalog 2026-12-27: $1.19/$3.74
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo",  -- the default until 2026-12-28 ($0.10/$0.32); live 2026-08-09 (non-Turbo id does not exist)
     },
     novita = {
-        "deepseek/deepseek-v4-pro",                 -- live 2026-08-09 (bare "deepseek-v4" does not exist)
-        "deepseek/deepseek-v4.1-flash",             -- catalog 2026-12-08 (meta-llama/llama-3.3-70b-instruct answers 404 MODEL_NOT_FOUND)
+        "deepseek/deepseek-v4.1-flash",             -- default since 2026-12-28; catalog 2026-12-27: $0.30/$1.20 (meta-llama/llama-3.3-70b-instruct answers 404 MODEL_NOT_FOUND)
+        "deepseek/deepseek-v4-pro",                 -- the default until 2026-12-28 ($1.60/$3.20); live 2026-08-09 (bare "deepseek-v4" does not exist)
         "zai-org/glm-5.4",                          -- catalog 2026-12-27: $1.40/$4.40
     },
     hyperbolic = {
@@ -684,17 +684,17 @@ local ModelLists = {
         "zai-org/GLM-5.4",                          -- catalog 2026-12-27: $1.31/$4.11, 1M context
     },
     featherless = {
-        "Qwen/Qwen3-32B",                           -- catalog 2026-12-27: 32K context alone
-        "Qwen/Qwen3.8-27B",                         -- catalog 2026-12-27: 262K context, tools, pictures
+        "Qwen/Qwen3.8-27B",                         -- default since 2026-12-28; catalog 2026-12-27: 262K context, tools, pictures
         "deepseek-ai/DeepSeek-V4.1-Flash-1214",     -- catalog 2026-12-27: 1M context, tools
+        "Qwen/Qwen3-32B",                           -- the default until 2026-12-28; catalog 2026-12-27: 32K context alone
     },
     vercel = {
-        "openai/gpt-5.5",                           -- catalog 2026-12-27: $5/$30
-        "openai/gpt-6-luna",                        -- catalog 2026-12-27: $0.10/$0.50
+        "openai/gpt-6-luna",                        -- default since 2026-12-28; catalog 2026-12-27: $0.10/$0.50
         "anthropic/claude-sonnet-5.6",              -- catalog 2026-12-27: $2/$10
-        "anthropic/claude-sonnet-5",                -- the same price
         "anthropic/claude-haiku-5.5",               -- catalog 2026-12-27: $0.10/$0.50
         "deepseek/deepseek-v4.1-flash",             -- catalog 2026-12-27: $0.30/$1.20
+        "openai/gpt-5.5",                           -- the default until 2026-12-28; catalog 2026-12-27: $5/$30
+        "anthropic/claude-sonnet-5",                -- previous sonnet, the same price as 5.6
     },
     nanogpt = {
         -- CURATED since 2026-12-24 (B888): each id GREEN on the full model_audit
@@ -891,6 +891,16 @@ local ModelLists = {
         opencode   = { "deepseek-v4.1-flash", "deepseek-v4-flash" },
         a2agent    = { "deepseek-v4.1-flash-1017", "DeepSeek-V4.1-Flash-1017", "deepseek-v4-flash" },
         chutes     = { "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", "deepseek-ai/DeepSeek-V4-Flash-0731-TEE" },
+        deepinfra  = { "deepseek-ai/DeepSeek-V4.1-Flash", "meta-llama/Llama-3.3-70B-Instruct-Turbo", "meta-llama/Llama-3.3-70B-Instruct" },
+        novita     = { "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro", "deepseek/deepseek-v4" },
+        featherless = { "Qwen/Qwen3.8-27B", "Qwen/Qwen3-32B" },
+        vercel     = { "openai/gpt-6-luna", "openai/gpt-5.5" },
+        -- One default since the day each came (Hyperbolic's first one is in _retired).
+        cerebras   = { "gpt-oss-120b" },
+        hyperbolic = { "deepseek-v4.1-flash" },
+        minimax    = { "MiniMax-M3" },
+        nanogpt    = { "z-ai/glm-5.4" },
+        opencode_go = { "kimi-k3" },
         nebius     = { "deepseek-ai/DeepSeek-V4.1-Flash-1017", "meta-llama/Llama-3.3-70B-Instruct" },
         nvidia     = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-super-120b-a12b" },
     },
