@@ -146,13 +146,14 @@ local function piecesOf(runs)
     return pieces
 end
 
--- The median of what a list holds, each value counted by its weight
-local function weightedMedian(list)
+-- The median of what a list holds, each value counted by its weight; with a share, the
+-- value under which that much of the weight lies
+local function weightedMedian(list, share)
     if #list == 0 then return nil end
     table.sort(list, function(a, b) return a[1] < b[1] end)
     local total = 0
     for _idx, v in ipairs(list) do total = total + v[2] end
-    local left = total / 2
+    local left = total * (share or 0.5)
     for _idx, v in ipairs(list) do
         left = left - v[2]
         if left <= 0 then return v[1] end
@@ -517,6 +518,8 @@ local function joinUp(lines, runs, letter)
         end
         lines = kept
     end
+    -- (how high its letters are that reach up, an "l" or a "d")
+    for _idx, line in ipairs(kept) do line.tall = weightedMedian(line.heights, 0.8) end
     return kept
 end
 
@@ -727,7 +730,7 @@ local function partAside(lines, runs)
         else
             cuts[#cuts + 1] = #line.words + 1
             for _i, to in ipairs(cuts) do
-                local part = { from = line.from, to = line.to, letter = line.letter, words = {}, letters = {}, runs = {} }
+                local part = { from = line.from, to = line.to, letter = line.letter, tall = line.tall, words = {}, letters = {}, runs = {} }
                 for s = line.from, line.to do part[s] = line[s] end
                 for k = from, to - 1 do part.words[#part.words + 1] = line.words[k] end
                 part.l, part.r = part.words[1].l, part.words[#part.words].r
@@ -900,6 +903,15 @@ end
 -- How far apart two lines of one paragraph are at most, in letter heights
 local FAR = 7
 
+-- Whether two lines are set in two sizes. Which letter is a line's usual one hangs on its
+-- words, an "o" here and an "l" there: larger type is larger in those and in the tall ones.
+-- (The pieces of Arabic are whole groups of letters, of any height.)
+local function twoSizes(a, b)
+    if a.rtl and b.rtl then return max(a.letter, b.letter) > 1.7 * min(a.letter, b.letter) end
+    if a.letter < b.letter then a, b = b, a end
+    return a.letter > 1.35 * b.letter and a.tall > 1.35 * b.tall
+end
+
 -- Where a paragraph begins: line.first
 local function breaks(lines)
     -- how far apart the lines around a line are, those of about its size
@@ -909,7 +921,7 @@ local function breaks(lines)
             local at = line.before
             for _i = 1, 5 do
                 at = at and at[way]
-                if at and at.next and max(at.letter, line.letter) < 1.45 * min(at.letter, line.letter) then
+                if at and at.next and not twoSizes(at, line) then
                     list[#list + 1] = at.pitch
                 end
             end
@@ -926,7 +938,7 @@ local function breaks(lines)
             local other = usual(line)
             -- (where a page has a few lines far apart, that is no usual distance)
             line.first = a.ruled or a.pitch > (other and min(max(1.35 * other, 1.6 * letter), FAR * letter) or 3.8 * letter)
-                or letter > (a.rtl and line.rtl and 1.7 or 1.45) * min(a.letter, line.letter)
+                or twoSizes(a, line)
                 or a.rtl ~= line.rtl and a.sure and line.sure
         end
     end
@@ -1005,7 +1017,7 @@ function PageWords.read(ink, opts)
     breaks(lines)
     -- (what only the reading needed goes: the page is kept while it is on the screen)
     for _idx, line in ipairs(lines) do
-        line.runs, line.heights, line.letters, line.box, line.whole, line.told = nil, nil, nil, nil, nil, nil
+        line.runs, line.heights, line.tall, line.letters, line.box, line.whole, line.told = nil, nil, nil, nil, nil, nil, nil
         for i, w in ipairs(line.words) do w.at, w.letters = i, nil end
     end
     local loose = {}

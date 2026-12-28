@@ -367,6 +367,24 @@ TestRunner:test("a wider space, larger letters and a rule each end a paragraph",
     TestRunner:assertEqual(table.concat(begins, " "), "1 2 5 8")
 end)
 
+TestRunner:test("a line of tall letters is no larger type: its paragraph goes on, to a last word on a line of its own", function()
+    local drawn = PrintPage.new(420, 200)
+    drawn:paragraph(20, 30, { { 4, 6, 3, 5, 2, 8, 3 }, { 5, 2, 7, 3, 6, 4, 4 } })
+    local x = 20
+    for _idx, n in ipairs({ 5, 4, 7, 3, 6, 2, 5 }) do    -- ("hill", "bell")
+        for _i = 1, n do
+            drawn:word(x, 86, 1, 1, 3)
+            x = x + PrintPage.LETTER
+        end
+        x = x + PrintPage.SPACE
+    end
+    drawn:line(20, 114, { 3 })
+    local page = PageWords.read(drawn)
+    TestRunner:assertEqual(#page.lines, 4)
+    TestRunner:assertTrue(page.lines[3].letter > 1.45 * page.lines[4].letter, "the usual letter of the two is another")
+    TestRunner:assertEqual(#PageWords.paragraph(page.lines[1]), 7 + 7 + 7 + 1)
+end)
+
 TestRunner:test("a few lines far apart are no paragraph, though every space on the page is that wide", function()
     local drawn = PrintPage.new(300, 420)
     for _idx, y in ipairs({ 20, 150, 280 }) do drawn:line(100, y, { 4, 3 }) end
