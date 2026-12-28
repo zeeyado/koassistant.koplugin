@@ -13,6 +13,9 @@ local Pictures = require("koassistant.request.pictures")
 
 local AnthropicRequest = {}
 
+-- The cache marks a request may have; one more and it is refused
+local MOST_MARKS = 4
+
 -- Default API parameters
 AnthropicRequest.DEFAULT_PARAMS = {
     max_tokens = 16384,
@@ -76,7 +79,13 @@ function AnthropicRequest:build(config)
 
     -- Add messages (user/assistant only, no system role)
     if config.messages then
-        request_body.messages = self:filterMessages(config.messages, request_body.model, caches)
+        local marked
+        request_body.messages, marked = self:filterMessages(config.messages, request_body.model, caches)
+        -- The one at the request's end is a mark too. Where the messages leave no room for the
+        -- system block's, that one goes: what their marks keep holds the system text as well
+        if marked + 1 >= MOST_MARKS then
+            for _, block in ipairs(request_body.system or {}) do block.cache_control = nil end
+        end
     else
         request_body.messages = {}
     end
@@ -364,7 +373,10 @@ function AnthropicRequest:build(config)
     -- system-block breakpoint alone sits UNDER the model's minimum cacheable
     -- prefix in the default config (1024 tokens on Sonnet 5; system block is
     -- ~571) and measurably cached nothing (probed 2026-08-14). Explicit
-    -- block-level breakpoints coexist with the automatic one.
+    -- block-level breakpoints coexist with the automatic one. A chat about a
+    -- text ends each request with lines the next one does not have there: its
+    -- next message reads by the mark at the chat's own end (markedAtEnd), this
+    -- one is for the lookups of the same message.
     -- Not on a one-shot request (config.system.one_shot, set by the dispatch for
     -- an answer that is saved as a result, B728): no later request shares its
     -- messages, and the write costs 1.25 times the input price. The system
@@ -389,8 +401,7 @@ end
 -- request's end writes an entry that this conversation alone can use.) A text up to the
 -- reader's place grows at its end, so it is cut at every STAYS_STEP, at a line's end: the
 -- mark on its last whole step is the same until the next one is full, and that one's finds it
--- by looking back over the blocks before it (twenty at most). With the system block's mark and
--- the one at the end they are four, the most a request may have.
+-- by looking back over the blocks before it (twenty at most).
 local STAYS_STEP = 50000
 local function stayingBlocks(text)
     local blocks, from = {}, 1
@@ -407,32 +418,63 @@ local function stayingBlocks(text)
         if line_end then add(from + line_end - 1) end
     end
     add(#text)
-    for i = math.max(1, #blocks - 1), #blocks do
+    local first = math.max(1, #blocks - 1)
+    for i = first, #blocks do
         blocks[i].cache_control = { type = "ephemeral" }
     end
+    return blocks, #blocks - first + 1
+end
+
+-- A message's content with a mark on its last block, on copies of both. For the message the
+-- chat itself ends with, where lines of ours follow it (`chat_end`, BookToolRunner.queryWith):
+-- the next message's request is the same up to here, and reads the conversation back.
+local function markedAtEnd(content)
+    local blocks, last = {}, {}
+    if type(content) == "string" then
+        blocks[1] = { type = "text", text = content }
+    else
+        for i, block in ipairs(content) do blocks[i] = block end
+    end
+    for k, v in pairs(blocks[#blocks]) do last[k] = v end
+    last.cache_control = { type = "ephemeral" }
+    blocks[#blocks] = last
     return blocks
 end
 
 -- Filter messages to remove system role and empty content
 -- @param messages: Array of message objects
 -- @param model: Model ID (whether it reads a message's pictures)
--- @param marks: whether a text that stays gets its cache marks
+-- @param marks: whether messages get cache marks of their own (a text that stays, the chat's end)
 -- @return table: Filtered messages
+-- @return number: How many marks they have
 function AnthropicRequest:filterMessages(messages, model, marks)
-    local filtered = {}
+    local filtered, marked, chat_end = {}, 0, nil
 
     for _, msg in ipairs(messages) do
         -- Skip system messages (they go in system array)
         if msg.role ~= "system" and self:hasContent(msg) then
+            local content, has = nil, 0
+            if marks and msg.stays then
+                content, has = stayingBlocks(msg.content)
+            else
+                content = Pictures.content(msg, "anthropic", "anthropic", model)
+            end
+            marked = marked + has
             table.insert(filtered, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = marks and msg.stays and stayingBlocks(msg.content)
-                    or Pictures.content(msg, "anthropic", "anthropic", model),
+                content = content,
             })
+            if msg.chat_end then chat_end = #filtered end
         end
     end
 
-    return filtered
+    -- (where nothing follows, the mark at the request's end stands there)
+    if marks and chat_end and chat_end < #filtered then
+        filtered[chat_end].content = markedAtEnd(filtered[chat_end].content)
+        marked = marked + 1
+    end
+
+    return filtered, marked
 end
 
 -- Check if message has non-empty content

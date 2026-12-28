@@ -95,13 +95,13 @@ Prompt caching lowers cost and latency by reusing previously processed prompt pr
 
 | Provider | Type | Saving | Notes |
 |---|---|---|---|
-| Anthropic | automatic | 90% | a top-level cache marker: the API places the breakpoint and advances it as the chat grows, so book text and earlier turns cache too |
+| Anthropic | automatic | 90% | the plugin marks where your conversation ends, with every message anew, so book text and earlier turns are read back at the next one; a second marker at the end of the request serves the lookups of a text search |
 | OpenAI | automatic | 90% | from 1,024 tokens |
 | Gemini 2.5 and newer | automatic | 90% | from 1,024 to 2,048 tokens |
 | DeepSeek | automatic | up to 90% | disk-based, from 64 tokens |
 | Groq | automatic | 50% | some models (Kimi K2, gpt-oss) |
 
-What is cached is the stable prefix of each request: the system message (behavior, domain, language instruction) and the conversation so far, so book text embedded in the first message is cached on later follow-ups. Each follow-up resends the whole conversation; without caching you pay full price for it every turn, with caching the seen content costs 10 to 50% of the normal rate. The more stable content a conversation starts with, the larger the saving.
+What is cached is the stable prefix of each request: the system message (behavior, domain, language instruction) and the conversation so far, so book text embedded in the first message is cached on later follow-ups. Each follow-up resends the whole conversation; without caching you pay full price for it every turn, with caching the seen content costs 10 to 50% of the normal rate. The more stable content a conversation starts with, the larger the saving. With Claude it lasts five minutes from the last message: a reply sent later pays for the whole conversation once more.
 
 Text that goes along [with every request](Contexts-and-Chat#send-with-every-request) stands first, before your passage and your question, so the next question about the same book can use it again, in another chat too and after you have read on. For Claude it has cache markers of its own: writing it to the cache costs a quarter more once, and what is read from there within five minutes a tenth of the price or less. (By the providers' own documentation; not measured here.)
 

@@ -530,6 +530,29 @@ TestRunner:test("queryWith sends a chat's first question once (the shown copy st
     TestRunner:assertEqual(#stored, 4, "the stored chat is untouched")
 end)
 
+TestRunner:test("queryWith says where the chat itself ends, on a copy, before what is written for that send alone (B1154)", function()
+    local stored = {
+        { role = "user", content = "[User Question]\nWho is Alice?", is_context = true },
+        { role = "assistant", content = "A girl." },
+        { role = "user", content = "And the rabbit?", is_context = false },
+    }
+    local sent
+    BookToolRunner.queryWith(function(messages, _cfg, callback)
+        sent = messages
+        callback(true, "fine")
+    end, stored, { provider = "perplexity", features = { _session_language = "French" } }, function() end, {}, nil)
+    local ends = {}
+    for i, message in ipairs(sent) do
+        if message.chat_end then ends[#ends + 1] = i .. " " .. message.content end
+    end
+    TestRunner:assertEqual(table.concat(ends, ", "), "3 And the rabbit?")
+    TestRunner:assertEqual(#sent, 4, "the language's line follows it")
+    TestRunner:assertEqual(sent[1], stored[1], "the others go as they are")
+    TestRunner:assertEqual(stored[3].chat_end, nil, "and the chat's own message is left alone")
+    TestRunner:assertEqual(BookToolRunner._withChatEnd(nil), nil)
+    TestRunner:assertEqual(#BookToolRunner._withChatEnd({}), 0)
+end)
+
 TestRunner:test("queryWith routes through tool runner when shouldUse is true", function()
     local query_calls = 0
     local function query_fn(_messages, _cfg, callback)

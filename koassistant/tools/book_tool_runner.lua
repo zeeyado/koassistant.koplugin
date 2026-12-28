@@ -572,8 +572,9 @@ BookToolRunner._liveSpoilerLine = liveSpoilerLine  -- exposed for unit tests (it
 -- message repeats exactly across requests and only the line's own tokens are
 -- ever uncached, whereas gluing into the last user message makes that message's
 -- CLEAN form (what the next request replays from history) a guaranteed miss.
--- Anthropic's cache breakpoints sit on the system block only, so message shape
--- is cache-neutral there. Separation: the user's words are never rewritten, and
+-- Anthropic keeps what stands before a mark, and a mark after the line would
+-- never be found again: it has one where the chat's own messages end
+-- (withChatEnd). Separation: the user's words are never rewritten, and
 -- the model reads the line as standalone scaffolding — the same wire shape the
 -- Attach chip already ships on every provider (consecutive user messages are
 -- established). `in_prompt` marks an action whose prompt resolved
@@ -1413,6 +1414,22 @@ function BookToolRunner.offForWeb(before, now)
     return nil
 end
 
+-- The messages of a chat with its end said on the last one (`chat_end`, on copies): what
+-- follows is written for one send alone (the reader's place, the answer's language, what
+-- there is to look up), and the next message's request has the answer in its place. So the
+-- two requests are the same up to here and no further, which a provider that reads a start
+-- back only from where it was told to keep it has to know (anthropic_request.lua).
+local function withChatEnd(messages)
+    if type(messages) ~= "table" or #messages == 0 then return messages end
+    local out, last = {}, {}
+    for i, message in ipairs(messages) do out[i] = message end
+    for k, v in pairs(out[#out]) do last[k] = v end
+    last.chat_end = true
+    out[#out] = last
+    return out
+end
+BookToolRunner._withChatEnd = withChatEnd  -- exposed for unit tests
+
 -- Convenience wrapper: route through BookToolRunner.run when shouldUse is true,
 -- otherwise call query_fn directly. Lets all chat reply paths share one call site
 -- without each caller knowing about the runner.
@@ -1429,6 +1446,7 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
         return fits(TOOLS_CHARS + chars)
     end)
     local own_messages = send_messages and #send_messages or 0
+    send_messages = withChatEnd(send_messages)
     send_messages = BookToolRunner.decorateSpoilerMessages(send_messages,
         liveSpoilerLine(cfg, ui),
         cfg and cfg.features and cfg.features._spoiler_in_prompt)

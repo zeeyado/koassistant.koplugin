@@ -260,6 +260,40 @@ TestRunner:test("the next question of the chat has what was looked up for the la
         "(after the system text)")
 end)
 
+TestRunner:test("Claude: each message of a chat reads the conversation before it back, what was looked up too (B1154)", function()
+    local MessageHistory = require("koassistant.request.message_history")
+    local cache = require("claude_cache").new()
+    local chat, page, read = MessageHistory:new(), ui.view.state.page, {}
+    openText({ "Alice saw the white rabbit.", "Daisy was mentioned in a letter.", "The garden path curved.", "A kite rose.", "The end." })
+    for i, looked_up in ipairs({ "rabbit", "letter", false, "kite", false }) do
+        ui.view.state.page = i   -- the reader reads on: the line of the place says another one each time
+        chat:addUserMessage("Question " .. i, false)
+        local answer = { { claude({ claudeSays("Answer " .. i) }, "end_turn") } }
+        local run = ask(looked_up and { { { claude({ claudeAsks("toolu_" .. i, looked_up) }, "tool_use") } }, answer } or { answer },
+            { provider = "anthropic", model = "claude-haiku-5-5", messages = chat:getMessages(),
+                features = { spoiler_free_chat = true, _spoiler_live = true, enable_progress_sharing = true } })
+        H.advance(20)
+        TestRunner:assertEqual(run.answer, "Answer " .. i)
+        TestRunner:assertEqual(#wire, looked_up and 2 or 1)
+        local places = {}
+        for n, request in ipairs(wire) do
+            local got = cache:send(request.body)
+            TestRunner:assertTrue(got.marks <= 4, got.marks .. " marks: more than four are refused")
+            local upto = got.upto or "nothing"
+            places[n] = has(upto, "[What you can look up]") and "all of the last request" or upto
+            for _idx, message in ipairs(request.body.messages) do
+                TestRunner:assertEqual(message.chat_end, nil, "a word of ours in message " .. i)
+            end
+        end
+        read[i] = table.concat(places, ", then ")
+        chat:addAssistantMessage(run.answer, "m", run.reasoning, nil, run.found)
+    end
+    ui.view.state.page = page
+    openText(TWO_PAGES)
+    TestRunner:assertEqual(table.concat(read, " | "), "nothing, then all of the last request"
+        .. " | Question 1, then all of the last request | Question 2 | Question 3, then all of the last request | Question 4")
+end)
+
 TestRunner:test("a question that needs nothing looked up is one request", function()
     local run = ask({ { { words("Hello.") .. ENDS } } })
     H.advance(10)
