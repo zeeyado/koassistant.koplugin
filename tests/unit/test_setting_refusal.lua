@@ -776,6 +776,10 @@ TestRunner:test("a refusal that may have been for the tools without saying so: w
         "HTTP 404: No route for this request",
         "HTTP 500: Internal server error",
         "HTTP 413: Request too large for model on tokens per minute (TPM): Limit 6000, Requested 22100, please reduce your message size",
+        -- (inside a stream, where no status comes with them)
+        "Tool choice is none, but model called a tool",
+        "Failed to call a function. Please adjust your prompt. See 'failed_generation' for more details.",
+        "Invalid tool call generated",
     }
     local SAYS_WHAT_IT_IS = {
         "HTTP 429: You exceeded your current quota. * Quota exceeded for metric: requests, limit: 20, model: m. Please retry in 4h34m14.7s.",
@@ -786,6 +790,9 @@ TestRunner:test("a refusal that may have been for the tools without saying so: w
         "HTTP 403: Your message was flagged",
         "HTTP 503: This model is currently experiencing high demand.",
         "HTTP 500: The engine is overloaded, try again later",
+        "HTTP 401: Your key may not make tool calls",
+        "Too many tool calls. Please try again in 14.2s.",
+        "Internal server error",
         "Error: connection timeout",
         "Request cancelled by user.",
         "",

@@ -50,7 +50,7 @@ local words, thinks, asks, ENDS, LONG = H.words, H.thinks, H.asks, H.ENDS, H.LON
 
 -- Each request as its provider's handler builds it, and nothing sent
 local wire
-local HANDLERS = { "deepseek", "anthropic", "gemini", "novita" }
+local HANDLERS = { "deepseek", "anthropic", "gemini", "novita", "groq" }
 local real_query = {}
 for _idx, provider in ipairs(HANDLERS) do
     local Handler = require("koassistant.api." .. provider)
@@ -100,7 +100,7 @@ BookTools.executeAsync = function(self, name, args, done, on_wait)
     return function() killed = true end
 end
 
-local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k", novita = "k" } } end }
+local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k", novita = "k", groq = "k" } } end }
 local DocSettings = require("koassistant.storage.doc_settings")
 local real_resolve = DocSettings.resolve
 DocSettings.resolve = function() return ui.doc_settings end
@@ -421,6 +421,7 @@ TestRunner:test("the lookups are used up: the model is told, and may not ask for
     local last = wire[3].body.messages[#wire[3].body.messages]
     TestRunner:assertEqual(last.role, "user")
     TestRunner:assertTrue(has(last.content, "do not call more tools"), last.content)
+    TestRunner:assertTrue(has(last.content, "and it was not found, or a part of the text was out of reach, say so"), last.content)
 end)
 
 TestRunner:test("one that asks for more all the same: answered from what was found, in the same window", function()
@@ -433,8 +434,43 @@ TestRunner:test("one that asks for more all the same: answered from what was fou
     TestRunner:assertEqual(wire[4].body.tools, nil, "no tools any more")
     TestRunner:assertTrue(has(dump(wire[4].body.messages), "[Passages looked up in the text for this question]"),
         dump(wire[4].body.messages))
+    TestRunner:assertTrue(has(dump(wire[4].body.messages), "and it was not found, or a part of the text was out of reach, say so"),
+        "told what to do where it was not found")
     TestRunner:assertEqual(run.found.book_tools.lookups, 2)
     TestRunner:assertEqual(#H.shown, 1)
+end)
+
+TestRunner:test("and one that asks for more where it has no tools: told as a failure, never shown as an answer", function()
+    local run = ask({
+        { { asks("letter") } }, { { asks("Daisy") } }, { { asks("garden") } }, { { asks("orchard") } },
+    }, { features = { tool_lookup_effort = "quick" } })
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 4)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.ok, false)
+    TestRunner:assertEqual(run.answer, nil)
+    TestRunner:assertEqual(run.err, "The model asked for one more search instead of answering.")
+end)
+
+-- (Groq's stream of 2026-12-28 for a model that calls a tool although the request says "none": it
+-- begins as any answer does, so what refuses it comes with no status)
+local GROQ_CALLED = 'data: {"id":"c","object":"chat.completion.chunk","model":"openai/gpt-oss-120b","choices":[{"index":0,'
+    .. '"delta":{"reasoning":"Use search_text","channel":"analysis"},"logprobs":null,"finish_reason":null}]}\n\n'
+    .. 'event: error\ndata: {"error":{"message":"Tool choice is none, but model called a tool","type":"invalid_request_error",'
+    .. '"code":"tool_use_failed","failed_generation":"{\\"name\\": \\"search_text\\"}","status_code":400}}\n\n'
+
+TestRunner:test("a call its server will not pass on, refused inside the stream (Groq): answered from what was found", function()
+    local GROQ = { provider = "groq", model = "openai/gpt-oss-120b", features = { tool_lookup_effort = "quick" } }
+    local run = ask({ { { asks("letter") } }, { { asks("Daisy") } }, { { GROQ_CALLED } }, { { words("It was Daisy.") .. ENDS } } }, GROQ)
+    H.advance(20)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "It was Daisy.")
+    TestRunner:assertEqual(#wire, 4)
+    TestRunner:assertEqual(wire[3].body.tool_choice, "none")
+    TestRunner:assertEqual(wire[4].body.tools, nil, "by a request with no tools")
+    TestRunner:assertTrue(has(dump(wire[4].body.messages), "Daisy was mentioned in a letter"), "with what was found")
+    TestRunner:assertEqual(ModelOverrides.learned("groq", "openai/gpt-oss-120b"), nil, "nothing is held against the model")
 end)
 
 -- ------------------------------------------------------------------
@@ -1112,29 +1148,67 @@ TestRunner:test("its minute is used up in the middle of an answer: waited for, a
     RateLimits.forget("deepseek", "deepseek-flash")
 end)
 
-TestRunner:test("met again and again: waited for three times, and after the third the answer comes from what was found", function()
-    local run = ask({ { { asks("letter") } }, LIMITED, { { asks("Daisy") } }, LIMITED, { { asks("garden") } }, LIMITED,
+-- (the same refusal with a wait of its own)
+local function limitedFor(wait)
+    return { { (LIMITED[1][1]:gsub("14%.2s", wait .. "s")) } }
+end
+
+TestRunner:test("short waits, one before each request: as many lookups as anywhere, and the answer", function()
+    local run = ask({ { { asks("letter") } }, { { asks("Daisy") } }, limitedFor("22.335"), { { asks("garden") } }, limitedFor("2.2875"),
+        { { asks("orchard") } }, limitedFor("4.77"), { { asks("snow") } }, limitedFor("8.1"), { { asks("ladder") } }, limitedFor("9.4"),
         { { words("Daisy.") .. ENDS } } })
     H.advance(100)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 6)
+    TestRunner:assertEqual(select(2, planBoxes()), "24 4 6 10 11")
+    for _idx, i in ipairs({ 3, 5, 7, 9, 11 }) do
+        TestRunner:assertEqual(dump(wire[i + 1].body.messages), dump(wire[i].body.messages), "the same request again")
+        TestRunner:assertEqual(wire[i + 1].body.tool_choice, wire[i].body.tool_choice)
+    end
+    TestRunner:assertEqual(wire[8].body.tool_choice, "auto", "after the third wait it may look things up too")
+    TestRunner:assertEqual(wire[12].body.tool_choice, "none", "its six rounds are used up")
+    TestRunner:assertEqual(standing("message"), nil, "each is gone when its time is up")
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+TestRunner:test("long waits: no more than three minutes in all, and after the last the answer comes from what was found", function()
+    local run = ask({ { { asks("letter") } }, limitedFor("50"), { { asks("Daisy") } }, limitedFor("50"), { { asks("garden") } }, limitedFor("58.5"),
+        { { words("Daisy.") .. ENDS } } })
+    H.advance(200)
     TestRunner:assertEqual(run.err, nil)
     TestRunner:assertEqual(run.answers, 1)
     TestRunner:assertEqual(run.answer, "Daisy.")
     TestRunner:assertEqual(run.found.book_tools.lookups, 3)
     TestRunner:assertEqual(#wire, 7)
-    TestRunner:assertEqual(select(2, planBoxes()), "16 16 18", "the last one longer: what goes out then has more words in it")
-    TestRunner:assertEqual(standing("message"), nil, "each is gone when its time is up")
-    for _idx, i in ipairs({ 2, 4 }) do
-        TestRunner:assertEqual(dump(wire[i + 1].body.messages), dump(wire[i].body.messages), "the same request again")
-    end
-    appendsTo(6, 7)
-    local last = wire[7].body.messages
-    TestRunner:assertEqual(#last, #wire[6].body.messages + 1)
-    TestRunner:assertTrue(has(last[#last].content, "Use what you have looked up to answer"), last[#last].content)
-    TestRunner:assertEqual(wire[7].body.tool_choice, "none", "one lookup more would meet the limit with no wait left")
+    TestRunner:assertEqual(select(2, planBoxes()), "51 51 60")
+    TestRunner:assertEqual(wire[6].body.tool_choice, "auto")
+    TestRunner:assertEqual(wire[7].body.tools, nil, "one lookup more would meet the limit with no wait left")
+    local last = dump(wire[7].body.messages)
+    TestRunner:assertTrue(has(last, "[Passages looked up in the text for this question]"), last)
+    TestRunner:assertTrue(has(last, "it was not found") and has(last, "do not guess"), last)
+    TestRunner:assertTrue(#last < #dump(wire[6].body.messages), "and it is the smaller one")
+
+    -- The limit once more after the last wait: it ends there
+    run = ask({ { { asks("letter") } }, limitedFor("50"), { { asks("Daisy") } }, limitedFor("50"), { { asks("garden") } }, limitedFor("58.5"),
+        limitedFor("1") })
+    H.advance(200)
+    TestRunner:assertEqual(run.ok, false)
+    TestRunner:assertEqual(#wire, 7)
+    TestRunner:assertEqual(planBoxes(), 3)
+
+    -- Two minutes to the second are not yet the last wait: another whole one still fits
+    run = ask({ { { asks("letter") } }, limitedFor("59"), { { asks("Daisy") } }, limitedFor("59"), { { asks("garden") } }, limitedFor("60"),
+        { { words("Daisy.") .. ENDS } } })
+    H.advance(200)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(select(2, planBoxes()), "60 60 61")
+    TestRunner:assertEqual(wire[5].body.tool_choice, "auto")
+    TestRunner:assertEqual(wire[7].body.tools, nil)
     RateLimits.forget("deepseek", "deepseek-flash")
 end)
 
-TestRunner:test("its lookups are used up before the third wait: the request that asks for the answer goes out again as it was", function()
+TestRunner:test("its lookups are used up: the request that asks for the answer goes out again as it was", function()
     local run = ask({ { { asks("letter") } }, LIMITED, LIMITED, { { asks("Daisy") } }, LIMITED, { { words("Daisy.") .. ENDS } } },
         { features = { tool_lookup_effort = "quick" } })
     H.advance(100)
@@ -1142,10 +1216,19 @@ TestRunner:test("its lookups are used up before the third wait: the request that
     TestRunner:assertEqual(#wire, 6)
     TestRunner:assertEqual(wire[5].body.tool_choice, "none")
     TestRunner:assertEqual(dump(wire[6].body.messages), dump(wire[5].body.messages), "told to answer once")
+
+    -- After the third wait in a row that one is the small request too
+    run = ask({ { { asks("letter") } }, { { asks("Daisy") } }, LIMITED, LIMITED, LIMITED, { { words("Daisy.") .. ENDS } } },
+        { features = { tool_lookup_effort = "quick" } })
+    H.advance(100)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 6)
+    TestRunner:assertEqual(wire[5].body.tool_choice, "none")
+    TestRunner:assertEqual(wire[6].body.tools, nil)
     RateLimits.forget("deepseek", "deepseek-flash")
 end)
 
-TestRunner:test("still met after three waits: told, and a search nobody picked stays off on that model for an hour", function()
+TestRunner:test("still met after three waits in a row: told, and a search nobody picked stays off on that model for an hour", function()
     Constants.TEXT_SEARCH_DEFAULT = true
     BookToolRunner._now = function() return clock end
     local to = { model = "deepseek-v5-flash", as_shipped = true }
@@ -1154,7 +1237,9 @@ TestRunner:test("still met after three waits: told, and a search nobody picked s
     TestRunner:assertEqual(run.answers, 1)
     TestRunner:assertEqual(run.ok, false)
     TestRunner:assertEqual(#wire, 5)
-    TestRunner:assertEqual(planBoxes(), 3)
+    TestRunner:assertEqual(select(2, planBoxes()), "16 16 16")
+    TestRunner:assertEqual(wire[4].body.tool_choice, "auto")
+    TestRunner:assertEqual(wire[5].body.tools, nil, "what goes out after the third asks for the answer")
     TestRunner:assertTrue(has(run.err, "Rate limit reached"), run.err)
     TestRunner:assertTrue(has(run.err, "\n\nThis answer took more than your plan allows, so for the next hour this model answers without searching the text."), run.err)
     local on, held = BookToolRunner.defaultOn(run.cfg, ui)
@@ -1282,7 +1367,7 @@ TestRunner:test("asleep during the last wait: woken, the answer is asked for onc
     BackgroundTasks.onNetworkConnected()
     H.advance(20)
     TestRunner:assertEqual(#wire, 5)
-    TestRunner:assertEqual(wire[5].body.tool_choice, "none")
+    TestRunner:assertEqual(wire[5].body.tools, nil)
     TestRunner:assertEqual(run.answers, 1)
     TestRunner:assertEqual(run.answer, "Daisy.")
     BackgroundTasks._reset()

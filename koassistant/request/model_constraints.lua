@@ -3702,6 +3702,9 @@ end
 local MAY_BE_TOOLS_STATUS = {
     ["400"] = true, ["404"] = true, ["413"] = true, ["422"] = true, ["429"] = true, ["500"] = true, ["501"] = true,
 }
+-- A call that the server would not pass on: Groq refuses one that cannot be read, and one that
+-- comes although the request said "none". It says so inside the stream, so with no status.
+local CALL_REFUSED_WORDS = { "tool call", "called a tool", "call a function" }
 
 --- Whether a message may have been refused for the tools it carried although its error does not
 --- say so (toolsRefusal): it is then worth asking once more without them. Not where the error
@@ -3714,7 +3717,9 @@ function ModelConstraints.mayBeTheTools(err_text, provider, model)
     if type(err_text) ~= "string" or err_text == "" then return false end
     local head = err_text:match("^[^\n]*") or ""
     local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("Error:?%s+(%d%d%d)")
-    return MAY_BE_TOOLS_STATUS[status or ""] == true
+    local may_be = MAY_BE_TOOLS_STATUS[status or ""] == true
+        or not status and findAny(refusalSentence(err_text, provider, model), CALL_REFUSED_WORDS)
+    return may_be
         and not ModelConstraints.isBillingWall(err_text)
         and not ModelConstraints.isOverloadError(err_text)
         and require("koassistant.request.rate_limits").retryAfter(err_text, provider, model) == nil

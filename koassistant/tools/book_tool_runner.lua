@@ -80,9 +80,14 @@ local function scopeNote(reading_scope)
     return reading_scope == "full" and SCOPE_NOTE_FULL or SCOPE_NOTE_CURRENT
 end
 
+-- What the last request of a search says for the case that it was not found: a model that is
+-- told nothing makes something up. The same words in both forms of that request (askFinal,
+-- startGenerate).
+local NOT_FOUND = "Where the question asks what the text says and it was not found, or a part of the text was out of reach, say so in one sentence: do not guess, and do not fill the gap from memory."
+
 -- What one conversation is told once its lookups are used up. It rides a user message of its
 -- own, never the system text: the system prompt stays the earlier requests' (B416).
-local FINAL_INSTRUCTIONS = "Use what you have looked up to answer the user's question; do not call more tools. Do not describe the lookups, their caps, hit counts, partial matches or cut passages. If a part of the text was out of reach for this question, say so in one sentence rather than filling the gap from memory."
+local FINAL_INSTRUCTIONS = "Use what you have looked up to answer the user's question; do not call more tools. Do not describe the lookups, their caps, hit counts, partial matches or cut passages. " .. NOT_FOUND
 
 local FINAL_NOTE_CURRENT = " Do not use or reveal any information about events or plot developments beyond the user's current reading position."
 
@@ -1831,9 +1836,11 @@ local function runToolCalls(tools, calls, opts)
     next_call()
 end
 
--- A plan's limit in the middle of an answer: the longest wait for it (seconds), and how many
+-- A plan's limit in the middle of an answer, in seconds: the longest wait for it, and how long
+-- an answer waits for it in all. And how many waits in a row, with nothing brought between them.
 local PLAN_WAIT_SECONDS = 60
-local PLAN_WAITS = 3
+local PLAN_WAITS_SECONDS = 180
+local PLAN_WAITS_IN_A_ROW = 3
 
 -- A request that searches the text, from its first message to the answer.
 -- params: { query_fn, messages, config, settings, plugin, ui, on_complete,
@@ -1949,6 +1956,10 @@ function BookToolRunner.run(params)
         completed = true
         closeStatus()
         if lookups.window then lookups.window.close() end
+        -- (a request with no tools in it, answered with one more lookup: there is nothing to show)
+        if success and type(answer) == "table" then
+            success, answer, err = false, nil, _("The model asked for one more search instead of answering.")
+        end
         if not success and brought > 0 and onPlanLimit(err) then
             keepOff(config, "plan")
             -- (said where it changes what this chat's next message does)
@@ -2017,20 +2028,26 @@ function BookToolRunner.run(params)
 
     -- A plan's limit for a minute, met in the middle of an answer: what was looked up would be
     -- lost, and the same question would meet it again. Waited for where the provider says how
-    -- long, PLAN_WAITS times in an answer; then the same request goes out.
-    -- @param last function|nil  what goes out after the last of these waits in place of a round
-    --   that may look something up: one lookup more, and the limit would be met with no wait left
+    -- long, then the same request goes out. The time counts, not how often: a provider that does
+    -- not count what it has in its cache names a few seconds, for each request of a long search.
+    -- The last one is the wait after which another whole one would be too much, or the third in
+    -- a row that brought nothing.
+    -- @param last function|nil  what goes out after the last wait in place of the same request:
+    --   one lookup more, and the limit would be met with no wait left
     -- @return boolean  whether it is waited for
-    local waits = 0
+    local waited, in_a_row, brought_then = 0, 0, 0
+    local function noMoreWaits()
+        return waited > PLAN_WAITS_SECONDS - PLAN_WAIT_SECONDS or in_a_row >= PLAN_WAITS_IN_A_ROW
+    end
     local function waitForPlan(err, request, last)
-        if waits >= PLAN_WAITS or brought == 0 or not onPlanLimit(err) then return false end
+        if brought ~= brought_then then in_a_row, brought_then = 0, brought end
+        if noMoreWaits() or brought == 0 or not onPlanLimit(err) then return false end
         local seconds = require("koassistant.request.rate_limits").retryAfter(err, provider,
             ModelConstraints.dispatchModel(config))
         if not seconds or seconds > PLAN_WAIT_SECONDS then return false end
-        waits = waits + 1
-        if waits < PLAN_WAITS then last = nil end
-        -- (what goes out last is longer than what was refused, by the words that ask for the answer)
-        seconds = math.ceil(seconds) + (last and 3 or 1)
+        seconds = math.ceil(seconds) + 1
+        waited, in_a_row = waited + seconds, in_a_row + 1
+        if not noMoreWaits() then last = nil end
         local UIManager = require("ui/uimanager")
         local box
         if offer and offer:away() then
@@ -2149,6 +2166,7 @@ function BookToolRunner.run(params)
         elseif bundle and #bundle > 0 then
             context_text = require("koassistant.prompts.templates").PASSAGES_HEAD .. "\n" .. bundle
             if limits then context_text = context_text .. "\n\n" .. limits end
+            context_text = context_text .. "\n\n" .. NOT_FOUND
         elseif tool_calls > 0 then
             -- Lookups ran but returned nothing usable: say so honestly instead of letting
             -- the model imply it read the text (same spirit as {text_fallback_nudge}).
@@ -2544,17 +2562,17 @@ function BookToolRunner.run(params)
     -- later one: an answer from as much of what was found as fits, the same request a little
     -- later, or, where the server may not have taken what a lookup leaves in it (a turn it
     -- wants in another shape), an answer from what was found by a request without any of that.
-    -- @param mode string  what the request was (buildToolConfig's)
     -- @return boolean  whether it goes on
-    local function goesOnAfter(request, err, mode)
+    local function goesOnAfter(request, err)
         if Constants.isUserCancel(err) then return false end
         if brought > 0 then
             if not whole_text and not fits(TOOLS_CHARS + found_chars) then
                 startGenerate()
                 return true
             end
-            local last = mode == "tools" and function() return askFinal(finalInstructions()) end or nil
-            if waitForPlan(err, request, last) then return true end
+            -- (after the last wait the small request: what was found, and no tools. It is half the
+            -- size, and a model that is only told to stop may answer without thinking and make it up)
+            if waitForPlan(err, request, startGenerate) then return true end
             if not ModelConstraints.mayBeTheTools(err, provider, ModelConstraints.dispatchModel(config)) then
                 return false
             end
@@ -2595,7 +2613,7 @@ function BookToolRunner.run(params)
                 pending = nil
                 token_usage = mergeUsage(token_usage, usage)
                 if not success then
-                    if goesOnAfter(request, err, mode) then return end
+                    if goesOnAfter(request, err) then return end
                     return finish(false, nil, err, reasoning, web_search_used)
                 end
                 brought = brought + 1
