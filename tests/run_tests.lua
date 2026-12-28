@@ -146,6 +146,32 @@ local function discoverUnitTests()
     return tests
 end
 
+-- What the runner itself has loaded, and how it stands, module by module: put back
+-- before every file. A stand-in a file leaves in package.loaded or among the globals,
+-- a function it replaced inside a shared module (lfs, os, a mock) and the modules it
+-- loaded under them go with it, so no file depends on the ones that ran before it.
+local function keepState()
+    local function copyOf(t)
+        local copy = {}
+        for k, v in next, t do copy[k] = v end
+        return copy
+    end
+    local kept = { [package.loaded] = copyOf(package.loaded), [package.preload] = copyOf(package.preload) }
+    for _name, module in next, package.loaded do
+        if type(module) == "table" and not kept[module] then kept[module] = copyOf(module) end
+    end
+    return function()
+        for t, was in next, kept do
+            for k in next, t do
+                if was[k] == nil then rawset(t, k, nil) end
+            end
+            for k, v in next, was do
+                if not rawequal(rawget(t, k), v) then rawset(t, k, v) end
+            end
+        end
+    end
+end
+
 -- Run unit tests
 local function runUnitTests()
     print("")
@@ -166,6 +192,8 @@ local function runUnitTests()
     local Mocks = require("mock_koreader")
     Mocks.hideRealKeys()
 
+    local putBack = keepState()
+
     for _, test_file in ipairs(tests) do
         -- Extract test name
         local test_name = test_file:match("([^/]+)%.lua$")
@@ -175,6 +203,7 @@ local function runUnitTests()
         -- seed (test_cloud_sync) hands its numbers to all after it, and two suites
         -- in the same second then share their folders in /tmp
         math.randomseed()
+        putBack()
 
         -- Load and run the test
         local chunk, err = loadfile(test_file)
@@ -208,6 +237,7 @@ local function runUnitTests()
         end
     end
 
+    putBack()
     Mocks.showRealKeys()
     return all_passed
 end

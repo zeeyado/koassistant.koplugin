@@ -834,7 +834,9 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- size the resend from the same number, because sizing it from the byte
     -- estimate again shrank the resend straight back to the budget the provider
     -- had just refused (verified against the stub: byte-identical resend).
-    local exact_prompt_tokens = nil
+    -- Until then: what an answer that looks things up knows of the size of its
+    -- next request, from the provider's count of the last one (B1179).
+    local exact_prompt_tokens = tonumber(config._prompt_tokens)
     local function tryMaxTokensSelfHeal(err)
         local parsed = ModelConstraints.parseMaxTokensError(err)
         -- Once a query, and once more where the server says more the second time: the model's
@@ -1174,7 +1176,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         -- warn-before-send precedent) so it lands on top of the loading or
         -- streaming window, with no timeout: tap to dismiss.
         local over_limit, over_est, over_source =
-            RateLimits.promptExceedsPlan(provider, dispatch_model, prompt_chars, window)
+            RateLimits.promptExceedsPlan(provider, dispatch_model, prompt_chars, window, exact_prompt_tokens)
         if over_limit and attended and first_pass then
             logger.dbg("KOAssistant: prompt ~", over_est, "tokens does not fit the known", over_source,
                 "limit", over_limit, "for", provider, dispatch_model or "?", "- sending anyway")

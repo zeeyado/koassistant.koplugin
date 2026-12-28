@@ -186,6 +186,8 @@ function DebugUtils.extractUsage(response)
     local usage = tbl(response.usage)
         or (tbl(response.message) and tbl(response.message.usage))
         or (tbl(response.response) and tbl(response.response.usage))
+        -- Groq's streams: in a field of its own, with the last event
+        or (tbl(response.x_groq) and tbl(response.x_groq.usage))
         or nil
 
     if usage then

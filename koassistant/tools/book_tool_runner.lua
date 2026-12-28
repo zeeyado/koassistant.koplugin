@@ -1624,15 +1624,20 @@ BookToolRunner.wholeTextLimit = wholeTextLimit  -- exposed for unit tests
 -- the reader's own is known to give, less what the answer needs. A text that would not fit
 -- is searched instead of sent to be refused.
 local ANSWER_ROOM = 4096  -- tokens (what ollama.lua adds to a prompt when it asks for a window)
+-- What a request whose size is known (`tokens`, B1179) leaves of the plan's minute for the answer
+-- and the thinking before it; one taken at three bytes a token leaves more than it seems to
+local PLAN_ANSWER_TOKENS = 1500
+local MOST_BYTES_A_TOKEN = 6
 local function wholeTextFitsModel(config, messages)
     local RateLimits = require("koassistant.request.rate_limits")
     local provider = config.provider or config.default_provider
     local model = ModelConstraints.dispatchModel(config)
     local base = RateLimits.promptChars(config.system and config.system.text, messages)
     local _own, room = ModelConstraints.ownServerRoom(provider, model, config.features)
-    return function(text_chars)
+    return function(text_chars, tokens)
         local chars = base + text_chars
-        if RateLimits.promptExceedsPlan(provider, model, chars, ModelConstraints.learnedWindow(provider, model)) then
+        local taken = tokens and tokens + PLAN_ANSWER_TOKENS - RateLimits.FLOOR
+        if RateLimits.promptExceedsPlan(provider, model, chars, ModelConstraints.learnedWindow(provider, model), taken) then
             return false
         end
         if ModelConstraints.checkContextWindow(provider, model, chars) then return false end
@@ -1727,7 +1732,7 @@ local function wholeTextAt(messages)
     return nil
 end
 
--- About how long a tool's result is in a request
+-- About how long a tool's result is in a request, or its messages and its tools are
 local function resultChars(value)
     if type(value) == "string" then return #value + 3 end
     if type(value) ~= "table" then return 6 end
@@ -1945,9 +1950,32 @@ function BookToolRunner.run(params)
 
     -- How much was found, and whether the message with so much more is known not to fit: the
     -- plan and the size of the model, as far as this session has learned them
+    -- @param tokens number|nil  how big that request is, where it is known (sizeOf)
     local found_chars = 0
-    local function fits(more_chars)
-        return wholeTextFitsModel(config, params.messages)(more_chars)
+    local function fits(more_chars, tokens)
+        return wholeTextFitsModel(config, params.messages)(more_chars, tokens)
+    end
+
+    -- How big a request of this answer is in the provider's own tokens, once it has counted one
+    -- (B1179): by how many bytes made a token there, less a tenth, since what was found after it
+    -- may be denser. Three bytes are taken for one until then (RateLimits), a third too many in
+    -- most scripts: a search would end while the plan has room for more.
+    local bytes_a_token
+    -- @param request_config table  the request's: its rules and its tools count
+    -- @return number bytes, number|nil tokens
+    local function sizeOf(request_config, list, more_chars)
+        local system = request_config.system
+        local bytes = #(type(system) == "table" and system.text or "") + resultChars(request_config.tools)
+            + resultChars(list) + (more_chars or 0)
+        return bytes, bytes_a_token and math.ceil(bytes / bytes_a_token) or nil
+    end
+    -- @param usage table|nil  the answer's own count (DebugUtils.extractUsage)
+    local function counted(bytes, usage)
+        local tokens = type(usage) == "table" and usage.input_tokens or 0
+        -- (Claude states apart what it read from its cache and wrote there)
+        if tokens > 0 and usage.cache_creation then tokens = tokens + usage.cache_creation + (usage.cache_read or 0) end
+        -- (no text has so many bytes to a token: a count of a part of the request)
+        if tokens > 0 and bytes / tokens < MOST_BYTES_A_TOKEN then bytes_a_token = bytes / tokens * 0.9 end
     end
 
     -- One conversation: what its requests share (StreamHandler:showStreamDialog lists it),
@@ -2193,8 +2221,11 @@ function BookToolRunner.run(params)
         -- (a text given whole at an earlier message is not sent twice)
         if whole_text and wholeTextAt(gen_messages) then table.remove(gen_messages, wholeTextAt(gen_messages)) end
         -- What was found, cut to what fits where that is known to be less
+        local gen_config = ConfigHelper:deepCopy(base_config)
+        gen_config.tools = nil
         local room = budget.bundle_chars
-        while room > 2000 and not fits(math.min(room, found_chars)) do room = math.floor(room / 2) end
+        local function bundleFits(chars) return fits(chars, select(2, sizeOf(gen_config, gen_messages, chars))) end
+        while room > 2000 and not bundleFits(math.min(room, found_chars)) do room = math.floor(room / 2) end
         local bundle = buildGatherBundle(tool_outputs, room)
         local context_text
         local limits = lookupLimitsBlock(tool_outputs)
@@ -2262,8 +2293,8 @@ function BookToolRunner.run(params)
                 is_context = true,
             })
         end
-        local gen_config = ConfigHelper:deepCopy(base_config)
-        gen_config.tools = nil
+        local _bytes, tokens = sizeOf(gen_config, gen_messages)
+        gen_config._prompt_tokens = tokens
         -- (one conversation whose model was told to answer and asked for more, or whose next
         -- request would not fit: what it said before it looked something up stays)
         local goes_on = not in_two_steps and not answering_now
@@ -2317,6 +2348,8 @@ function BookToolRunner.run(params)
         tool_config._register_cancel = function(cancel_fn)
             cancel_slot.cancel = cancel_fn
         end
+        local bytes, tokens = sizeOf(tool_config, messages)
+        tool_config._prompt_tokens = tokens
 
         return query_fn(messages, tool_config, function(success, answer, err, reasoning, web_search_used, usage)
             cancel_slot.cancel = nil
@@ -2324,6 +2357,7 @@ function BookToolRunner.run(params)
             -- already finished the run — bail before doing any work with its result.
             if completed then return end
             token_usage = mergeUsage(token_usage, usage)
+            counted(bytes, usage)
             -- Answer now has already gone on to the answer (startGenerate); what
             -- becomes of this round (usually its cancel) must neither finish() the
             -- run nor start another round.
@@ -2594,6 +2628,12 @@ function BookToolRunner.run(params)
         })
     end
 
+    -- Whether the conversation as it stands now is not known to be too long for one more request
+    local round_config  -- the last one's
+    local function nextFits()
+        return fits(TOOLS_CHARS + found_chars, round_config and select(2, sizeOf(round_config, messages)))
+    end
+
     -- What a request that was refused can still become. The first one: a search in two steps
     -- (a provider that takes no streamed request with tools), or no search (withoutTools). A
     -- later one: an answer from as much of what was found as fits, the same request a little
@@ -2603,7 +2643,11 @@ function BookToolRunner.run(params)
     local function goesOnAfter(request, err)
         if Constants.isUserCancel(err) then return false end
         if brought > 0 then
-            if not whole_text and not fits(TOOLS_CHARS + found_chars) then
+            -- (refused for its size alone: it was bigger than it was taken for)
+            if ModelConstraints.isSizeError(err) and require("koassistant.request.rate_limits").refusalKind(err) ~= "burst" then
+                bytes_a_token = nil
+            end
+            if not whole_text and not nextFits() then
                 startGenerate()
                 return true
             end
@@ -2638,8 +2682,10 @@ function BookToolRunner.run(params)
     ask = function(mode)
         local request
         request = function()
-            local round_config = buildToolConfig(config, mode, reading_scope)
+            round_config = buildToolConfig(config, mode, reading_scope)
             round_config._lookups = function() return lookups end
+            local bytes, tokens = sizeOf(round_config, messages)
+            round_config._prompt_tokens = tokens
             -- (what a waiting box says while an answer comes whole: what was just looked up)
             if #just_found > 0 and round_config.features.loading_message == nil then
                 round_config.features.loading_message = _("Searching the text:") .. "\n• "
@@ -2649,6 +2695,7 @@ function BookToolRunner.run(params)
                 if completed or answering_now then return end
                 pending = nil
                 token_usage = mergeUsage(token_usage, usage)
+                counted(bytes, usage)
                 if not success then
                     if goesOnAfter(request, err) then return end
                     return finish(false, nil, err, reasoning, web_search_used)
@@ -2671,7 +2718,7 @@ function BookToolRunner.run(params)
     step = function()
         if completed then return nil end
         -- (known not to fit: asked for with as much of what was found as does)
-        if found_chars > 0 and not fits(TOOLS_CHARS + found_chars) then return startGenerate() end
+        if found_chars > 0 and not nextFits() then return startGenerate() end
         if tool_turns < budget.turns and tool_calls < budget.calls then return ask("tools") end
         return askFinal(finalInstructions())  -- the lookups are used up
     end

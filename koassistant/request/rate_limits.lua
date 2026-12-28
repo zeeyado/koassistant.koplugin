@@ -272,7 +272,8 @@ end
 --- @param provider string
 --- @param model string|nil
 --- @param prompt_chars number byte length of everything we send as text
---- @param prompt_tokens number|nil exact prompt tokens when a refusal told us
+--- @param prompt_tokens number|nil its size in tokens, where that is known better (a refusal stated
+---        it, or an answer that looks things up reckoned it: book_tool_runner.lua)
 --- @param window number|nil  as tightest takes it
 --- @return number|nil cap
 function RateLimits.budgetCap(provider, model, prompt_chars, prompt_tokens, window)
@@ -317,12 +318,13 @@ end
 --- @param model string|nil
 --- @param prompt_chars number byte length of everything we send as text
 --- @param window number|nil  as tightest takes it
+--- @param prompt_tokens number|nil  as budgetCap takes it
 --- @return number|nil limit, number estimate, string|nil source
 ---         (nil = neither is known, or they leave usable room)
-function RateLimits.promptExceedsPlan(provider, model, prompt_chars, window)
+function RateLimits.promptExceedsPlan(provider, model, prompt_chars, window, prompt_tokens)
     local limit, source = RateLimits.tightest(provider, model, window)
-    if not limit or RateLimits.budgetCap(provider, model, prompt_chars, nil, window) then return nil end
-    return limit, RateLimits.estimateTokens(prompt_chars), source
+    if not limit or RateLimits.budgetCap(provider, model, prompt_chars, prompt_tokens, window) then return nil end
+    return limit, prompt_tokens or RateLimits.estimateTokens(prompt_chars), source
 end
 
 --- Apply the cap to a resolved/pinned budget: only ever shrinks.

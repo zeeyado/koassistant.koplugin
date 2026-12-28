@@ -50,6 +50,8 @@ local words, thinks, asks, ENDS, LONG = H.words, H.thinks, H.asks, H.ENDS, H.LON
 
 -- Each request as its provider's handler builds it, and nothing sent
 local wire
+-- A provider that answers by what it is sent, where a test has one: the script for a request
+local server
 local HANDLERS = { "deepseek", "anthropic", "gemini", "novita", "groq", "openai" }
 local real_query = {}
 for _idx, provider in ipairs(HANDLERS) do
@@ -57,7 +59,8 @@ for _idx, provider in ipairs(HANDLERS) do
     real_query[provider] = rawget(Handler, "query") or false
     Handler.query = function(self, messages, cfg)
         local streamed = cfg.features.enable_streaming ~= false
-        wire[#wire + 1] = { cfg = cfg, streamed = streamed, body = self:buildRequestBody(messages, cfg).body }
+        wire[#wire + 1] = { cfg = cfg, streamed = streamed, messages = messages, body = self:buildRequestBody(messages, cfg).body }
+        if server then H.scripts = { server(wire[#wire]) } end
         local function child() end
         if streamed then return child end
         return { _background_fn = child, _non_streaming = true,
@@ -1560,6 +1563,178 @@ TestRunner:test("what was found for earlier answers goes back as far as it fits"
     RateLimits.record("deepseek", "deepseek-flash", { limit_tokens = 4000 }, "header")
     TestRunner:assertFalse(sent(), "a message that would be refused whole goes without")
     RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [the size of a request, by the provider's own count]")
+-- ------------------------------------------------------------------
+
+local BaseHandler = require("koassistant.api.base")
+-- How many tokens a request is (English text and JSON: what Groq's own counts came to)
+local function tokensOf(request) return math.ceil(#BaseHandler.encodeBody(request.body) / 4.5) end
+local PLAN = 8000
+
+--- A model that reads one page after another as long as it may, and then answers.
+--- @param counted function(request, tokens)|nil  the count its lookups state (nil: none)
+--- @param refuses function(request, tokens, nth)|nil  the refusal it answers with instead
+local function pageReader(counted, refuses)
+    local page = 0
+    return function(request)
+        local tokens = tokensOf(request)
+        local refusal = refuses and refuses(request, tokens, #wire)
+        if refusal then return refusal end
+        if not request.body.tools or request.body.tool_choice == "none" then return { { words("Daisy.") .. ENDS } } end
+        page = page + 1
+        local usage = counted and ',"usage":{"prompt_tokens":' .. counted(request, tokens) .. ',"completion_tokens":2}' or ""
+        if not request.streamed then
+            return { { TWO_STEPS:format("read_around", '{\\"pages\\":[' .. page .. ']}'):gsub("}$", usage .. "}") } }
+        end
+        return { { 'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"read_' .. page .. '","type":"function",'
+            .. '"function":{"name":"read_around","arguments":"{\\"pages\\":[' .. page .. ']}"}}]}}]}\n\n'
+            .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]' .. usage .. '}\n\ndata: [DONE]\n\n' } }
+    end
+end
+local function truly(_request, tokens) return tokens end
+
+--- The question put to it on a plan of so many tokens a minute, in a text of eight pages.
+local function askOnPlan(limit, reader, opts)
+    opts = opts or {}
+    local provider, model = opts.provider or "deepseek", opts.model or "deepseek-flash"
+    local pages = {}
+    for i = 1, 8 do pages[i] = ("On page " .. i .. " a letter from Daisy came, and nobody read it aloud. "):rep(opts.short and 12 or 33) end
+    openText(pages)
+    RateLimits.record(provider, model, { limit_tokens = limit }, "header")
+    server = reader
+    local run = ask({}, opts)
+    H.advance(opts.seconds or 60)
+    server = nil
+    openText(TWO_PAGES)
+    RateLimits.forget(provider, model)
+    return run
+end
+--- How many tokens a request was taken for, going by the answer it was allowed.
+local function takenFor(request, limit) return limit - RateLimits.MARGIN - request.body.max_tokens end
+--- How many it is at three bytes a token (its tools left out, as the router reckons).
+local function atThreeBytes(request)
+    return RateLimits.estimateTokens((RateLimits.promptChars(request.cfg.system.text, request.messages)))
+end
+
+TestRunner:test("counted, more is looked up on a small plan, and every request still fits it", function()
+    local run = askOnPlan(PLAN, pageReader())
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 3, "at three bytes a token")
+
+    run = askOnPlan(PLAN, pageReader(truly))
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 4)
+    TestRunner:assertEqual(#wire, 5)
+    for i = 2, 5 do
+        local tokens, taken = tokensOf(wire[i]), takenFor(wire[i], PLAN)
+        TestRunner:assertTrue(taken >= tokens * 1.05 and taken <= tokens * 1.2,
+            "request " .. i .. " is " .. tokens .. " and was taken for " .. taken)
+        TestRunner:assertTrue(wire[i].body.max_tokens >= 1500, "room for the thinking and the answer")
+    end
+    TestRunner:assertEqual(wire[4].body.tool_choice, "auto")
+    TestRunner:assertEqual(wire[5].body.tools, nil, "the next would not fit: the answer is asked for")
+    for page = 1, 4 do
+        TestRunner:assertTrue(has(dump(wire[5].body.messages), "On page " .. page .. " a letter"), "with page " .. page)
+    end
+    TestRunner:assertTrue(atThreeBytes(wire[5]) > PLAN - RateLimits.MARGIN - RateLimits.FLOOR,
+        "the premise: at three bytes a part of that would have stayed behind")
+end)
+
+TestRunner:test("a lookup that would leave the answer too little room is not made", function()
+    -- (the fourth would fit into 7,500 tokens, with some 1,200 left for the thinking and the answer)
+    local run = askOnPlan(7500, pageReader(truly))
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 3)
+    TestRunner:assertTrue(wire[4].body.max_tokens >= 1500, "and the answer has it: " .. wire[4].body.max_tokens)
+end)
+
+TestRunner:test("a count of a part of the request is none: three bytes a token, as with no count", function()
+    askOnPlan(PLAN, pageReader())
+    local without = {}
+    for i, request in ipairs(wire) do without[i] = request.body.max_tokens end
+    askOnPlan(PLAN, pageReader(function() return 7 end))
+    TestRunner:assertEqual(#wire, #without)
+    for i, request in ipairs(wire) do TestRunner:assertEqual(request.body.max_tokens, without[i], "request " .. i) end
+end)
+
+TestRunner:test("each count replaces the one before it", function()
+    -- (what comes later is in a script that takes three times the tokens)
+    local run = askOnPlan(PLAN, pageReader(function(_request, tokens) return #wire == 1 and tokens or tokens * 3 end))
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 2, "the third would be too much")
+    TestRunner:assertEqual(wire[3].body.tools, nil)
+    TestRunner:assertTrue(tokensOf(wire[3]) * 3 + wire[3].body.max_tokens <= PLAN, "of what was found goes along what fits")
+    TestRunner:assertTrue(wire[3].body.max_tokens >= 1200, "(the words around it take a little of the answer's room)")
+end)
+
+TestRunner:test("refused although it was reckoned to fit: the small request goes by three bytes again", function()
+    local function tooLarge(request, _tokens, nth)
+        if nth ~= 3 then return nil end
+        -- (its text alone is more than the plan: the router has nothing smaller to send)
+        return refused(413, "Request too large for model on tokens per minute (TPM): Limit 8000, Requested "
+            .. (9000 + request.body.max_tokens) .. ", please reduce your message size and try again.")
+    end
+    local run = askOnPlan(PLAN, pageReader(function(_request, tokens) return math.ceil(tokens * 0.8) end, tooLarge))
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 4)
+    TestRunner:assertTrue(wire[3].body.tools ~= nil and wire[4].body.tools == nil)
+    TestRunner:assertEqual(wire[4].cfg._prompt_tokens, nil)
+    TestRunner:assertEqual(takenFor(wire[4], PLAN), atThreeBytes(wire[4]))
+end)
+
+TestRunner:test("its minute is used up: the same request again, still reckoned by the count", function()
+    local run = askOnPlan(PLAN, pageReader(truly, function(_request, _tokens, nth) return nth == 4 and LIMITED or nil end))
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 4)
+    TestRunner:assertEqual(#wire, 6)
+    TestRunner:assertEqual(planBoxes(), 1)
+    TestRunner:assertEqual(dump(wire[5].body), dump(wire[4].body))
+end)
+
+TestRunner:test("a failure that is not about its size ends the answer, as before", function()
+    local run = askOnPlan(PLAN, pageReader(truly, function(_request, _tokens, nth)
+        return nth == 4 and refused(401, "Invalid API key") or nil
+    end))
+    TestRunner:assertEqual(#wire, 4, "nothing goes out after it")
+    TestRunner:assertTrue(has(run.err, "Invalid API key"), run.err)
+end)
+
+TestRunner:test("Claude states apart what it kept: all of it is the request's size", function()
+    local reads = 0
+    local function reader(request)
+        if not request.body.tools or #wire > 3 then return { { claude({ claudeSays("Daisy.") }, "end_turn") } } end
+        reads = reads + 1
+        local tokens = tokensOf(request)
+        local usage = '"input_tokens":' .. 50 .. ',"cache_creation_input_tokens":' .. math.floor(tokens / 4)
+            .. ',"cache_read_input_tokens":' .. (tokens - 50 - math.floor(tokens / 4))
+        return { { (claude({ claudeAsks("t" .. reads, "letter") }, "tool_use"):gsub('"input_tokens":5', usage)) } }
+    end
+    local to = { provider = "anthropic", model = "claude-sonnet-5-6" }
+    askOnPlan(20000, reader, to)
+    TestRunner:assertEqual(#wire, 4)
+    for i = 2, 4 do
+        local tokens, taken = tokensOf(wire[i]), takenFor(wire[i], 20000)
+        TestRunner:assertTrue(taken >= tokens and taken <= tokens * 1.3,
+            "request " .. i .. " is " .. tokens .. " and was taken for " .. taken)
+    end
+end)
+
+TestRunner:test("in two steps: each lookup and the request for the answer go by the count too", function()
+    local run = askOnPlan(PLAN, pageReader(truly), { model = "deepseek-pro", features = { tool_lookup_effort = "quick" }, short = true })
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 3)
+    TestRunner:assertFalse(wire[1].streamed)
+    for i = 2, 3 do
+        local tokens, taken = tokensOf(wire[i]), takenFor(wire[i], PLAN)
+        TestRunner:assertTrue(taken >= tokens and taken <= tokens * 1.3,
+            "request " .. i .. " is " .. tokens .. " and was taken for " .. taken)
+    end
 end)
 
 -- ------------------------------------------------------------------

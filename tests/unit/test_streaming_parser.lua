@@ -205,6 +205,19 @@ TestRunner:test("the reasoning's tokens are counted, shown or not", function()
         "a model that did not reason")
 end)
 
+TestRunner:test("Groq's streams state their count in a field of their own, with the last event", function()
+    local DebugUtils = require("koassistant.core.debug_utils")
+    -- (the first and the last event of a stream of 2026-12-28)
+    TestRunner:assertNil(DebugUtils.extractUsage({ object = "chat.completion.chunk", choices = {}, x_groq = { id = "req_1" } }))
+    local usage = DebugUtils.extractUsage({ object = "chat.completion.chunk", choices = { { index = 0, delta = {}, finish_reason = "tool_calls" } },
+        x_groq = { id = "req_1", usage = { prompt_tokens = 4152, completion_tokens = 98, total_tokens = 4250,
+            prompt_tokens_details = { cached_tokens = 3328 } } } })
+    TestRunner:assertEqual(usage.input_tokens, 4152)
+    TestRunner:assertEqual(usage.output_tokens, 98)
+    TestRunner:assertEqual(usage.cache_read, 3328, "a part of the first number")
+    TestRunner:assertNil(DebugUtils.extractUsage({ x_groq = { usage = function() end } }), "null")
+end)
+
 -- Cohere's v2 events (B1028): no other provider's shape, so until 2026-12-23 a
 -- streamed answer of theirs came out empty. The lines are built as their server
 -- sends them (the recorded streams of langchain-cohere's own tests, 2024 and

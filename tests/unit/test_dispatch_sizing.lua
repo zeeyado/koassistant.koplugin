@@ -332,6 +332,22 @@ TestRunner:test("the notice names the plan, and the request still goes out (c)",
     RL._reset()
 end)
 
+TestRunner:test("a request whose size is known is sized by it, and only that decides on the notice", function()
+    RL._reset()
+    -- (a lookup's next request, sized by the provider's count of the last one: book_tool_runner.lua)
+    local cfg = { provider = "ollama", features = {}, _prompt_tokens = 6000 }
+    RL.record("ollama", ModelConstraints.dispatchModel(cfg), { limit_tokens = "8000" }, "header")
+    runQuery(cfg, BIG)
+    TestRunner:assertEqual(calls[1].max_tokens, 8000 - 6000 - RL.MARGIN)
+    TestRunner:assertNil(shownOfKind("info"), "it fits, whatever three bytes a token say")
+    cfg._prompt_tokens = 7900
+    runQuery(cfg)
+    TestRunner:assertEqual(calls[1].max_tokens, nil)
+    local msg = shownOfKind("info")
+    TestRunner:assertTrue(msg ~= nil and msg.text:find("7900", 1, true) ~= nil, "the notice names that size: " .. tostring(msg and msg.text))
+    RL._reset()
+end)
+
 -- A window a refusal had named, on a store of its own
 local function withWindow(tokens, fn)
     local Overrides = require("koassistant.request.model_overrides")
