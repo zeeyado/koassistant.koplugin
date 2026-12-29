@@ -1873,6 +1873,17 @@ function ModelLists.getTierForModel(provider, model_id)
     return "standard"
 end
 
+--- Is this one of its provider's small models: the one its "fast" or
+--- "ultrafast" step names (a placement of the reader's own counts), and no
+--- higher step does? A model no step names is never called small.
+--- @param provider string
+--- @param model_id string
+--- @return boolean
+function ModelLists.isSmallModel(provider, model_id)
+    local tier = ModelLists.getTierForModel(provider, model_id)
+    return tier == "fast" or tier == "ultrafast"
+end
+
 -- Get tier info (description and typical use)
 -- @param tier string - Tier name
 -- @return table|nil - {description, typical_use}

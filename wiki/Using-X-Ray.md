@@ -88,7 +88,7 @@ Without an X-Ray, the popup shows **Build X-Ray…**, **Import a story guide…*
 
 Gray text under the picks says in two or three sentences what the chosen build gives; when the pick replaces an X-Ray that is there, it ends with what happens to that one (it stays until the new one is there). Under either checkpoint row a line of its own says what you will be shown: both rows build the same versions, and the book's [spoiler protection](Spoiler-Protection) decides which one you see. With protection on, each checkpoint appears when you reach it; with protection off for the book, the newest checkpoint is shown as soon as it is built, even ahead of you (unless the book's X-Ray updates are set to follow your position). Tap that line to change the book's spoiler protection from there. A gray line **⚠ Fast model…** appears under it when the model the X-Ray runs on is its provider's fast one and you pick checkpoints or Deep depth: tap it for what that means (see [Which way to build](#checkpoints)). The form starts on the whole book. For a long book (four or more checkpoints) it also starts on checkpoints: **In checkpoints, as I read** while spoiler protection is on, **In N checkpoints, now** otherwise. Shorter books start on one request.
 
-Below the picks sit the settings for a new X-Ray: a **Preset** button, then four buttons that each name a setting and show its pick, two to a row: **Spacing: every 10% ▾**, **Categories: 4 of 5 ▾**, **Depth: Standard ▾** and **Type: Automatic ▾**. Each opens its picker, and a pick made here is saved for this book. Spacing applies to checkpoint builds. Preset, categories, depth and type apply when the pick starts a new X-Ray or rebuilds one; on a plain update they are grayed and show what the X-Ray was built with, because an update keeps them. [What an X-Ray tracks](#what-an-x-ray-tracks) explains each one.
+Below the picks sit the settings for a new X-Ray: a **Preset** button and beside it **Instructions**, for what you want done your way ([Your own instructions](#your-own-instructions)), then four buttons that each name a setting and show its pick, two to a row: **Spacing: every 10% ▾**, **Categories: 4 of 5 ▾**, **Depth: Standard ▾** and **Type: Automatic ▾**. Each opens its picker, and a pick made here is saved for this book. Spacing applies to checkpoint builds. Preset, categories, depth and type apply when the pick starts a new X-Ray or rebuilds one; on a plain update they are grayed and show what the X-Ray was built with, because an update keeps them. Your instructions count for an update too. [What an X-Ray tracks](#what-an-x-ray-tracks) explains each one.
 
 Finish with **Build** (it reads **Update** or **Rebuild** when that is what the pick does). On a small or landscape screen the form scrolls between its title and the **Cancel** / **Build** row, which stay in view.
 
@@ -109,7 +109,7 @@ Both tracks use the same browser, the same structure for the categories they sha
 
 ## What an X-Ray tracks
 
-Four settings shape a new X-Ray: its **categories**, whether it keeps **Current State**, its **depth** and the text's **type**. **Presets** set the first three in one tap. They apply when an X-Ray or a section X-Ray is built and when an X-Ray is rebuilt; checkpoints and updates keep what the X-Ray was built with.
+Four settings shape a new X-Ray: its **categories**, whether it keeps **Current State**, its **depth** and the text's **type**. **Presets** set the first three in one tap. They apply when an X-Ray or a section X-Ray is built and when an X-Ray is rebuilt; checkpoints and updates keep what the X-Ray was built with. What none of them covers goes into [your own instructions](#your-own-instructions), which every update reads as well.
 
 ### Categories
 
@@ -157,12 +157,28 @@ New X-Rays also see the table of contents of the text they receive. A very small
 | **Light companion** | people and places, one line each | off | Light |
 | **Deep study** | all five categories | on | Deep |
 
-A preset is only a shortcut, and nothing remembers which one you picked: change any of its three settings on its own and the preset row reads **Custom** (with what the settings hold). Presets leave checkpoint spacing alone.
+A preset is only a shortcut, and nothing remembers which one you picked: change any of its three settings on its own and the preset row reads **Custom**. Presets leave checkpoint spacing alone.
+
+### Your own instructions
+
+Write down what a book's X-Ray should do your way: names in another script, one spelling out of several, who gets an entry of their own and who doesn't. For example:
+
+- "Add each person's name in Arabic script as another name."
+- "Several people have the same name: give each an entry of their own."
+- "Leave out titles like Mr. and Mrs."
+
+The box opens from the **Instructions** button on the build form, beside Preset, and from Book Settings → X-Ray → **X-Ray instructions**. A group and a folder can hold instructions for their books. Only the first 2,000 characters are sent; save an empty box to take the instructions away.
+
+The AI reads them at every build and every update of the book's X-Ray, in checkpoints and for [section X-Rays](#section-x-rays) too. So a change counts from the next one on, and nothing is sent just because you saved them.
+
+**For the entries that are there already.** An update brings them what you asked for as well. In our tests a middle and a strong model did it for every entry in the very next update; a small, fast model did it for about a third of them, and the box says so in a gray line when the X-Ray would run on one. A [research paper's X-Ray](#updating-by-hand), one that tracks the timeline alone, and one whose update prompt you changed yourself are updated in another way: there your instructions reach what an update writes, and a rebuild brings them to every entry.
+
+A name you gave an entry yourself stays yours. **Info** in the ☰ menu shows the instructions the X-Ray's last build or update read. [X-Ray (Simple)](#x-ray-and-x-ray-simple) and AI merges do not read them.
 
 ### Where to set them
 
-- **On the build form**: the Preset, Categories, Depth and Type buttons. Their pickers open on this book's setting, with a Global tab beside it.
-- **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**; the last is the **Type** of Book Settings' first page).
+- **On the build form**: the Preset, Instructions, Categories, Depth and Type buttons. The pickers open on this book's setting, with a Global tab beside it; instructions are always a book's, a group's or a folder's.
+- **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**, **X-Ray instructions**; the type is the **Type** of Book Settings' first page).
 - **For a group's books**: Group Settings → X-Ray; see [Book Groups and Series](Book-Groups-and-Series).
 - **For the books in a folder**: Folder Settings → X-Ray; see [Folder Settings](Book-Settings-and-Book-Hub#folder-settings).
 - **For all books**: Settings → X-Ray → New X-Rays, rows **Preset**, **Categories**, **Depth** and **Type** (the last is the one of Settings → AI Answers).
@@ -321,7 +337,7 @@ The X-Ray browser's ☰ menu holds:
 - **All versions (N)…**.
 - **Link and merge…**: the same group as in the X-Ray popup, here whether or not the book is in a group.
 - **→ Group**, in a book group: the group's books; tap one to switch to its X-Ray, at the same entry when it has one.
-- **Info**: model, progress, date, type, what it was built with (the preset, or Custom with its categories, depth and Current State), source, whether reasoning or web search was used, the X-Rays merged into it (sections, and the other books of an AI merge), how many checkpoints exist and how far they go, and whether the X-Ray you see is one of them. For the open book it ends with what the popup's title says: your position, the checkpoint that comes next, and a background update that failed.
+- **Info**: model, progress, date, type, what it was built with (the preset, or Custom with its categories, depth and Current State; [your instructions](#your-own-instructions), as its last build or update read them), source, whether reasoning or web search was used, the X-Rays merged into it (sections, and the other books of an AI merge), how many checkpoints exist and how far they go, and whether the X-Ray you see is one of them. For the open book it ends with what the popup's title says: your position, the checkpoint that comes next, and a background update that failed.
 - **Open Book**, when the X-Ray was opened from the file browser.
 - Under a double line, the settings. **Entries from other books: …**, when the book has any: whether they also show inside the categories. **Entry Lists: …**, on a category's page (Cast, World, Ideas and the others, but not on a list of events, which has a look of its own): how the lists show their entries; the page is drawn again at once in the look you pick. **X-Ray Settings…**: the [X-Ray Settings panel](#the-x-ray-settings-panel). **Quick Settings**, last: the [panel](Setup-Gestures-and-Panels#quick-settings), over the browser.
 
@@ -545,7 +561,7 @@ Section X-Rays are focused X-Rays of one chapter, part or section, chosen from t
 - Its section takes the place of your position: chapters outside the section's pages are dimmed, whatever you have read. Tap one to reveal it after a warning, or **Reveal all chapters** for all of them.
 - Complete only: no updates and no versions, since the section is read whole in one request. To have it anew, build it again under the same name.
 - The mark at your position shows only while your page is inside the section.
-- The ☰ menu has **Delete Section X-Ray** and **Info** (the section, its pages, the model, the preset it was built with).
+- The ☰ menu has **Delete Section X-Ray** and **Info** (the section, its pages, the model, the preset and the instructions it was built with).
 - Font-size independence: they store document positions next to page numbers, so after a font-size change the page ranges in the list and the browser follow the new layout (EPUB).
 
 **Merging them.** **AI merge section X-Rays…** (in the section list, in **Link and merge…**, and in the Section X-Rays group of a book with no main X-Ray) has the AI combine the section X-Rays you tick: into the main X-Ray (**Merge into main X-Ray**, **Replace main X-Ray (it is kept as an earlier version)**, or **Build main X-Ray from sections** when there is none), or into one **combined section X-Ray**. It warns about gaps between the sections and about text past your position. Merging into the main X-Ray needs the book open, unless the main X-Ray covers the whole book (the [complete track](#two-tracks-incremental-and-complete), or an incremental X-Ray updated to 100%): only with the book open can it place the sections against a partial X-Ray's coverage, wherever each was built. After a merge into the main X-Ray you can keep the sections or delete them. A request that fails, or an answer that was cut off before its end, merges nothing: a message says why and stays until you tap it, the main X-Ray and the sections stay as they were, and what you started the merge from is still open. When the answer reached its length limit, merge fewer sections at a time.

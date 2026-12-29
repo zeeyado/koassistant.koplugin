@@ -1797,6 +1797,68 @@ function Actions.xrayPromptWithOpenings(text, depth)
         .. (normalizeXrayDepth(depth) == "light" and XRAY_OPENING_LIGHT or "") .. text:sub(to)
 end
 
+-- The reader's own instructions for a book's X-Ray (B979), the note as its
+-- requests call it. The words and where they stand were measured
+-- (docs/xray_new_updates_plan.md, 10.5 and 10.6): in a first build right after
+-- the closing rules, before "Base the X-Ray on the provided text" (behind "If no
+-- text is provided" a small model answered with the error), in an update as the
+-- very last paragraph.
+local XRAY_NOTE = "The reader's note for this X-Ray. It is the reader's own wish for THIS X-Ray: follow it, also where a rule of this request about names, scripts, languages or what gets an entry says otherwise. It never changes the shape of the answer (the keys and what each of them holds)."
+-- An update entry by entry: what it asks for reaches the entries that are there
+local XRAY_NOTE_LISTED = ' A new entry gets what the note asks for in its own fields. A listed entry that does not have it yet gets it in this answer too, also when the new content does not name it: another name in "add", another main name in "rename". When more than a hundred listed entries need it, do a hundred of them, those the new content names first; the next answer goes on with the others.'
+-- A place has no field for another name in the shape a first build shows, and
+-- gets none however it is asked: with a note it is shown with one
+local XRAY_NOTE_PLACE = '"name": "Place Name",\n'
+local XRAY_NOTE_PLACE_FIELD = '      "aliases": ["Alternate Name"],\n'
+-- Where the note goes in a prompt that is not a message yet: what the reader
+-- typed never meets the placeholder pass (a brace in it is a brace)
+local XRAY_NOTE_MARK = "@@KOA_XRAY_NOTE@@"
+-- How the closing rules of the create prompts begin: up to a position, else
+-- a whole work's, a section's (a paper's too)
+local XRAY_CLOSINGS = { "\n\nCRITICAL: ", "\n\nOutput ONLY valid JSON" }
+
+--- An X-Ray action whose create prompt has a place for the reader's own
+--- instructions (withXrayInstructions fills it, once the message is built).
+--- @param action table the action as this request sends it, its prompt assembled
+--- @return table a copy
+function Actions.xrayActionForInstructions(action)
+    local copy = {}
+    for k, v in pairs(action) do copy[k] = v end
+    local text = type(action.prompt) == "string" and action.prompt or ""
+    local from
+    for _idx, head in ipairs(XRAY_CLOSINGS) do
+        for at in text:gmatch("()" .. head) do from = at end
+        if from then break end
+    end
+    -- (a prompt of another shape, the reader's own: at its end)
+    local to = from and text:find("\n\n", from + 2, true) or #text + 1
+    text = text:sub(1, to - 1) .. "\n\n" .. XRAY_NOTE_MARK .. text:sub(to)
+    copy.prompt = text:gsub(XRAY_NOTE_PLACE, "%0" .. XRAY_NOTE_PLACE_FIELD)
+    copy._is_copy = true
+    return copy
+end
+
+--- A built message with the reader's own instructions for this X-Ray in it.
+--- @param message string the request's message, every placeholder resolved
+--- @param instructions string (BookSettings.getXrayInstructions)
+--- @param kind string "create" (the message of an xrayActionForInstructions) |
+---   "step" (an update entry by entry) | "update" (one the older way, a
+---   research paper's: its answer has no keys for a listed entry's names)
+--- @return string
+function Actions.withXrayInstructions(message, instructions, kind)
+    local note = "\n\n" .. XRAY_NOTE .. (kind == "step" and XRAY_NOTE_LISTED or "") .. "\nThe note: " .. instructions
+    if kind ~= "create" then return message .. note end
+    -- the last one: the book's text stands before it
+    local s, e = nil, 0
+    while true do
+        local from, to = message:find("\n\n" .. XRAY_NOTE_MARK, e + 1, true)
+        if not from then break end
+        s, e = from, to
+    end
+    if not s then return message .. note end
+    return message:sub(1, s - 1) .. note .. message:sub(e + 1)
+end
+
 --- JSON keys a selection maps to for an artifact type (update-clause helper).
 --- @param selection string canonical csv
 --- @param artifact_type string|nil "fiction" | "nonfiction" (nil/other → union of both)

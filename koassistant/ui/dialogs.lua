@@ -6229,9 +6229,22 @@ if prune_book_text then
         end
     end
 
+    -- The reader's own instructions for this book's X-Ray (B979): in every
+    -- request that builds it or brings it along, a section's and a checkpoint's
+    -- too. They enter the message once it is built, as a merge's X-Rays do below:
+    -- a brace or a percent sign in them is no placeholder's
+    if xray_dials then
+        message_data._xray_instructions = BookSettings.getXrayInstructions(per_book_ds)
+    end
     -- Build and add the consolidated message
     -- System prompt and domain are now in config.system (unified approach)
-    local consolidated_message = buildConsolidatedMessage(prompt, context, message_data, nil, nil, true)
+    local consolidated_message = buildConsolidatedMessage(
+        message_data._xray_instructions and not using_cache and PromptsActions.xrayActionForInstructions(prompt) or prompt,
+        context, message_data, nil, nil, true)
+    if message_data._xray_instructions then
+        consolidated_message = PromptsActions.withXrayInstructions(consolidated_message, message_data._xray_instructions,
+            not using_cache and "create" or message_data._xray_step and "step" or "update")
+    end
     -- Merge payload injection (§6 slice 3 wire-safety): the artifact JSON enters
     -- the message ONLY here — after every placeholder pass has run — via
     -- brace-free sentinel tokens (single-pass replace, inserted content never
@@ -6458,7 +6471,7 @@ if prune_book_text then
                     -- its opening sentence alone
                     if not using_cache and message_data._xray_by_entry and not XrayParser.isAcademic(parsed) then
                         require("koassistant.xray.xray_update").begin(parsed,
-                            math.floor((tonumber(message_data.progress_decimal) or 0) * 100 + 0.5))
+                            math.floor((tonumber(message_data.progress_decimal) or 0) * 100 + 0.5), true)
                     end
                     -- 2026-08-15 (A0): drop foreign-schema/no-content entries
                     -- before they can become (or merge into) the artifact —
@@ -6892,6 +6905,7 @@ if prune_book_text then
                       xray_categories = message_data._xray_categories_applied,
                       xray_depth = message_data._xray_depth_applied,
                       xray_status = message_data._xray_status_applied,
+                      xray_instructions = message_data._xray_instructions,
                       unavailable_data_text = unavailable_text }
                 )
                 if save_success then
@@ -6964,6 +6978,7 @@ if prune_book_text then
                         xray_categories = message_data._xray_categories_applied,
                       xray_depth = message_data._xray_depth_applied,
                       xray_status = message_data._xray_status_applied,
+                      xray_instructions = message_data._xray_instructions,
                     })
                     if rung_ok then
                         logger.dbg("KOAssistant: ladder rung saved at", progress)
@@ -7007,6 +7022,7 @@ if prune_book_text then
                         xray_categories = message_data._xray_categories_applied,
                       xray_depth = message_data._xray_depth_applied,
                       xray_status = message_data._xray_status_applied,
+                      xray_instructions = message_data._xray_instructions,
                     }
                     -- Archive the pre-overwrite snapshot (ring of 5; incremental updates
                     -- AND redos/regenerations, manual AND background — xray_ecosystem_plan.md
@@ -7083,6 +7099,12 @@ if prune_book_text then
                                 coverage_spans = xray_spans,
                                 producer = xray_producer,
                                 base_timestamp = xray_base_ts,
+                                -- (its own stamps, as on the live one: a later step can go on
+                                -- from this version, and the reader can go back to it)
+                                xray_categories = message_data._xray_categories_applied,
+                                xray_depth = message_data._xray_depth_applied,
+                                xray_status = message_data._xray_status_applied,
+                                xray_instructions = message_data._xray_instructions,
                             })
                         end
                         -- Nothing further than this version is left: an older one
@@ -7128,6 +7150,11 @@ if prune_book_text then
                         coverage_spans = (section_scope.start_page and section_scope.end_page)
                             and (section_scope.start_page .. "-" .. section_scope.end_page) or nil,
                         producer = "manual",
+                        -- (a section's X-Ray alone: what its Info says it was built with)
+                        xray_categories = message_data._xray_categories_applied,
+                        xray_depth = message_data._xray_depth_applied,
+                        xray_status = message_data._xray_status_applied,
+                        xray_instructions = message_data._xray_instructions,
                         unavailable_data_text = unavailable_text,
                     }
                     local section_success = ActionCache.set(cache_file, section_scope.cache_key, cache_answer, 1.0, section_metadata)

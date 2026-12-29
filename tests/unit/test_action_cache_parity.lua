@@ -123,6 +123,8 @@ local FULL_METADATA = {
     xray_categories = "people,events",
     xray_depth = "light",
     xray_status = "off",
+    -- The reader's own instructions as its last request read them (B979)
+    xray_instructions = "Names in \"Arabic\" too.\nLeave out ]] titles.",
     edited_at = 1787000000,
     -- Groups round (D): the dated fold ledger behind that display string.
     -- Second record is the transitive/legacy shape — title only.

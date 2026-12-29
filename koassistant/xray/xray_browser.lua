@@ -1116,19 +1116,30 @@ end
 --- three dials match, or "Custom" with the dials themselves. The values are
 --- the saved entry's own stamps (an entry from before a dial existed carries
 --- none, which is that dial's widest value: all categories, standard depth,
---- the status block on). The research track takes no dials. Pure.
---- @param entry table|nil the saved X-Ray entry (xray_categories, xray_depth, xray_status)
+--- the status block on). The research track takes no dials. Then the reader's
+--- own instructions (B979), as its last build or update read them. Pure.
+--- @param entry table|nil the saved X-Ray entry (xray_categories, xray_depth,
+---   xray_status, xray_instructions)
 --- @param academic boolean the X-Ray is on the research track
 --- @return table lines
 function XrayBrowser.buildLines(entry, academic)
-    if type(entry) ~= "table" or academic then return {} end
-    local BookSettings = require("koassistant.books.book_settings")
-    local preset = BookSettings.xrayPresetFor(entry.xray_categories, entry.xray_status, entry.xray_depth)
-    local lines = { _("Preset:") .. " " .. BookSettings.xrayPresetLabel(preset) }
-    if not preset then
-        lines[#lines + 1] = _("Categories:") .. " " .. BookSettings.xrayCategoriesLabel(entry.xray_categories)
-        lines[#lines + 1] = _("Depth:") .. " " .. BookSettings.xrayDepthLabel(entry.xray_depth)
-        lines[#lines + 1] = _("Current State:") .. " " .. (entry.xray_status == "off" and _("Off") or _("On"))
+    if type(entry) ~= "table" then return {} end
+    local lines = {}
+    if not academic then
+        local BookSettings = require("koassistant.books.book_settings")
+        local preset = BookSettings.xrayPresetFor(entry.xray_categories, entry.xray_status, entry.xray_depth)
+        lines[1] = _("Preset:") .. " " .. BookSettings.xrayPresetLabel(preset)
+        if not preset then
+            lines[#lines + 1] = _("Categories:") .. " " .. BookSettings.xrayCategoriesLabel(entry.xray_categories)
+            lines[#lines + 1] = _("Depth:") .. " " .. BookSettings.xrayDepthLabel(entry.xray_depth)
+            lines[#lines + 1] = _("Current State:") .. " " .. (entry.xray_status == "off" and _("Off") or _("On"))
+        end
+    end
+    if type(entry.xray_instructions) == "string" then
+        -- (a long one is cut: Info is one small window)
+        local text = entry.xray_instructions:gsub("%s+", " ")
+        local start = require("koassistant.request.scope_resolver").utf8First(text, 200)
+        lines[#lines + 1] = _("Instructions:") .. " " .. start .. (start ~= text and "…" or "")
     end
     return lines
 end

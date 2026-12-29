@@ -55,6 +55,8 @@ local BASE_CONTINUITY_FIELDS = {
     "xray_categories",
     "xray_depth",
     "xray_status",
+    -- ... and the reader's instructions its last request read (B979)
+    "xray_instructions",
 }
 
 --- Reconcile permission/provenance metadata for a write that merges new

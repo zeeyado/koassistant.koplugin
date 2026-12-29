@@ -453,6 +453,12 @@ BookSettings.KEY_XRAY_TYPE = "koassistant_book_xray_type"
 -- stored categories value keeps meaning what it meant. An existing X-Ray
 -- follows its own stamp (xray_status on the cache entry).
 BookSettings.KEY_XRAY_STATUS = "koassistant_book_xray_status"
+-- The reader's own instructions for the book's X-Ray (B979): names in another
+-- script, a spelling, who gets an entry. A text, the book's own or its group's
+-- or folder's; there is none for all books. Every request that builds or
+-- updates the X-Ray reads it (PromptsActions.withXrayInstructions), checkpoints
+-- and sections included; X-Ray (Simple) and an AI merge do not.
+BookSettings.KEY_XRAY_INSTRUCTIONS = "koassistant_book_xray_instructions"
 -- Where carried entries are listed (#116, B393): "categories" (inside the
 -- X-Ray's own categories as well, after this book's entries) | "list" (their
 -- own list only) | nil (follow global). Display only: nothing reaches a
@@ -804,26 +810,43 @@ BookSettings.TAKES_PLACE_OF = {
 BookSettings.KEY_BACKGROUND = "koassistant_book_background"
 
 -- Hard cap: the Background rides EVERY request for this book (cached on Anthropic,
--- uncached elsewhere), so a pasted essay must not silently inflate every call.
+-- uncached elsewhere), so a pasted essay must not silently inflate every call. The
+-- X-Ray's instructions have the same one.
 BookSettings.BACKGROUND_MAX_CHARS = 2000
 
---- Read this book's Background, trimmed and capped. Pure.
--- Over-cap text is cut at BACKGROUND_MAX_CHARS characters (a character boundary,
--- B441), with no marker: this is the reader's own standing note, not an attachment,
--- and a "[truncated]" marker in the system prompt would read as instruction text.
+-- A text the reader wrote about a book, trimmed. Is it longer than what is sent?
+local function readersText(v)
+    v = type(v) == "string" and v:match("^%s*(.-)%s*$") or ""
+    local n = require("koassistant.request.scope_resolver").utf8Len(v)
+    return v, n > BookSettings.BACKGROUND_MAX_CHARS and n or nil
+end
+
+-- That text as a request reads it: cut at BACKGROUND_MAX_CHARS characters (a
+-- character boundary, B441: characters, not bytes, or a non-Latin text would be cut
+-- about half as early), with no marker: this is the reader's own standing note, not
+-- an attachment, and a "[truncated]" marker would read as instruction text.
 -- @return string|nil  nil when unset/blank (never an empty string)
-function BookSettings.getBackground(doc_settings)
+local function sentText(doc_settings, key)
     doc_settings = BookStore.wrap(doc_settings)
-    local v = doc_settings and doc_settings:readSetting(BookSettings.KEY_BACKGROUND)
-    if type(v) ~= "string" then return nil end
-    v = v:match("^%s*(.-)%s*$")
+    local v, too_long = readersText(doc_settings and doc_settings:readSetting(key))
     if v == "" then return nil end
-    local SR = require("koassistant.request.scope_resolver")
-    if SR.utf8Len(v) > BookSettings.BACKGROUND_MAX_CHARS then
-        -- characters, not bytes: a non-Latin note was cut about half as early (B441)
-        v = SR.utf8First(v, BookSettings.BACKGROUND_MAX_CHARS)
+    if too_long then
+        v = require("koassistant.request.scope_resolver").utf8First(v, BookSettings.BACKGROUND_MAX_CHARS)
     end
     return v
+end
+
+--- Read this book's Background, trimmed and capped. Pure.
+-- @return string|nil  nil when unset/blank (never an empty string)
+function BookSettings.getBackground(doc_settings)
+    return sentText(doc_settings, BookSettings.KEY_BACKGROUND)
+end
+
+--- What the reader wants this book's X-Ray to do their way (B979), trimmed and
+-- capped as the Background is. Pure.
+-- @return string|nil  nil when unset/blank (never an empty string)
+function BookSettings.getXrayInstructions(doc_settings)
+    return sentText(doc_settings, BookSettings.KEY_XRAY_INSTRUCTIONS)
 end
 
 -- Per-book image style (#132): how this book's pictures look, in place of the
@@ -1674,6 +1697,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_XRAY_TYPE,
     BookSettings.KEY_XRAY_CARRIED,
     BookSettings.KEY_XRAY_STATUS,
+    BookSettings.KEY_XRAY_INSTRUCTIONS,
     BookSettings.KEY_QUICK_ANSWER,
     BookSettings.KEY_TOOL_EFFORT,
     BookSettings.KEY_WEB_EFFORT,
@@ -1782,13 +1806,13 @@ local function resolveDocSettings(ui, document_path)
     return (require("koassistant.storage.doc_settings").resolve(document_path, ui))
 end
 
---- Row label for the Background setting: a one-line preview, or "not set".
--- @return string
-function BookSettings.backgroundRowLabel(doc_settings)
+-- Row label of a text the reader wrote about a book: a one-line preview, "not
+-- set", or whose text it is where the book follows one.
+local function textRowLabel(doc_settings, key)
     doc_settings = BookStore.wrap(doc_settings)
-    local v = BookSettings.getBackground(doc_settings)
+    local v = sentText(doc_settings, key)
     if not v then return _("not set") end
-    local layer, source = BookSettings.layerOf(doc_settings, BookSettings.KEY_BACKGROUND)
+    local layer, source = BookSettings.layerOf(doc_settings, key)
     if layer == "group" then
         local g = require("koassistant.books.book_groups").byId(source)
         return T(_("Follow group %1"), g and require("koassistant.books.book_groups_ui").displayName(g) or source)
@@ -1802,30 +1826,50 @@ function BookSettings.backgroundRowLabel(doc_settings)
     return v
 end
 
---- Background editor (book_background_plan.md §4) — the reader's standing note about
--- this book. Module-level because several surfaces open it: Book Settings, a group's and
--- a folder's settings, and the long press on Domain (backgroundRow).
+--- Row label for the Background setting: a one-line preview, or "not set".
+-- @return string
+function BookSettings.backgroundRowLabel(doc_settings)
+    return textRowLabel(doc_settings, BookSettings.KEY_BACKGROUND)
+end
+
+--- Row label for the X-Ray's instructions, worded as the Background's.
+-- @return string
+function BookSettings.xrayInstructionsRowLabel(doc_settings)
+    return textRowLabel(doc_settings, BookSettings.KEY_XRAY_INSTRUCTIONS)
+end
+
+-- What a text longer than the cap is told, once it is saved
+local function limitNote(too_long)
+    return T(_("Only the first %1 characters are sent, and this text has %2."),
+        BookSettings.BACKGROUND_MAX_CHARS, too_long)
+end
+
+-- The box of a text the reader writes about a book: its Background and its X-Ray's
+-- instructions (B979), built one way.
 -- The explanation lives in `description` (always visible) rather than `input_hint`
 -- alone: this field reopens POPULATED, and a hint only shows on an empty field.
 -- Saving an empty field clears the setting — no separate "Clear" row needed.
--- @param opts table: { plugin, ui, document_path, doc_settings, on_close }
+-- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close }
 --   doc_settings: pass an already-resolved instance (callers inside the input dialog
 --   have one; avoids new upvalues there — 60-upvalue cap)
-function BookSettings.showBackgroundEditor(opts)
-    opts = opts or {}
+-- @param box table: { key, title, description, input_hint, text_height (before
+--   scaling), says_limit = the description names the limit itself,
+--   line = function(input) a widget under the text, or nil }
+local function showTextBox(opts, box)
     local doc_settings = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
     if not doc_settings then return end
     local InputDialog = require("ui/widget/inputdialog")
+    local Screen = require("device").screen
     local input
     local function finish()
         UIManager:close(input)
         if opts.on_close then opts.on_close() end
     end
-    local current = doc_settings:readSetting(BookSettings.KEY_BACKGROUND)
+    local current = doc_settings:readSetting(box.key)
     if type(current) ~= "string" then current = "" end
-    local own = BookSettings.layerOf(doc_settings, BookSettings.KEY_BACKGROUND) == "own"
+    local own = BookSettings.layerOf(doc_settings, box.key) == "own"
     local function write(val)
-        doc_settings:saveSetting(BookSettings.KEY_BACKGROUND, val)
+        doc_settings:saveSetting(box.key, val)
         doc_settings:flush()
         if opts.plugin and opts.plugin.updateConfigFromSettings then
             opts.plugin:updateConfigFromSettings()
@@ -1838,25 +1882,29 @@ function BookSettings.showBackgroundEditor(opts)
             is_enter_default = true,
             callback = function()
                 local text = input:getInputText() or ""
+                local _sent, too_long = readersText(text)
                 -- (a group's or a folder's text left as it is goes on being followed)
                 if own or text ~= current then
                     if text:match("^%s*$") then
-                        text = BookSettings.globalPick(doc_settings, BookSettings.KEY_BACKGROUND)
+                        text = BookSettings.globalPick(doc_settings, box.key)
                     end
                     write(text)
                 end
                 finish()
+                if too_long then
+                    UIManager:show(require("ui/widget/infomessage"):new{ text = limitNote(too_long) })
+                end
             end,
         },
     }}
-    -- G1: a book in a group that sets a Background can follow it from here, and
-    -- so can one whose folder gives one (B108)
+    -- G1: a book in a group that sets this text can follow it from here, and so
+    -- can one whose folder gives one (B108)
     local path = nil
     if opts.scope ~= "group" and opts.scope ~= "folder" then
         path = opts.document_path or doc_settings._path
             or (type(doc_settings.data) == "table" and doc_settings.data.doc_path) or nil
     end
-    for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings, path, BookSettings.KEY_BACKGROUND,
+    for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings, path, box.key,
             function(v)
                 v = (tostring(v):gsub("%s+", " "))
                 if #v > 24 then v = require("koassistant.request.attachments").truncate(v, 24, "head") .. "…" end
@@ -1866,7 +1914,35 @@ function BookSettings.showBackgroundEditor(opts)
             function(active) return active and "● " or "○ " end)) do
         buttons[#buttons + 1] = r
     end
+    local _sent, too_long = readersText(current)
     input = InputDialog:new{
+        title = box.title,
+        -- (where the text says the limit at every opening, never twice)
+        description = box.description .. (too_long and not box.says_limit and " " .. limitNote(too_long) or ""),
+        input = current,
+        input_hint = box.input_hint,
+        allow_newline = true,
+        -- (on a turned screen the keyboard takes more than half of the height)
+        width = Screen:getWidth() > Screen:getHeight() and math.floor(Screen:getWidth() * 0.8) or nil,
+        -- Multi-line by default; only text_height works for InputDialog sizing
+        text_height = Screen:scaleBySize(box.text_height),
+        buttons = buttons,
+    }
+    local line = box.line and box.line(input)
+    if line then input:addWidget(line, nil, true) end
+    require("koassistant.ui.window_buttons").fitAboveKeyboard(input)
+    UIManager:show(input)
+    input:onShowKeyboard()
+end
+
+--- Background editor (book_background_plan.md §4) — the reader's standing note about
+-- this book. Module-level because several surfaces open it: Book Settings, a group's and
+-- a folder's settings, and the long press on Domain (backgroundRow).
+-- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close } (showTextBox)
+function BookSettings.showBackgroundEditor(opts)
+    opts = opts or {}
+    showTextBox(opts, {
+        key = BookSettings.KEY_BACKGROUND,
         title = BookSettings.byPlace(opts.scope,
             _("Background (this book)"), _("Background (this group)"), _("Background (this folder)")),
         description = T(BookSettings.byPlace(opts.scope,
@@ -1874,15 +1950,62 @@ function BookSettings.showBackgroundEditor(opts)
             _("Standing context for every book in this group: why you're reading them, the stance you bring. Books that follow the group send it with every request about them, alongside your domain and behavior settings. Only the first %1 characters are sent. Leave empty to remove."),
             _("Standing context for every book in this folder and its subfolders: why you're reading them, the stance you bring. It is sent with every request about them, alongside your domain and behavior settings, unless a book or its group has its own. Only the first %1 characters are sent. Leave empty to remove.")),
             BookSettings.BACKGROUND_MAX_CHARS),
-        input = current,
+        says_limit = true,
         input_hint = _("e.g. \"I'm reading this biography critically; I admire its subject and I think the author has an axe to grind\"\ne.g. \"for a seminar on X\" · \"this is the Arberry translation\""),
-        allow_newline = true,
-        -- Multi-line by default; only text_height works for InputDialog sizing
-        text_height = require("device").screen:scaleBySize(200),
-        buttons = buttons,
-    }
-    UIManager:show(input)
-    input:onShowKeyboard()
+        text_height = 200,
+    })
+end
+
+-- The provider and the model the X-Ray would run on now: its action's own pin or
+-- tier, else the main model (the run options' own resolver). nil for a plugin
+-- without them (a test's).
+local function xrayModel(plugin, action)
+    if not (plugin and plugin.getCurrentProvider and plugin.getCurrentModel and plugin.settings) then return nil end
+    local base = require("koassistant.request.run_options").stateFor(plugin, action or {}, {}).base
+    if base and base.provider and base.model then return base.provider, base.model end
+    return nil
+end
+
+--- The box for the reader's own instructions for the X-Ray (B979): what every
+-- build and every update of this book's X-Ray is to do their way.
+-- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close } (showTextBox)
+function BookSettings.showXrayInstructions(opts)
+    opts = opts or {}
+    showTextBox(opts, {
+        key = BookSettings.KEY_XRAY_INSTRUCTIONS,
+        title = BookSettings.byPlace(opts.scope,
+            _("Instructions for the X-Ray (this book)"), _("Instructions for the X-Ray (this group)"),
+            _("Instructions for the X-Ray (this folder)")),
+        description = BookSettings.byPlace(opts.scope,
+            _("What this book's X-Ray should do your way: names, spelling, who gets an entry. The AI reads this at every build and every update, so a change counts from the next one."),
+            _("What the X-Rays of this group's books should do your way: names, spelling, who gets an entry. The AI reads this at every build and every update of the books that follow the group, so a change counts from the next one."),
+            _("What the X-Rays of the books in this folder should do your way: names, spelling, who gets an entry. The AI reads this at every build and every update, unless a book or its group has its own, so a change counts from the next one.")),
+        input_hint = _("e.g. \"Add each person's name in Arabic script as another name\"\ne.g. \"Several people have the same name: give each an entry of their own\"\ne.g. \"Leave out titles like Mr. and Mrs.\""),
+        text_height = 160,
+        -- Measured (xray_new_updates_plan.md, 10.6): a provider's small model puts
+        -- them on about a third of the entries, a middle or a large one on all. One
+        -- grey line, nothing refused
+        line = function(input)
+            local service = opts.plugin and opts.plugin.action_service
+            local provider, model = xrayModel(opts.plugin, service and service:getAction("book", "xray"))
+            if not (provider and require("koassistant.request.model_lists").isSmallModel(provider, model)) then
+                return nil
+            end
+            return require("koassistant.ui.tap_line").new{
+                text = _("⚠ A small model follows this only in part. Tap for more."),
+                face = require("ui/font"):getFace("cfont", 16),
+                width = input:getAddedWidgetAvailableWidth(),
+                on_tap = function()
+                    -- (the on-screen keyboard would lie over the message)
+                    input:onCloseKeyboard()
+                    UIManager:show(require("ui/widget/infomessage"):new{
+                        text = _("The fastest, cheapest models follow these instructions for some entries and skip others, and they rarely change a name that is there already. A middle or a large model follows them for every entry."),
+                        icon = "notice-warning",
+                    })
+                end,
+            }
+        end,
+    })
 end
 
 -- Look up a domain's display name by id (nil id → nil). Bare name, no provenance
@@ -3733,13 +3856,13 @@ end
 --- of X-Ray, one request keeps them apart, and a smaller X-Ray is cheaper,
 --- not more accurate. So the sentence is about the model and the way of
 --- building, never about the preset.
---- @param tier string the model's tier (ModelLists.getTierForModel)
+--- @param small boolean one of its provider's small models (ModelLists.isSmallModel)
 --- @param delivery string|nil the form's pick: "follow" | "checkpoints" | other
 --- @param depth string|nil "light" | "deep" | nil (= standard)
 --- @param model string the model, as the form names it
 --- @return string|nil sentence, string|nil case "checkpoints" | "deep"
-function BookSettings.xraySmallModelNote(tier, delivery, depth, model)
-    if tier ~= "fast" and tier ~= "ultrafast" then return nil end
+function BookSettings.xraySmallModelNote(small, delivery, depth, model)
+    if not small then return nil end
     if delivery == "follow" or delivery == "checkpoints" then
         return T(_("%1 is a fast model. Built in checkpoints, such a model tends to mix up people who share a name. A single request keeps them apart better, and a stronger model is the safer pick for checkpoints."), model),
             "checkpoints"
@@ -3764,9 +3887,8 @@ end
 --- @param lineage_entry table|nil the saved X-Ray a plain update continues
 --- @return table|nil { line = string, text = string, case = string }
 function BookSettings.xraySmallModelWarning(plugin, action, delivery, lineage_entry)
-    if not (plugin and plugin.getCurrentProvider and plugin.getCurrentModel and plugin.settings) then return nil end
-    local base = require("koassistant.request.run_options").stateFor(plugin, action or {}, {}).base
-    if not (base and base.provider and base.model) then return nil end
+    local provider, model = xrayModel(plugin, action)
+    if not provider then return nil end
     local depth
     if lineage_entry then
         depth = require("koassistant.prompts.actions").normalizeXrayDepth(lineage_entry.xray_depth)
@@ -3774,8 +3896,8 @@ function BookSettings.xraySmallModelWarning(plugin, action, delivery, lineage_en
         depth = BookSettings.resolveXrayDepth(plugin._openBookDS and plugin:_openBookDS() or nil,
             plugin.settings:readSetting("features") or {})
     end
-    local tier = require("koassistant.request.model_lists").getTierForModel(base.provider, base.model)
-    local note, case = BookSettings.xraySmallModelNote(tier, delivery, depth, base.model)
+    local small = require("koassistant.request.model_lists").isSmallModel(provider, model)
+    local note, case = BookSettings.xraySmallModelNote(small, delivery, depth, model)
     if not note then return nil end
     return { text = note, case = case,
         line = case == "deep" and _("⚠ Fast model and Deep depth. Tap for more.")
@@ -4834,6 +4956,7 @@ function BookSettings.show(opts)
         BookSettings.KEY_XRAY_AHEAD_CARD, BookSettings.KEY_XRAY_CATEGORIES,
         BookSettings.KEY_XRAY_DEPTH, BookSettings.KEY_XRAY_TYPE,
         BookSettings.KEY_XRAY_CARRIED, BookSettings.KEY_XRAY_STATUS,
+        BookSettings.KEY_XRAY_INSTRUCTIONS,
     }), BookSettings.showXrayConfig))
     addButton(subScreenRow(_("Chat behavior"), groupCount(BookSettings.perBookKeys(doc_settings, {
         BookSettings.KEY_TOOLS, BookSettings.KEY_WEB_SEARCH,
@@ -5324,6 +5447,18 @@ function BookSettings.showXrayConfig(opts)
                     syncConfig()
                     BookSettings.showXrayConfig(opts)
                 end,
+            })
+        end }})
+
+    -- The reader's own instructions for the X-Ray (B979): read by every build and
+    -- every update, so unlike the rows above it is no matter of new ones alone
+    table.insert(buttons, {{ text = T(_("X-Ray instructions: %1"),
+            BookSettings.xrayInstructionsRowLabel(doc_settings)),
+        callback = function()
+            closeDialog()
+            BookSettings.showXrayInstructions({
+                ui = ui, document_path = opts.document_path, plugin = plugin,
+                on_close = function() BookSettings.showXrayConfig(opts) end,
             })
         end }})
 

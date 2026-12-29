@@ -1058,6 +1058,51 @@ function WindowButtons.longTextBox(fields)
     return fields
 end
 
+-- The fewest lines of text a box keeps when the keyboard leaves little room
+local FEWEST_LINES = 3
+
+--- A text box that is no full screen, kept above the on-screen keyboard with all
+--- its buttons. KOReader takes the height its caller asks for the text as it is,
+--- and centers a box that is too high for the place over the keyboard at the top:
+--- its buttons lie under the keyboard. Here the text gets as many lines as there
+--- is room for (it scrolls); where that would be fewer than three (a turned
+--- screen: the keyboard takes more than half of it), the explanation under the
+--- title is left out. So at every layout of the box, that of a keyboard of
+--- another height included. Called once, after the last addWidget and before the
+--- box is shown.
+--- @param dialog table an InputDialog made with a `text_height`
+--- @return table dialog
+function WindowButtons.fitAboveKeyboard(dialog)
+    local layOut, description = dialog.init, dialog.description
+    if type(layOut) ~= "function" or not dialog.dialog_frame then return dialog end
+    local function fit()
+        local asked = dialog.text_height
+        local input = dialog._input_widget
+        local line = input:getLineHeight()
+        local room = require("device").screen:getHeight()
+            - (dialog.keyboard_visible and input:getKeyboardDimen().h or 0)
+        -- How many lines of text fit into the box as it is laid out now
+        local function lines()
+            local rest = dialog.dialog_frame:getSize().h - dialog.text_height
+            return math.floor((room - rest) / line)
+        end
+        if asked <= lines() * line then return end
+        if lines() < FEWEST_LINES and description then
+            dialog.description = nil
+            layOut(dialog, true)
+        end
+        dialog.text_height = math.min(asked, math.max(FEWEST_LINES, lines()) * line)
+        layOut(dialog, true)
+    end
+    function dialog:init(reinit)
+        self.description = description
+        layOut(self, reinit)
+        fit()
+    end
+    fit()
+    return dialog
+end
+
 --- A shown button's words after what it says changed, in any window. KOReader
 --- fits a label when it builds a button: a longer one put into a button that is
 --- there is cut at its end, and a button whose label it had made smaller is not

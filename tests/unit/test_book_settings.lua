@@ -924,7 +924,9 @@ TestRunner:test("KEY_WEB_SEARCH, KEY_DOMAIN, KEY_TYPE and KEY_RESEARCH are in SI
         "koassistant_book_text_along missing from SIDECAR_KEYS (B1072)")
     TestRunner:assertEqual(found[BookSettings.KEY_SYNC] == true, true,
         "koassistant_book_sync missing from SIDECAR_KEYS (B1129)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 50, "50 per-book keys expected (whether the book is synced, B1129, 2026-12-28; what goes along with every request, B1072, 2026-12-26; what the text is, B973, 2026-12-26; Read Pages as Images, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(found[BookSettings.KEY_XRAY_INSTRUCTIONS] == true, true,
+        "koassistant_book_xray_instructions missing from SIDECAR_KEYS (B979)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 51, "51 per-book keys expected (the reader's own instructions for the X-Ray, B979, 2026-12-29; whether the book is synced, B1129, 2026-12-28; what goes along with every request, B1072, 2026-12-26; what the text is, B973, 2026-12-26; Read Pages as Images, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -1391,31 +1393,27 @@ end
 
 TestRunner:test("xraySmallModelNote: the form names a fast model only where the ask is big (B747)", function()
     local note = BookSettings.xraySmallModelNote
-    -- a model that is not its provider's fast or ultrafast one: nothing, whatever the pick
-    for _i, tier in ipairs({ "standard", "flagship", "frontier" }) do
-        TestRunner:assertEqual(note(tier, "checkpoints", "deep", "m"), nil, tier .. " in checkpoints at Deep")
-    end
-    -- a fast model in one request at Standard or Light depth: nothing (it kept the cast apart there)
-    TestRunner:assertEqual(note("fast", nil, nil, "m"), nil, "one request, Standard")
-    TestRunner:assertEqual(note("fast", "one_bg", "light", "m"), nil, "one background request, Light")
+    -- a model that is not one of its provider's small ones: nothing, whatever the pick
+    TestRunner:assertEqual(note(false, "checkpoints", "deep", "m"), nil, "no small model, in checkpoints at Deep")
+    -- a small model in one request at Standard or Light depth: nothing (it kept the cast apart there)
+    TestRunner:assertEqual(note(true, nil, nil, "m"), nil, "one request, Standard")
+    TestRunner:assertEqual(note(true, "one_bg", "light", "m"), nil, "one background request, Light")
     -- checkpoints, either row, at any depth
     for _i, delivery in ipairs({ "checkpoints", "follow" }) do
-        for _j, tier in ipairs({ "fast", "ultrafast" }) do
-            local text, case = note(tier, delivery, nil, "small-model")
-            TestRunner:assertEqual(case, "checkpoints", tier .. " / " .. delivery)
-            truthy(text:find("small-model", 1, true) ~= nil, "it names the model")
-            truthy(text:find("share a name", 1, true) ~= nil, "and says what was measured")
-        end
+        local text, case = note(true, delivery, nil, "small-model")
+        TestRunner:assertEqual(case, "checkpoints", delivery)
+        truthy(text:find("small-model", 1, true) ~= nil, "it names the model")
+        truthy(text:find("share a name", 1, true) ~= nil, "and says what was measured")
     end
     -- one request at Deep depth
-    local text, case = note("fast", nil, "deep", "small-model")
+    local text, case = note(true, nil, "deep", "small-model")
     TestRunner:assertEqual(case, "deep")
     truthy(text:find("Deep depth", 1, true) ~= nil)
     -- checkpoints outrank the depth: one sentence, never two
-    local _t, both = note("fast", "checkpoints", "deep", "m")
+    local _t, both = note(true, "checkpoints", "deep", "m")
     TestRunner:assertEqual(both, "checkpoints")
     -- no em dash in a sentence a reader sees
-    for _i, s in ipairs({ text, (note("fast", "follow", nil, "m")) }) do
+    for _i, s in ipairs({ text, (note(true, "follow", nil, "m")) }) do
         truthy(not s:find("\226\128\148", 1, true), "no em dash")
     end
 end)

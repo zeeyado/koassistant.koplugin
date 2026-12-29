@@ -1502,14 +1502,24 @@ end
 
 --- Turn an X-Ray into one that is updated this way (XrayEntry.begin), with the
 --- ties its opening sentences say, as after every update: a model's first one,
---- or one from before there was this way, of which no text changes.
+--- or one from before there was this way, of which no text and no name changes.
 --- @param data table Parsed X-Ray (changed in place)
 --- @param at number The position it reaches, in whole percents
+--- @param first boolean|nil a model's first one: a name in another script that
+---   it wrote behind a main name joins the other names, as a new entry's does
 --- @return table data
-function XrayUpdate.begin(data, at)
+function XrayUpdate.begin(data, at, first)
     local X, all = XrayEntry.open(XrayEntry.begin(data, at)), {}
-    for _idx, E in ipairs(X.entries) do all[E] = true end
-    if tieNamed(X, all) > 0 then XrayEntry.close(X) end
+    local renamed = false
+    for _idx, E in ipairs(X.entries) do
+        all[E] = true
+        -- (only now: the ties, read above, name it as the answer wrote it)
+        if first and unbracketScript(E.item) then
+            XrayEntry.setNames(X, E, nil, XrayEntry.aliasesOf(E.item))
+            renamed = true
+        end
+    end
+    if tieNamed(X, all) > 0 or renamed then XrayEntry.close(X) end
     return data
 end
 

@@ -1320,6 +1320,12 @@ TestRunner:test("Info names the preset an X-Ray was built with, or Custom with i
     TestRunner:assertEqual(lines({ xray_categories = "people,places", xray_status = "off" }),
         "Preset: Custom | Categories: People, Places | Depth: Standard | Current State: Off", "with Current State off")
     TestRunner:assertEqual(lines({ xray_categories = "people" }, true), "", "the research track takes no dials: no lines")
+    -- the reader's own instructions, as its last build or update read them (B979): a paper's X-Ray too
+    TestRunner:assertEqual(lines({ xray_instructions = "Leave out titles.\nNames in Arabic." }),
+        "Preset: Everything | Instructions: Leave out titles. Names in Arabic.")
+    TestRunner:assertEqual(lines({ xray_instructions = ("ш"):rep(200) }, true), "Instructions: " .. ("ш"):rep(200))
+    TestRunner:assertEqual(lines({ xray_instructions = ("ш"):rep(201) }, true), "Instructions: " .. ("ш"):rep(200) .. "…",
+        "a long one: its start")
     TestRunner:assertEqual(lines(nil), "", "no saved entry, no lines")
 end)
 

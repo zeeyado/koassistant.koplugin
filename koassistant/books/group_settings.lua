@@ -67,7 +67,7 @@ function GroupSettings.keys()
         BS.KEY_TYPE, BS.KEY_DOMAIN, BS.KEY_BACKGROUND, BS.KEY_SPOILER_FREE, BS.KEY_IMAGE_STYLE,
         BS.KEY_IMAGE_LAYOUT, BS.KEY_TEXT_ALONG, BS.KEY_PAGE_HOLD,
         BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH,
-        BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED,
+        BS.KEY_XRAY_INSTRUCTIONS, BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED,
         -- (set before a text had a Type, and counting until one is picked)
         BS.KEY_RESEARCH, BS.KEY_XRAY_TYPE,
         BS.KEY_RESPONSE_LANG, BS.KEY_TRANSLATION_LANG, BS.KEY_DICTIONARY_LANG, BS.KEY_TEXT_LANG,
@@ -98,6 +98,7 @@ function GroupSettings.keyLabel(key, host)
         [BS.KEY_XRAY_STATUS] = _("New X-Ray Current State"),
         [BS.KEY_XRAY_DEPTH] = _("New X-Ray depth"),
         [BS.KEY_XRAY_TYPE] = _("New X-Ray type"),
+        [BS.KEY_XRAY_INSTRUCTIONS] = _("X-Ray instructions"),
         [BS.KEY_XRAY_CARRIED] = _("Entries from other books"),
         [BS.KEY_XRAY_SPACING] = _("Checkpoint spacing"),
         [BS.KEY_RESPONSE_LANG] = _("AI response language"),
@@ -145,6 +146,7 @@ function GroupSettings.valueLabel(key, v, features, facade)
     if key == BS.KEY_BACKGROUND then
         return BS.backgroundRowLabel(facade)
     end
+    if key == BS.KEY_XRAY_INSTRUCTIONS then return BS.xrayInstructionsRowLabel(facade) end
     -- an older stored style may stand for a layout (BookSettings.getImageLayout)
     if key == BS.KEY_IMAGE_STYLE and facade then v = BS.getImageStyle(facade) end
     if key == BS.KEY_IMAGE_LAYOUT and facade then v = BS.getImageLayout(facade) end
@@ -781,6 +783,7 @@ function GroupSettings.show(opts)
     end
     local function value(key)
         if key == BS.KEY_BACKGROUND then return BS.backgroundRowLabel(facade) end
+        if key == BS.KEY_XRAY_INSTRUCTIONS then return BS.xrayInstructionsRowLabel(facade) end
         if bookStore().isGlobalMarker(facade:readRaw(key)) then return _("Follow global") end
         return followed(key, GroupSettings.valueLabel(key, facade:readSetting(key), features, facade))
     end
@@ -792,7 +795,7 @@ function GroupSettings.show(opts)
     -- past a screen), opened by the "X-Ray ▸" row like Language below. A step
     -- towards the Book Settings shape (Q-H in the group hub plan).
     local XRAY_KEYS = { BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH,
-        BS.KEY_XRAY_TYPE, BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED }
+        BS.KEY_XRAY_TYPE, BS.KEY_XRAY_INSTRUCTIONS, BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED }
     local on_xray = opts.section == "xray"
     -- B395 slice 4: the five privacy values, on their own sub-screen too
     local on_privacy = opts.section == "privacy"
@@ -877,6 +880,7 @@ function GroupSettings.show(opts)
     -- The Type decides it: a second door to it
     local _shape, shape_layer = BS.resolveXrayType(facade, {})
     row(T(_("New X-Ray type: %1"), typeText(shape_layer ~= nil, BS.xrayTypeRowLabel)), picker(BS.showTypePicker))
+    row(T(_("X-Ray instructions: %1"), value(BS.KEY_XRAY_INSTRUCTIONS)), picker(BS.showXrayInstructions))
     -- B394 slice 5: a series is read with one rhythm. The checkpoint spacing
     -- of the group's books (each book still falls back to its own
     -- recommended spacing while this is not set)

@@ -10677,20 +10677,32 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       end,
     }
     -- B383: the preset the three dials amount to, one tap to set them all.
-    -- "Custom" names what the dials hold, Current State included (the
-    -- Categories button below has no room for it).
+    -- The buttons below it say what Custom stands for, all but a Current State
+    -- that is off (the Categories button has no room for it).
     local preset_now = BookSettings.xrayPresetFor(cat_value, status_value, depth_value)
     local preset_row = {{
       text = preset_now and T(_("Preset: %1 ▾"), preset_now.label)
-        or T(_("Preset: Custom (%1, %2) ▾"),
-          BookSettings.xrayTrackLabel(cat_value, status_value, true),
-          BookSettings.xrayDepthLabel(depth_value)),
+        or status_value == "off" and _("Preset: Custom, no Current State ▾")
+        or _("Preset: Custom ▾"),
       font_size = 16, font_bold = false,
       enabled = categories_on,
       callback = function()
         UIManager:close(current_dialog)
         BookSettings.showXrayPresetPicker({
           ui = self_ref.ui, plugin = self_ref, target_override = "book",
+          on_close = function() buildAndShow() end,
+        })
+      end,
+    }, {
+      -- The reader's own instructions (B979): every build and every update
+      -- reads them, so this one is there whatever is picked
+      text = BookSettings.getXrayInstructions(self.ui.doc_settings) and _("Instructions: set ▾")
+        or _("Instructions: not set ▾"),
+      font_size = 16, font_bold = false,
+      callback = function()
+        UIManager:close(current_dialog)
+        BookSettings.showXrayInstructions({
+          ui = self_ref.ui, plugin = self_ref,
           on_close = function() buildAndShow() end,
         })
       end,

@@ -285,7 +285,7 @@ TestRunner:test("an X-Ray create carries its text's contents, after the placehol
     local f = assert(io.open(plugin_dir .. "/koassistant/ui/dialogs.lua", "r"))
     local dialogs = f:read("*a")
     f:close()
-    local built = dialogs:find("local consolidated_message = buildConsolidatedMessage(prompt, context, message_data", 1, true)
+    local built = dialogs:find("local consolidated_message = buildConsolidatedMessage(", 1, true)
     local outline = dialogs:find('require("koassistant.tools.book_tools").xrayOutlineBlock(', 1, true)
     local added = dialogs:find("history:addUserMessage(consolidated_message, true)", 1, true)
     assert(built and outline and added, "all three sites present")
@@ -497,9 +497,13 @@ TestRunner:test("status off: the request assembly applies it, stamps it, and acc
     -- An update follows the X-Ray's own stamp, never the setting
     assert(dialogs:find("local cached_status = PromptsActions.normalizeXrayStatus(cached_entry.xray_status)", 1, true))
     assert(dialogs:find("prompt.prompt = PromptsActions.xrayUpdateWithoutStatus(prompt.prompt)", 1, true))
-    -- All three saves carry the stamp (the live entry, a checkpoint, the X-Ray twin)
-    local _s, n = dialogs:gsub("xray_status = message_data%._xray_status_applied", "")
-    assert(n == 3, "three save sites, got " .. n)
+    -- Every save carries the stamps (the live entry, a checkpoint, the X-Ray twin, the point an
+    -- update by hand leaves among the checkpoints, a section's X-Ray)
+    for stamp, value in pairs({ xray_status = "_xray_status_applied", xray_depth = "_xray_depth_applied",
+        xray_categories = "_xray_categories_applied", xray_instructions = "_xray_instructions" }) do
+        local _s, n = dialogs:gsub(stamp .. " = message_data%." .. value .. ",", "")
+        assert(n == 5, "five save sites for " .. stamp .. ", got " .. n)
+    end
     -- The empty answer: the parser's own test, run on what a model would send
     local XrayParser = require("koassistant.xray.xray_parser")
     assert(XrayParser.isEmptyObject("{}") and XrayParser.isEmptyObject(" { }\n")

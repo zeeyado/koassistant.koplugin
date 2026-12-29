@@ -382,6 +382,9 @@ local function saveCache(document_path, cache)
             if entry.xray_status then
                 file:write(string.format("        xray_status = %q,\n", entry.xray_status))
             end
+            if entry.xray_instructions then
+                file:write(string.format("        xray_instructions = %q,\n", entry.xray_instructions))
+            end
             if entry.edited_at then
                 file:write(string.format("        edited_at = %s,\n", tostring(entry.edited_at)))
             end
@@ -586,6 +589,10 @@ function ActionCache.set(document_path, action_id, result, progress_decimal, met
         -- The status block switch the lineage was built with (B271): "off",
         -- nil = on. Lineage truth like the two stamps above.
         xray_status = metadata and metadata.xray_status,
+        -- The reader's own instructions (B979) as the last request that wrote
+        -- this X-Ray read them; nil = it read none. No lineage truth: an update
+        -- reads what the book's settings say at that moment.
+        xray_instructions = metadata and metadata.xray_instructions,
         -- Reader-modified marker (entity dedup); rides into the ring via
         -- CHECKPOINT_COPY_FIELDS so an archived version stays honest too
         edited_at = metadata and metadata.edited_at,
@@ -2191,7 +2198,7 @@ local CHECKPOINT_COPY_FIELDS = {
     "model", "full_document", "flow_visible_pages", "source_mode",
     "chapter_label", "intro",
     "coverage_spans", "producer", "base_timestamp", "merged_from_books",
-    "merged_from", "xray_categories", "xray_depth", "xray_status", "edited_at",
+    "merged_from", "xray_categories", "xray_depth", "xray_status", "xray_instructions", "edited_at",
     "tokens_in", "tokens_out", "tokens_reasoning",
 }
 
@@ -2280,6 +2287,9 @@ local function writeCheckpointRing(path, ring)
         end
         if cp.xray_status then
             file:write(string.format("        xray_status = %q,\n", cp.xray_status))
+        end
+        if cp.xray_instructions then
+            file:write(string.format("        xray_instructions = %q,\n", cp.xray_instructions))
         end
         -- A stored version the reader has since altered (entity dedup sweeps
         -- built-but-uninstalled rungs so a later install cannot resurrect a
@@ -2564,6 +2574,7 @@ function ActionCache.restoreXrayCheckpoint(document_path, index, opts)
         xray_categories = entry.xray_categories,
         xray_depth = entry.xray_depth,
         xray_status = entry.xray_status,
+        xray_instructions = entry.xray_instructions,
         passed_over = opts and opts.passed_over,
         passed_at = opts and opts.passed_over and os.time() or nil,
     }
@@ -2928,6 +2939,7 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
         xray_categories = rung.xray_categories,
         xray_depth = rung.xray_depth,
         xray_status = rung.xray_status,
+        xray_instructions = rung.xray_instructions,
     }
     local ok_doc = ActionCache.setXrayCache(document_path, install_result, rung.progress_decimal or 0, meta)
     local ok_action = ActionCache.set(document_path, "xray", install_result, rung.progress_decimal or 0, meta)
