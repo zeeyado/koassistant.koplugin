@@ -686,6 +686,12 @@ local function isStatus(category_key)
     return XrayParser.kindOf(category_key) == "status"
 end
 
+-- A part of events (a story's arc, the developments of an argument): what
+-- happened, a sentence each, nobody called by it
+local function isEvents(category_key)
+    return XrayParser.kindOf(category_key) == "event"
+end
+
 -- What a page goes by: its entry's name, and for where things stand its own
 -- title
 local function pageName(item, category_key, title)
@@ -1169,10 +1175,14 @@ end
 --- engine names it (koassistant/ui/list_rows.lua LOOKS): "roomy" (the
 --- default: a larger name, white around the lines), "compact" or
 --- "two_lines"; nil for names alone (Settings: X-Ray, Entry Lists; B908).
---- Every list of X-Ray entries asks here, so they change together.
+--- Every list of X-Ray entries asks here, so they change together. A list of
+--- events is always "two_lines", names alone picked included: its rows are
+--- called by their chapters, which say nothing without the event (eventRow).
 --- @param features table|nil The reader's settings
+--- @param category_key string|nil the part, when the list is one part's own
 --- @return string|nil
-function XrayBrowser.listLook(features)
+function XrayBrowser.listLook(features, category_key)
+    if isEvents(category_key) then return "two_lines" end
     local picked = type(features) == "table" and features.xray_entry_lists or nil
     if picked == "names" then return nil end
     if picked == "compact" or picked == "two_lines" then return picked end
@@ -1226,6 +1236,25 @@ function XrayBrowser.resultRow(r, described)
     }
 end
 
+--- The row of an event in a list of events, built once for every such list.
+--- An event is a sentence, which one line in bold would cut: the row is called
+--- by the event's chapter, and the event stands under it in the lines of the
+--- list's look (listLook). One without a chapter has the event in bold and
+--- what it means under it.
+--- @param item table the event
+--- @param category_key string
+--- @param chapter string|nil its chapter, as the list writes it
+--- @return table row The caller adds its callback
+function XrayBrowser.eventRow(item, category_key, chapter)
+    local event = XrayParser.getItemName(item, category_key)
+    if type(chapter) == "string" and chapter:find("%S") then
+        return { text = chapter, list_row = { detail = event } }
+    end
+    return { text = event, list_row = {
+        detail = function(lines) return require("koassistant.xray.xray_card").listLine(item, event, lines) end,
+    } }
+end
+
 --- The heading over a group of rows in a list of entries (a book's results,
 --- the carried entries), built once for every such list. Among names alone
 --- it is the bold row of before. Where a line of description stands under
@@ -1248,28 +1277,32 @@ end
 --- for a page of plain rows: one row height for the whole page, and as many
 --- rows as the lists' look allows (never more than a page of names holds).
 --- @param items table The page's rows
+--- @param category_key string|nil the part, when the page is one part's own list
 --- @return table|nil display For navigateForward
-function XrayBrowser:_displayFor(items)
+function XrayBrowser:_displayFor(items, category_key)
     local has_lines = false
     for _idx, item in ipairs(items or {}) do
         if item.list_row then has_lines = true break end
     end
     if not has_lines then return nil end
     -- Read at every page: a look picked in Settings shows on the next one
-    self.menu.list_rows_look = XrayBrowser.listLook(self.metadata and self.metadata.configuration
-        and self.metadata.configuration.features)
+    local look = XrayBrowser.listLook(self.metadata and self.metadata.configuration
+        and self.metadata.configuration.features, category_key)
     return {
         single_line = true,
-        items_per_page = self:_linesPerPage(),
+        items_per_page = self:_linesPerPage(look),
         lines_page = true,
+        list_rows_look = look,
     }
 end
 
 --- How many rows with a second line a page holds on the screen as it is now.
-function XrayBrowser:_linesPerPage()
+--- @param look string|nil the look of a page about to be shown (default: the
+---   one of the page on the screen)
+function XrayBrowser:_linesPerPage(look)
     local plain = (self._base_metrics and self._base_metrics.items_per_page)
         or G_reader_settings:readSetting("items_per_page") or Menu.items_per_page_default or 14
-    return require("koassistant.ui.list_rows").perPage(self.menu, plain)
+    return require("koassistant.ui.list_rows").perPage(self.menu, plain, look)
 end
 
 --- Give the list its own row count back after a page of described rows:
@@ -1293,6 +1326,32 @@ function XrayBrowser:_carriedInCategories()
         return (require("koassistant.books.book_settings").resolveXrayCarried(ds, features))
     end)
     return ok and value == "categories"
+end
+
+--- A part of the X-Ray opened by itself, with no entry of it named: its row on
+--- the first page, a jump from another book's X-Ray. Where things stand is one
+--- page, a part of events a page to read, every other part a list. (A caller
+--- that opens an entry puts the list under it: showCategoryItems.)
+--- An imported story guide's part of events is a list too: what it has there is
+--- a summary of each chapter under the chapter's title, a page of its own.
+--- @param category table {key, label, items}
+function XrayBrowser:_openPart(category)
+    if isStatus(category.key) then
+        self:showItemDetail(category.items[1], category.key, category.label)
+    elseif isEvents(category.key) and not self:_storyGuide() then
+        self:showEvents(category)
+    else
+        self:showCategoryItems(category)
+    end
+end
+
+--- A part of the X-Ray on screen as it is now, by its key.
+--- @return table|nil {key, label, items}
+function XrayBrowser:_partNow(category_key)
+    for _idx, category in ipairs(XrayParser.getCategories(self.xray_data)) do
+        if category.key == category_key then return category end
+    end
+    return nil
 end
 
 function XrayBrowser:buildCategoryItems()
@@ -1326,14 +1385,7 @@ function XrayBrowser:buildCategoryItems()
             table.insert(items, {
                 text = label,
                 mandatory = mandatory_text,
-                callback = function()
-                    if captured_cat.key == "current_state" or captured_cat.key == "current_position"
-                        or captured_cat.key == "reader_engagement" or captured_cat.key == "conclusion" then
-                        self_ref:showItemDetail(captured_cat.items[1], captured_cat.key, captured_cat.label)
-                    else
-                        self_ref:showCategoryItems(captured_cat)
-                    end
-                end,
+                callback = function() self_ref:_openPart(captured_cat) end,
             })
         end
     end
@@ -2342,12 +2394,7 @@ function XrayBrowser:_applyPendingLocation(navigate_to)
     end
     local cat = navigate_to.category_key and categoryByKey(navigate_to.category_key)
     if cat and type(cat.items) == "table" and #cat.items > 0 then
-        if cat.key == "current_state" or cat.key == "current_position"
-            or cat.key == "reader_engagement" or cat.key == "conclusion" then
-            self:showItemDetail(cat.items[1], cat.key, cat.label)
-        else
-            self:showCategoryItems(cat)
-        end
+        self:_openPart(cat)
     end
 end
 
@@ -2432,8 +2479,8 @@ end
 --- The book's X-Ray was rewritten by what the reader started from it (an AI
 --- merge, two entries merged): read again, and the page on screen drawn anew
 --- with it, where they are: the first page, a list, an entry's page (the list,
---- when the merge took that entry away). A write that comes by itself leaves
---- that page alone (liveChanged).
+--- when the merge took that entry away), a part of events' page. A write that
+--- comes by itself leaves that page alone (liveChanged).
 --- @param file string the book whose X-Ray changed
 --- @return boolean false when no browser shows this book's own X-Ray
 function XrayBrowser:redrawLive(file)
@@ -2443,6 +2490,9 @@ function XrayBrowser:redrawLive(file)
     if shown and at and at.item_name then
         self:_dismissDetail(shown)
         self:_rebuildToDetail(at.category_key, at.item_name, at.item_id)
+    elseif shown and at and at.category_key then
+        local events, place = self:_partNow(at.category_key), self:_closeShownDetail()
+        if events then self:showEvents(events, place) end
     else
         self:_refreshDormantPage()
     end
@@ -2535,6 +2585,8 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
             items_font_size = self.menu.items_font_size,
             items_mandatory_font_size = self.menu.items_mandatory_font_size,
             lines_page = self._lines_page,
+            -- (a list of events has a look of its own)
+            list_rows_look = self.menu.list_rows_look,
             screen_h = self.menu.screen_h,
         },
     })
@@ -2565,6 +2617,7 @@ function XrayBrowser:navigateForward(title, items, focus_idx, display)
         self.menu.items_font_size = display.items_font_size or base.items_font_size
         self.menu.items_mandatory_font_size = display.items_mandatory_font_size
             or base.items_mandatory_font_size
+        self.menu.list_rows_look = display.list_rows_look
         -- Metrics must be LIVE before switchItemTable computes the focus
         -- page: getPageNumber divides by self.perpage, which only updates
         -- inside updateItems' recalc — AFTER the page pick. With the stale
@@ -2657,6 +2710,7 @@ function XrayBrowser:navigateBack()
         self.menu.items_per_page = prev.display.items_per_page
         self.menu.items_font_size = prev.display.items_font_size
         self.menu.items_mandatory_font_size = prev.display.items_mandatory_font_size
+        self.menu.list_rows_look = prev.display.list_rows_look
         self._lines_page = prev.display.lines_page
         -- The screen was turned since the page was left: another number of
         -- rows, and another page for the row that topped it
@@ -2737,6 +2791,49 @@ local function entryRow(self_ref, row, item, category_key, name, nav_context)
     return row
 end
 
+--- What stands beside an entry's name in a list: a person's or a work's role,
+--- the chapter of an event. In a section's X-Ray without the section's own
+--- name before it ("Part 1, Chapter 3" → "Chapter 3"): the title has that.
+--- @return string "" when there is none
+function XrayBrowser:_secondaryOf(item, category_key)
+    local secondary = XrayParser.getItemSecondary(item, category_key)
+    -- AI text is free-form, so we try multiple strategies:
+    -- 1. Exact scope label prefix ("88. Al-Ghashiyah — سورة الغاشية" → match)
+    -- 2. Scope label without leading numbering ("Al-Ghashiyah — سورة الغاشية" → match)
+    -- 3. First significant name from scope label ("Al-Ghashiyah" → match)
+    if secondary ~= "" and self.scope and self.scope.label then
+        local lower_secondary = secondary:lower()
+        -- Build candidate prefixes from scope label, most specific first
+        local candidates = { self.scope.label }
+        -- Strip leading number + punctuation: "88. Al-Ghashiyah..." → "Al-Ghashiyah..."
+        local without_number = self.scope.label:gsub("^%d+[%.%)%s:%-–—]+%s*", "")
+        if without_number ~= self.scope.label and without_number ~= "" then
+            table.insert(candidates, without_number)
+        end
+        -- First segment before separator (—, -, :): "Al-Ghashiyah — سورة..." → "Al-Ghashiyah"
+        for _ci, candidate in ipairs({self.scope.label, without_number}) do
+            local first_seg = candidate:match("^(.-)%s*[—–:]+%s")
+            if first_seg and first_seg ~= "" and first_seg ~= candidate then
+                table.insert(candidates, first_seg)
+            end
+        end
+        for _ci, candidate in ipairs(candidates) do
+            local lower_candidate = candidate:lower()
+            if lower_secondary:sub(1, #lower_candidate) == lower_candidate then
+                local rest = secondary:sub(#lower_candidate + 1)
+                rest = rest:gsub("^[%s,;:%-–—>]+%s*", "")
+                if rest ~= "" then return rest end
+            end
+        end
+    end
+    return secondary
+end
+
+-- What a part's own list, or page, is called: its name and how much it holds
+local function partTitle(category)
+    return category.label .. " (" .. #category.items .. ")"
+end
+
 --- Title and rows of a category page: this book's own entries in the order
 --- the model wrote them and, with the carried-entries dial on (#116, B393),
 --- a header row and that category's carried entries in name order.
@@ -2746,85 +2843,39 @@ function XrayBrowser:_categoryPage(category)
     local items = {}
     local self_ref = self
 
-    -- Event-based categories: guarantee minimum mandatory (chapter label) width
-    local is_event_category = category.key == "timeline" or category.key == "argument_development"
-    -- A line of description under each name (B906), or the names alone
+    local events = isEvents(category.key)
+    -- A line of description under each name (B906), or the names alone; a
+    -- list of events has rows of its own
     local described = self:_describedRows()
     local XrayCard = described and require("koassistant.xray.xray_card")
 
     for _idx, item in ipairs(category.items) do
         local name = XrayParser.getItemName(item, category.key)
-        local secondary = XrayParser.getItemSecondary(item, category.key)
-
-        -- Section X-Rays: strip scope label prefix from chapter references.
-        -- e.g., "Part 1, Chapter 3" → "Chapter 3" (scope label is already in the title)
-        -- AI text is free-form, so we try multiple strategies:
-        -- 1. Exact scope label prefix ("88. Al-Ghashiyah — سورة الغاشية" → match)
-        -- 2. Scope label without leading numbering ("Al-Ghashiyah — سورة الغاشية" → match)
-        -- 3. First significant name from scope label ("Al-Ghashiyah" → match)
-        if secondary ~= "" and self.scope and self.scope.label then
-            local lower_secondary = secondary:lower()
-            -- Build candidate prefixes from scope label, most specific first
-            local candidates = { self.scope.label }
-            -- Strip leading number + punctuation: "88. Al-Ghashiyah..." → "Al-Ghashiyah..."
-            local without_number = self.scope.label:gsub("^%d+[%.%)%s:%-–—]+%s*", "")
-            if without_number ~= self.scope.label and without_number ~= "" then
-                table.insert(candidates, without_number)
-            end
-            -- First segment before separator (—, -, :): "Al-Ghashiyah — سورة..." → "Al-Ghashiyah"
-            for _ci, candidate in ipairs({self.scope.label, without_number}) do
-                local first_seg = candidate:match("^(.-)%s*[—–:]+%s")
-                if first_seg and first_seg ~= "" and first_seg ~= candidate then
-                    table.insert(candidates, first_seg)
-                end
-            end
-            for _ci, candidate in ipairs(candidates) do
-                local lower_candidate = candidate:lower()
-                if lower_secondary:sub(1, #lower_candidate) == lower_candidate then
-                    local rest = secondary:sub(#lower_candidate + 1)
-                    rest = rest:gsub("^[%s,;:%-–—>]+%s*", "")
-                    if rest ~= "" then
-                        secondary = rest
-                        break
-                    end
-                end
-            end
+        local secondary = self:_secondaryOf(item, category.key)
+        local row
+        if events then
+            row = XrayBrowser.eventRow(item, category.key, secondary)
+        elseif described then
+            -- The name in bold, a person's or a work's role beside it; under
+            -- them the start of the entry's text, worded when the row is drawn
+            row = { text = name, list_row = {
+                beside = secondary ~= "" and secondary or nil,
+                detail = function(lines) return XrayCard.listLine(item, name, lines) end,
+            } }
+        else
+            -- (the role fitted beside the name)
+            row = { text = name, mandatory_dim = true,
+                mandatory = require("koassistant.ui.list_rows").fitRight(name, secondary) }
         end
-
-        local captured_item = item
-        local row = entryRow(self_ref, { text = name }, captured_item, category.key, name, {
+        table.insert(items, entryRow(self_ref, row, item, category.key, name, {
             items = category.items,
             index = _idx,
             category_key = category.key,
             category_label = category.label,
-        })
-        if described then
-            -- The name in bold; a person's or a work's role beside it, an
-            -- event's chapter at the row's end; under them the start of the
-            -- entry's text, worded when the row is drawn
-            row.list_row = {
-                beside = not is_event_category and secondary ~= "" and secondary or nil,
-                right = is_event_category and secondary ~= "" and secondary or nil,
-                detail = function(lines) return XrayCard.listLine(captured_item, name, lines) end,
-            }
-        else
-            -- Fit mandatory (role / chapter label) beside the name
-            -- (ListRows.fitRight). Event categories keep a higher minimum so
-            -- chapter labels aren't squashed to 2-3 chars.
-            if secondary ~= "" then
-                secondary = require("koassistant.ui.list_rows").fitRight(name, secondary, {
-                    min_chars = is_event_category and 15 or 5,
-                    -- Event rows are ABOUT their chapter label — let it take more
-                    max_share = is_event_category and 0.5 or nil,
-                })
-            end
-            row.mandatory = secondary
-            row.mandatory_dim = true
-        end
-        table.insert(items, row)
+        }))
     end
 
-    local title = category.label .. " (" .. #category.items .. ")"
+    local title = partTitle(category)
     -- #116 (B393): the carried entries of this category, after this book's
     -- own. They stay carried entries (their page offers the manual actions
     -- and says they have not appeared in this book yet); only the listing
@@ -2856,7 +2907,7 @@ function XrayBrowser:showCategoryItems(category)
     local location = { category_key = category.key, category_label = category.label }
     self.location = location
 
-    self:navigateForward(title, items, nil, self:_displayFor(items))
+    self:navigateForward(title, items, nil, self:_displayFor(items, category.key))
     -- A page that can list carried entries rebuilds after a carried-list edit
     -- (the entry moved to this book's own rows, or left)
     if self:_carriedView() then
@@ -2872,6 +2923,95 @@ function XrayBrowser:showCategoryItems(category)
             end,
         }
     end
+end
+
+--- A part of events as the blocks of a page to read (XrayPage's): a heading
+--- where the chapter changes, every event whole, and what it means as a quiet
+--- line of its own under it. An event that names no chapter stands under the
+--- heading before it.
+--- @param category table {key, label, items}
+--- @return table blocks
+function XrayBrowser:_eventBlocks(category)
+    local blocks, under = {}, nil
+    for _idx, item in ipairs(category.items) do
+        local chapter = self:_secondaryOf(item, category.key)
+        if chapter:find("%S") and chapter ~= under then
+            blocks[#blocks + 1] = { kind = "heading", text = chapter }
+            under = chapter
+        end
+        blocks[#blocks + 1] = { kind = "text", text = XrayParser.getItemName(item, category.key) }
+        local meaning = item.significance
+        if type(meaning) == "string" and meaning:find("%S") then
+            blocks[#blocks + 1] = { kind = "quiet", text = meaning, of_above = true }
+        end
+    end
+    return blocks
+end
+
+--- A part of events as a page to read (B1158): a list shows two lines of each
+--- event, here they stand whole under their chapters (_eventBlocks), the names
+--- in every one of them as links. Over the first page, as where things stand:
+--- its ← leads there, "As a list" to the part's list (showCategoryItems), and
+--- a chat from it is about the whole part. The page of a name's entry comes
+--- back here, to the place it was left at (_goBack).
+--- @param category table {key, label, items} of the X-Ray on screen
+--- @param place table|nil where in its text to open it (showItemDetail's)
+function XrayBrowser:showEvents(category, place)
+    local self_ref = self
+    local key, label = category.key, category.label
+    local give_place_back = self:_givesPlaceBack()
+    self.location = { category_key = key, category_label = label }
+    local blocks = self:_eventBlocks(category)
+    -- what the page is, for a chat about it: a section of the X-Ray, not an
+    -- entry of it (as where things stand)
+    local entry = { name = label, category = key, status = true }
+
+    local viewer -- (set each time the window is built)
+    -- The reader goes on in the browser: the X of a page they were brought
+    -- straight to closes no more than the page from here on
+    local function leave()
+        self_ref:_dismissDetail(viewer)
+        self_ref._direct_entry_exit = nil
+    end
+    local buttons = {
+        { text = backText(_("X-Ray")), callback = leave },
+        { text = _("As a list"), callback = function()
+            leave()
+            -- (as it is now: an update may have written the X-Ray anew under the page)
+            self_ref:showCategoryItems(self_ref:_partNow(key) or category)
+        end },
+    }
+    if self.metadata.plugin and self.metadata.configuration then
+        buttons[3] = { text = _("Chat about this"), callback = function()
+            self_ref:chatAboutItem(XrayPage.made(blocks), entry)
+        end }
+    end
+
+    self:_showPage{
+        title = partTitle(category),
+        blocks = blocks,
+        css = XrayPage.EVENTS_CSS,
+        buttons = { buttons },
+        place = place,
+        names = self:_namesIn(nil, nil, true),
+        on_name = function(name, box)
+            self_ref:_openName(name, box, function(to, nav)
+                local here = { part = key, title = label, place = viewer:capturePlace() }
+                self_ref:_dismissDetail(viewer)
+                self_ref:_showHit(to, here, nav)
+            end)
+        end,
+        describe = function()
+            local made = XrayPage.made(blocks)
+            return { kind = "xray", text = made.text, made = made, entry = entry,
+                kinds = require("koassistant.request.privacy_gates").stampedList(self_ref.metadata or {}) }
+        end,
+        close_callback = give_place_back,
+        on_open = function(window)
+            viewer = window
+            self_ref._detail_viewer = window
+        end,
+    }
 end
 
 --- An entry's connections as a list in a popup: over the entry's page, or
@@ -3061,15 +3201,19 @@ end
 --- The names in a page's text that lead to entries of this X-Ray, or to names
 --- on its carried list (XrayPage.show's `names`).
 --- @param own table|nil the entry the page is about: its own names lead nowhere
+---   (none for an event: nobody is called by its sentence)
 --- @param connections table|nil the entries it is connected with
 ---   (_connectionEntries)
+--- @param each_line boolean|nil on a page of events: the names of every line,
+---   not each name once
 --- @return function|nil
-function XrayBrowser:_namesIn(own, connections)
+function XrayBrowser:_namesIn(own, connections, each_line)
     local data = self.xray_data
     return data and function(text)
         local linked = {}
         for _idx, entry in ipairs(connections or {}) do linked[entry.item] = true end
-        return XrayParser.nameFinder(data, text, { own = own, linked = linked, carried = true, shared = true })
+        return XrayParser.nameFinder(data, text, { own = own, linked = linked, carried = true, shared = true,
+            each_line = each_line })
     end
 end
 
@@ -3111,10 +3255,13 @@ function XrayBrowser:_showHit(to, source, nav)
 end
 
 --- Back to the page another one was reached from (`source`, as that page
---- wrote it down).
+--- wrote it down): a carried name's, a part of events', an entry's.
 function XrayBrowser:_goBack(source)
     if source.stub_idx then
         self:showDormantDetail(source.stub_idx, source.item, source.nav_context, source.place)
+    elseif source.part then
+        local events = self:_partNow(source.part)
+        if events then self:showEvents(events, source.place) end
     else
         self:showItemDetail(source.item, source.category_key, source.title, source.source,
             source.nav_context, source.place)
@@ -3150,9 +3297,10 @@ function XrayBrowser:_alsoSays(item, category_key)
 end
 
 --- What an entry's page shows (XrayPage's blocks): the entry's own text less
---- its connections (they are a button), where the book first and last writes
---- its name as far as the reader has read (B748), and one block for each
---- other book of the group that says something of it.
+--- its connections (they are a button; an event's stand in a line of their
+--- own, "In this event: ..."), where the book first and last writes its name as
+--- far as the reader has read (B748), and one block for each other book of the
+--- group that says something of it.
 --- @return table blocks
 function XrayBrowser:_entryBlocks(item, category_key, title)
     local blocks = {}
@@ -3167,6 +3315,15 @@ function XrayBrowser:_entryBlocks(item, category_key, title)
     local own, books = XrayPage.splitBooks(pieces, also,
         in_group and _("In other books of the group:") or _("In other books:"))
     for _idx, block in ipairs(own) do blocks[#blocks + 1] = block end
+    if isEvents(category_key) then
+        local names = {}
+        for _idx, name in ipairs(XrayParser.linkNamesOf(item, category_key) or {}) do
+            if type(name) == "string" and name:find("%S") then names[#names + 1] = name end
+        end
+        if #names > 0 then
+            blocks[#blocks + 1] = { kind = "labelled", label = _("In this event:"), text = table.concat(names, ", ") }
+        end
+    end
     local ok, first_last = pcall(self._firstLastLine, self, item, category_key, title)
     if ok and first_last then
         for line in first_last:gmatch("[^\n]+") do blocks[#blocks + 1] = { kind = "quiet", text = line } end
@@ -3205,6 +3362,38 @@ function XrayBrowser:_dismissDetail(viewer)
     self._detail_nav_close = true
     if viewer then viewer:onClose() end
     self._detail_nav_close = nil
+end
+
+--- What closes a page that takes the browser's place while it is open (an
+--- entry's, a part of events'). To be asked for before the page writes its own
+--- place down.
+--- @return function the page's close_callback
+function XrayBrowser:_givesPlaceBack()
+    local self_ref = self
+    local restore_location = self.location
+    local owner_file = self.metadata and self.metadata.book_file
+    -- Pop the entity location when this overlay closes (round 26). The
+    -- book guard keeps a late close from rewriting another book's
+    -- location; the ◀/▶ and connection paths close THEN re-open, so the
+    -- restore always lands before the next assignment.
+    return function()
+        if self_ref.metadata and self_ref.metadata.book_file == owner_file then
+            self_ref.location = restore_location
+        end
+        -- Q6 (consolidation round, 2026-08-16): a DIRECTLY-entered entity
+        -- page (mark tap, dict/highlight intercepts, lookup exact-match,
+        -- card tap-through — the opener sets _direct_entry_exit) exits the
+        -- WHOLE browser in one X: the reader came to read one entry, not
+        -- to browse, and the category list underneath is chrome they
+        -- never opened. Internal close-then-reopen flows (back, arrows,
+        -- connections, group jump, manage ops, distribution) go through
+        -- _dismissDetail, which suppresses this; browsing entries never
+        -- set the flag, so their X keeps the parent-reveal.
+        if self_ref._direct_entry_exit and not self_ref._detail_nav_close then
+            self_ref._direct_entry_exit = nil
+            if self_ref.menu then UIManager:close(self_ref.menu) end
+        end
+    end
 end
 
 --- The words of "First appears" and "Last seen" (B748), pure.
@@ -3385,8 +3574,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     -- below, backing out to the category list left the location naming a
     -- character, and the next group jump opened that character in the other
     -- book ("strange behavior with character windows popping up").
-    local restore_location = self.location
-    local owner_file = self.metadata and self.metadata.book_file
+    local give_place_back = self:_givesPlaceBack()
     self.location = {
         category_key = category_key,
         category_label = nav_context and nav_context.category_label,
@@ -3404,6 +3592,9 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     local item_highlights, hl_record = self:_entryHighlights(item, category_key)
     local chat_text = self:_entryChatText(item, category_key, hl_record)
     local conn_entries = self:_connectionEntries(item, category_key)
+    -- (an event, and where things stand, are no entries among entries)
+    local events = isEvents(category_key)
+    local is_entry = not events and not isStatus(category_key)
 
     local self_ref = self
 
@@ -3545,7 +3736,8 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         end
         -- A button with nothing for this entry keeps its place, greyed out:
         -- the arrows walk entries, and the row under the finger stays as it is
-        -- (where things stand is no entry and can never have these: no place)
+        -- (an event's walk events, and where things stand is no entry: neither
+        -- ever has connections or highlights, so no place)
         local empty = { connections = _("Connections"), highlights = _("Highlights"), pictures = _("Pictures") }
         local picked = {}
         for _idx, id in ipairs(picked_ids) do
@@ -3553,7 +3745,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             if button then
                 picked[#picked + 1] = { text = button.short or button.text, callback = button.callback }
                 shown[id] = true
-            elseif empty[id] and not isStatus(category_key) then
+            elseif empty[id] and is_entry then
                 picked[#picked + 1] = { text = empty[id], enabled = false }
             end
         end
@@ -3573,8 +3765,9 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
 
     -- The connections as name buttons too, for a reader who asked for them
     -- (Entry Page Connections): cross-category navigation, the page a button
-    -- opens walking every connection with its arrows
-    if self.xray_data and #conn_entries > 0 and Constants.xrayConnectionNames(features) then
+    -- opens walking every connection with its arrows. An event's names stand
+    -- on its page
+    if self.xray_data and is_entry and #conn_entries > 0 and Constants.xrayConnectionNames(features) then
         -- Only the first `cap` are DRAWN; the nav_context keeps every
         -- distinct connection, so the arrows still reach them all.
         local cap = tonumber(features.xray_connection_buttons) or CONNECTION_BUTTONS_DEFAULT
@@ -3667,8 +3860,8 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
                 require("koassistant.ui.prompts_manager"):new(plugin):showEntryButtonsManager(redraw)
             end,
         } } }
-        -- (where things stand has no connections)
-        local dial = not isStatus(category_key)
+        -- (where things stand has no connections, an event's are on its page)
+        local dial = is_entry
             and require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
         if dial then
             rows[2] = { {
@@ -3692,7 +3885,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         prev = navigatePrev, next = navigateNext,
         place = place,
         -- The names of other entries in the page's text lead to them
-        names = self:_namesIn(item, conn_entries),
+        names = events and self:_namesIn(nil, conn_entries, true) or self:_namesIn(item, conn_entries),
         on_name = function(name, box)
             self_ref:_openName(name, box, leaveFor)
         end,
@@ -3714,28 +3907,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
                 kinds = require("koassistant.request.privacy_gates").stampedList(self_ref.metadata or {}),
             }
         end,
-        -- Pop the entity location when this overlay closes (round 26). The
-        -- book guard keeps a late close from rewriting another book's
-        -- location; the ◀/▶ and connection paths close THEN re-open, so the
-        -- restore always lands before the next assignment.
-        close_callback = function()
-            if self_ref.metadata and self_ref.metadata.book_file == owner_file then
-                self_ref.location = restore_location
-            end
-            -- Q6 (consolidation round, 2026-08-16): a DIRECTLY-entered entity
-            -- page (mark tap, dict/highlight intercepts, lookup exact-match,
-            -- card tap-through — the opener sets _direct_entry_exit) exits the
-            -- WHOLE browser in one X: the reader came to read one entry, not
-            -- to browse, and the category list underneath is chrome they
-            -- never opened. Internal close-then-reopen flows (back, arrows,
-            -- connections, group jump, manage ops, distribution) go through
-            -- _dismissDetail, which suppresses this; browsing entries never
-            -- set the flag, so their X keeps the parent-reveal.
-            if self_ref._direct_entry_exit and not self_ref._detail_nav_close then
-                self_ref._direct_entry_exit = nil
-                if self_ref.menu then UIManager:close(self_ref.menu) end
-            end
-        end,
+        close_callback = give_place_back,
         -- Each time the window is built (a turned screen builds it again):
         -- its own buttons read it when tapped, and a flow that changes the
         -- entry (an AI Wiki, a rename) closes it and opens the page again
@@ -4454,8 +4626,10 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- History through checkpoints (maintainer request 2026-08-17): mechanical
     -- per-entity walk across the current lineage (ladder rungs + installed);
     -- only offered when rungs exist (O(1) header count): ring archives are
-    -- out of the walk, so a ring-only book has no history to show
-    if wanted("history") and not self.scope and (named or kind == "status") and self.metadata.book_file then
+    -- out of the walk, so a ring-only book has no history to show. An event is
+    -- written once and never changed: its history would say its page again
+    if wanted("history") and kind ~= "event" and not self.scope and (named or kind == "status")
+            and self.metadata.book_file then
         local ActionCache = require("koassistant.artifacts.action_cache")
         local vcount = ActionCache.getXrayLadderCount(self.metadata.book_file) or 0
         if vcount > 0 then
@@ -4477,7 +4651,8 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- The entry's connections, each with what ties the two, in a popup: over
     -- the page, or over the list the row was held in. Highlights are a row
     -- for the same reason: worth reading, not worth spending the page on.
-    if wanted("connections") and type(ctx.connections) == "table" and #ctx.connections > 0 then
+    -- (An event's are the names on its page.)
+    if wanted("connections") and kind ~= "event" and type(ctx.connections) == "table" and #ctx.connections > 0 then
         table.insert(buttons, {{
             text = T(_("List connections (%1)…"), #ctx.connections),
             entry_button = "connections",
@@ -9810,11 +9985,12 @@ function XrayBrowser:showOptions()
 end
 
 --- Whether the page on screen is a category's own list (Cast, World, ...):
---- the one page a change of the lists' look is drawn on at once.
+--- the one page a change of the lists' look is drawn on at once. (Not a list
+--- of events: it has its own look, whatever is picked.)
 function XrayBrowser:_onCategoryPage()
     local loc = self.location
     return #self.nav_stack == 1 and type(loc) == "table"
-        and loc.category_key ~= nil and loc.item_name == nil
+        and loc.category_key ~= nil and loc.item_name == nil and not isEvents(loc.category_key)
 end
 
 --- How the lists show their entries, as the settings hold it now.

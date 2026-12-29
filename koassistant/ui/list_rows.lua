@@ -246,8 +246,9 @@ end
 --- to fewer, taller rows keeps them).
 --- @param menu table A KOReader Menu that has been laid out once
 --- @param plain_perpage number|nil
+--- @param look string|nil another look than the list has now: a page about to be shown
 --- @return number|nil nil while the list has no height yet
-function ListRows.perPage(menu, plain_perpage)
+function ListRows.perPage(menu, plain_perpage, look)
     if type(menu) ~= "table" then return nil end
     local available = menu.available_height
     -- A KOReader before v2024.07 keeps the list's height to itself: its rows
@@ -258,7 +259,7 @@ function ListRows.perPage(menu, plain_perpage)
     end
     if type(available) ~= "number" or available <= 0 then return nil end
     local fit = math.max(1, math.floor(available
-        / ListRows.rowHeight(menu.font_size, menu.linesize, menu.list_rows_look)))
+        / ListRows.rowHeight(menu.font_size, menu.linesize, look or menu.list_rows_look)))
     if type(plain_perpage) == "number" and plain_perpage >= 1 then
         fit = math.min(fit, plain_perpage)
     end

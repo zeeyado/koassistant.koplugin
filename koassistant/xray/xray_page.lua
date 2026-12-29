@@ -15,7 +15,9 @@ What a block is says how it is drawn:
   name       an entry's name, `note` (its role, an event's chapter) quiet
              under it; smaller where the page has a title of its own, and
              where the name is a sentence (an event's)
-  quiet      a small grey line about the entry
+  quiet      a small grey line about the entry; with `of_above` it belongs to
+             the block before it (what an event means) and follows it closely,
+             in text too
   text       running text, a paragraph for each of its lines
   labelled   running text after a bold label
   heading    a heading over the blocks after it
@@ -42,6 +44,16 @@ h6 { font-size: 0.85em; font-weight: normal; color: #555555; margin: 0.2em 0 0 0
 h1 + p, h3 + p, h6 + p { margin-top: 0.75em; }
 h4 + p { margin: 0.1em 0 0 0; }
 p + h6, ul + h6 { margin-top: 0.9em; }
+]]
+
+-- A page of events (XrayPage.show's `css`), each a paragraph and under it, as
+-- the quiet line, what it means: that line close to its event, the next event
+-- after a gap.
+XrayPage.EVENTS_CSS = [[
+
+p + h6 { margin-top: 0.15em; }
+h6 + p { margin-top: 0.95em; }
+h3 + p { margin-top: 0.3em; }
 ]]
 
 local escape = NameLinks.escape
@@ -145,7 +157,8 @@ function XrayPage.text(blocks)
             text = b.text ~= "" and T(_("%1: %2"), b.title, b.text) or b.title
         end
         if before then
-            out[#out + 1] = CLOSE_UP[b.kind] and CLOSE_UP[b.kind][before] and "\n" or "\n\n"
+            local close_up = b.of_above or CLOSE_UP[b.kind] and CLOSE_UP[b.kind][before]
+            out[#out + 1] = close_up and "\n" or "\n\n"
         end
         out[#out + 1] = (text:gsub("%s+$", ""))
         before = b.kind
@@ -222,6 +235,7 @@ end
 --- again at the same place.
 --- @param opts table {
 ---   blocks = the page, title = the title bar's words,
+---   css = style rules of this page alone, after XrayPage.CSS, or nil,
 ---   buttons = its rows of buttons, or a function that builds them (asked
 ---     again for a turned screen),
 ---   file, book_title = the X-Ray's book, ui = the reader, when it shows that book,
@@ -249,7 +263,7 @@ function XrayPage.show(opts)
     local links = opts.names and opts.on_name and NameLinks.followed()
         and NameLinks.new(opts.names(text)) or nil
     local page = {
-        html = XrayPage.html(opts.blocks, links), css = XrayPage.CSS,
+        html = XrayPage.html(opts.blocks, links), css = XrayPage.CSS .. (opts.css or ""),
         prev = opts.prev, next = opts.next,
     }
     if links and links:any() then

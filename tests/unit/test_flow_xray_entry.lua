@@ -31,6 +31,10 @@
 --     settings under a double line, name buttons for a reader who asked
 --   * B1043: More… has what fits the page: nothing about names where things
 --     stand, a title to change for an event, and no More… with nothing in it
+--   * B1158: a part of events: its page to read (every event's names as links,
+--     a card from it, that entry's page and back to the place it was left at),
+--     its list, an event's own page (who is in it, no History, no connections),
+--     a chat about the whole part
 --   * a name in the page's text: the card a tap on a marked name in the book
 --     opens, from it that entry's page, and back to where the reader was
 --   * B012: a card's name that two entries hold: the card's tap asks which,
@@ -2176,7 +2180,8 @@ TestRunner:test("More… has what fits the page: where things stand has no names
             local event = b.xray_data.timeline[1]
             page = open("timeline", event)
             TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | Edit this entry: | Rename…")
-            TestRunner:assertEqual(#page.full_page.gear_rows(function() end), 3, "and how it offers its connections")
+            TestRunner:assertEqual(#page.full_page.gear_rows(function() end), 2,
+                "and nothing about its connections: who is in it stands on the page")
             ui:tap("More…", page)
             ui:tap("Rename…", ui:top())
             TestRunner:assertEqual(ui:top().title, 'Rename "' .. event.event .. '"')
@@ -2232,6 +2237,204 @@ TestRunner:test("a chat about where things stand names it, not an entry called U
     end)
     package.loaded["koassistant.ui.dialogs"] = saved_dialogs
     if not ok then error(err, 0) end
+end)
+
+-- The X-Ray's first page with three events in its Story Arc (B1158). The first
+-- one lists somebody the X-Ray has no entry for, the second one nobody.
+local function eventsHarness(page_features)
+    local h = connectionsHarness(page_features)
+    package.loaded["koassistant.ui.list_rows"].perPage = function() return 10 end
+    local b = h.b
+    b:_dismissDetail(h.page)
+    b:navigateBack()
+    b.xray_data.timeline = {
+        { event = "Tamsin Vael takes the orchard post from Gil Rook.", chapter = "1. The Gate",
+            significance = "Gil Rook stays on as her teacher.", characters = { "Tamsin Vael", "Old Marl", "Gil Rook" } },
+        { event = "Gil Rook finds the salt line rising.", chapter = "1. The Gate" },
+        { event = "The cart goes through the ice with Gil Rook in it.", chapter = "3. Ice",
+            significance = "The sacks are lost.", characters = { "Jory", "Gil Rook" } },
+    }
+    function h.openPart()
+        for _idx, row in ipairs(b:buildCategoryItems()) do
+            if tostring(row.text):find("Story Arc", 1, true) then
+                row.callback()
+                return ui:top()
+            end
+        end
+        error("no row for the part")
+    end
+    return h
+end
+
+TestRunner:test("a part of events: a page to read, the names in every event as links, and back to where the reader was (B1158)", function()
+    local h = eventsHarness()
+    runTapping(h, function(tap)
+        local b = h.b
+        local page = h.openPart()
+        TestRunner:assertEqual(page._widget, CHAT_WINDOW)
+        TestRunner:assertEqual(page.title, "Story Arc (3)", "as its list is called")
+        TestRunner:assertEqual(#b.nav_stack, 0, "over the X-Ray's first page")
+        TestRunner:assertEqual(table.concat(pageRows(page), " / "), "← X-Ray | As a list | Chat about this")
+        TestRunner:assertEqual(page.text, "1. The Gate\n\nTamsin Vael takes the orchard post from Gil Rook.\n"
+            .. "Gil Rook stays on as her teacher.\n\nGil Rook finds the salt line rising.\n\n"
+            .. "3. Ice\n\nThe cart goes through the ice with Gil Rook in it.\nThe sacks are lost.")
+        local html = page.full_page.html
+        for _idx, want in ipairs({
+            "<h3>1. The Gate</h3>",
+            a(1, "Tamsin Vael") .. " takes the orchard post from " .. a(2, "Gil Rook") .. ".",
+            "<h6>Gil Rook stays on as her teacher.</h6><p>" .. a(3, "Gil Rook") .. " finds the salt line rising.</p>",
+            "through the ice with " .. a(4, "Gil Rook") .. " in it.",
+        }) do
+            TestRunner:assertTrue(html:find(want, 1, true) ~= nil, want .. " in: " .. html)
+        end
+        local XrayPage = require("koassistant.xray.xray_page")
+        TestRunner:assertEqual(page.full_page.css, XrayPage.CSS .. XrayPage.EVENTS_CSS, "with the gaps of a page of events")
+        -- a name in a later event: its card, its page, and back to the very place
+        function page:capturePlace() return { ratio = 0.7 } end
+        local card = tap(3)
+        TestRunner:assertEqual(card.hit.name, "Gil Rook")
+        TestRunner:assertTrue(UIManager:isWidgetShown(page), "a card over the page")
+        card.opts.on_full(card.hit)
+        TestRunner:assertTrue(not UIManager:isWidgetShown(page), "its page takes this one's place")
+        TestRunner:assertEqual(onTop(), "Cast: Gil Rook, ← Story Arc")
+        TestRunner:assertEqual(b.location.item_name, "Gil Rook")
+        back()
+        local again = ui:top()
+        TestRunner:assertEqual(again.title, "Story Arc (3)")
+        TestRunner:assertEqual(again._initial_place.ratio, 0.7)
+        TestRunner:assertEqual(#b.nav_stack, 0, "nothing was opened under it")
+        TestRunner:assertEqual(b.location.category_key .. " " .. tostring(b.location.item_name), "timeline nil")
+        -- ← X-Ray: the first page
+        ui:tap("← X-Ray", again)
+        TestRunner:assertEqual(ui:top(), nil)
+        TestRunner:assertEqual(#b.nav_stack, 0)
+        TestRunner:assertEqual(b.location, nil, "and the browser is where it was before")
+    end)
+end)
+
+TestRunner:test("a part of events: As a list, a row's own page, and that page's way back to the list (B1158)", function()
+    local h = eventsHarness()
+    run(h, function()
+        local b = h.b
+        ui:tap("As a list", h.openPart())
+        TestRunner:assertEqual(ui:top(), nil, "the page is closed")
+        TestRunner:assertEqual(b.menu.title .. " " .. #b.nav_stack, "Story Arc (3) 1")
+        TestRunner:assertEqual(b.menu.item_table[3].text .. ": " .. b.menu.item_table[3].list_row.detail,
+            "3. Ice: The cart goes through the ice with Gil Rook in it.")
+        b.menu.item_table[3].callback()
+        TestRunner:assertEqual(ui:top().title, "Story Arc · 3 of 3")
+        TestRunner:assertEqual(table.concat(pageRows(ui:top()), " / "), "Chat about this / ← Story Arc | ◀ | ▶ | More…")
+        back()
+        TestRunner:assertEqual(ui:top(), nil)
+        TestRunner:assertEqual(b.menu.title .. " " .. #b.nav_stack, "Story Arc (3) 1", "the list, not the page")
+        -- an update has written the X-Ray anew under the page: the list is today's
+        b:navigateBack()
+        local page = h.openPart()
+        b.xray_data = { type = "fiction", characters = {}, timeline = { { event = "A fourth thing.", chapter = "4" } } }
+        ui:tap("As a list", page)
+        TestRunner:assertEqual(b.menu.title, "Story Arc (1)")
+    end)
+end)
+
+TestRunner:test("an event's own page: who is in it, no History and no connections whatever is picked (B1158)", function()
+    -- every button there is, the connections as name buttons too, and a book with checkpoints
+    local every = {}
+    for i, id in ipairs(require("koassistant.core.constants").XRAY_ENTRY_BUTTON_IDS) do every[i] = id end
+    local h = eventsHarness({ xray_entry_buttons = every, xray_entry_connections = "names" })
+    ActionCache.getXrayLadderCount = function() return 2 end
+    plugin.showFeaturePanel = function() end
+    local ok, err = pcall(runTapping, h, function(tap)
+        local b = h.b
+        local arc = b.xray_data.timeline
+        local nav = { items = arc, index = 1, category_key = "timeline", category_label = "Story Arc" }
+        b:showItemDetail(arc[1], "timeline", arc[1].event, nil, nav)
+        local page = ui:top()
+        TestRunner:assertEqual(page.text, "1. The Gate: Tamsin Vael takes the orchard post from Gil Rook.\n\n"
+            .. "Gil Rook stays on as her teacher.\n\nIn this event: Tamsin Vael, Old Marl, Gil Rook")
+        local html = page.full_page.html
+        TestRunner:assertTrue(html:find("<p>" .. a(1, "Gil Rook") .. " stays on as her teacher.</p><p><b>In this event:</b> "
+            .. a(2, "Tamsin Vael") .. ", Old Marl, " .. a(3, "Gil Rook") .. "</p>", 1, true) ~= nil,
+            "everybody the X-Ray has an entry for, named above or not: " .. html)
+        TestRunner:assertEqual(tap(3).hit.name, "Gil Rook")
+        TestRunner:assertEqual(table.concat(pageRows(page), " / "), "Chat about this | Illustrate… / ← Story Arc | ◀ | ▶ | More…",
+            "only what does something for an event, none greyed out, and no names as buttons")
+        local gear = page.full_page.gear_rows(function() end)
+        TestRunner:assertEqual(#gear, 2, "nothing about how it offers its connections")
+        ui:tap("More…", page)
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Rename…", "the one thing the page has no button for")
+        ui:tapOutside()
+        b:_dismissDetail(page)
+        -- the second event names nobody
+        b:showItemDetail(arc[2], "timeline", arc[2].event, nil, nav)
+        TestRunner:assertEqual(ui:top().text, "1. The Gate: Gil Rook finds the salt line rising.")
+        b:_dismissDetail(ui:top())
+        -- the menu of a long press on its row in the list
+        b:showCategoryItems(b:_partNow("timeline"))
+        ui.stack = {}
+        local held = ui:texts(b:_showEntryMenu(b.menu.item_table[1]))
+        TestRunner:assertEqual(table.concat(held, " | "), "Chat about this | Illustrate… | Edit this entry: | Rename…")
+        ui:tapOutside()
+        -- an entry of the cast keeps all of it
+        b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
+        local cast = table.concat(pageRows(ui:top()), " / ")
+        for _idx, want in ipairs({ "History", "Gil Rook | Oswin Tarr | Jory" }) do
+            TestRunner:assertTrue(cast:find(want, 1, true) ~= nil, want .. " in: " .. cast)
+        end
+    end)
+    ActionCache.getXrayLadderCount = function() return 0 end
+    plugin.showFeaturePanel = nil
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a chat about a part of events takes the whole part, and is a chat about a section (B1158)", function()
+    local h = eventsHarness()
+    local saved_dialogs, sent, text = package.loaded["koassistant.ui.dialogs"], nil, nil
+    package.loaded["koassistant.ui.dialogs"] = { showChatGPTDialog = function(_ui, words, config) text, sent = words, config end }
+    local ok, err = pcall(run, h, function()
+        local page = h.openPart()
+        ui:tap("Chat about this", page)
+        TestRunner:assertTrue(UIManager:isWidgetShown(page), "the page stays under the chat")
+        TestRunner:assertEqual(text, page.text, "every event goes along, under its chapter")
+        TestRunner:assertTrue(sent.features._xray_context_prefix:find(
+            'The following is the "Story Arc" section from the X-Ray of this work', 1, true) ~= nil,
+            sent.features._xray_context_prefix)
+        TestRunner:assertTrue(sent.features._xray_chat_context)
+        TestRunner:assertEqual(type(sent.features._xray_chat_kinds), "table", "with what the X-Ray was built from")
+        local described = page.describe_window()
+        TestRunner:assertEqual(require("koassistant.ui.window_chat").where(described),
+            'the "Story Arc" section of the X-Ray of this work')
+        TestRunner:assertEqual(described.text, page.text)
+    end)
+    package.loaded["koassistant.ui.dialogs"] = saved_dialogs
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a part of events drawn anew after an AI merge, at the same place; its X closes one page (B1158)", function()
+    local h = eventsHarness()
+    run(h, function()
+        local b = h.b
+        local page = h.openPart()
+        function page:capturePlace() return { ratio = 0.5 } end
+        local saved_reload = b.reloadLiveMain
+        b.reloadLiveMain = function(self)
+            table.insert(self.xray_data.timeline, { event = "The ice holds.", chapter = "4. Thaw" })
+            return true
+        end
+        TestRunner:assertTrue(b:redrawLive(b.metadata.book_file))
+        b.reloadLiveMain = saved_reload
+        local anew = ui:top()
+        TestRunner:assertTrue(anew ~= page and not UIManager:isWidgetShown(page))
+        TestRunner:assertEqual(anew.title .. " " .. anew._initial_place.ratio, "Story Arc (4) 0.5")
+        TestRunner:assertEqual(#ui.stack, 1, "one page, not two")
+        TestRunner:assertEqual(#b.nav_stack, 0)
+        -- the reader's own X: the browser is where it was, and stays open
+        local closed
+        b.menu.close_callback = function() closed = true end
+        anew:onClose()
+        TestRunner:assertEqual(ui:top(), nil)
+        TestRunner:assertEqual(b.location, nil)
+        TestRunner:assertTrue(not closed)
+    end)
 end)
 
 TestRunner:test("more than four buttons make even rows; name buttons for a reader who asked for them", function()

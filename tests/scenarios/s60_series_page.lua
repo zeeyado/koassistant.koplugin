@@ -12,7 +12,9 @@ stand-ins: tests/unit/test_series_xray.lua.
      page of the list the reader was on.
   4. A book's own X-Ray opened from an entry's page, on that entry; closing it
      comes back to the page, which says what was changed there.
-  5. Where each book stands; the search, by a name, another name and a text.
+  5. Where each book stands; what happens, book by book, the chapter in bold
+     and the event under it (B1158); the search, by a name, another name and a
+     text.
   6. The screen turned: the same level, its rows as many as fit.
   7. From the first book, with the rest unread: that book alone, the second
      offered by its title and nothing else; a search that finds nothing offers it
@@ -109,6 +111,15 @@ end
 
 -- ── 1. The hub ──────────────────────────────────────────────────────────────
 local ui = S.open("Mock Series 3")
+do
+    -- (an event of the first book says where it stands and what it means)
+    local first, meta = ActionCache.getXrayCache(V1), {}
+    for k, v in pairs(first) do meta[k] = v end
+    meta.result = nil
+    ActionCache.setXrayCache(V1, (first.result:gsub('{"event": "Tamsin finds the cracked lens"}',
+        '{"event": "Tamsin finds the cracked lens", "chapter": "2. Glass", "significance": "The light has a flaw."}')),
+        first.progress_decimal, meta)
+end
 -- (one row of the index is from before it kept how far an X-Ray goes)
 G_reader_settings:readSetting("koassistant_artifact_index")[V1] = { modified = 1, count = 1 }
 hub(SERIES.id)
@@ -186,6 +197,11 @@ S.tap({ "^← Series" })
 S.tap("Story Arc")
 S.check(list().item_table[1].text:find("Book 1 · ", 1, true) == 1 and rowOf(list(), "Book 3 · "),
     "what happens, book by book: " .. list().item_table[1].text)
+local event, bare = list().item_table[2], list().item_table[3]
+S.check(event.text == "2. Glass" and event.list_row.detail == "Tamsin finds the cracked lens" and event.list_row.right == nil,
+    "an event's chapter, and the event under it: " .. event.text .. " / " .. tostring(event.list_row.detail))
+S.check(bare.text == "Cass hides the tide ledger", "one that names no chapter goes by the event: " .. bare.text)
+S.check(list().list_rows_look == "two_lines", "in rows of two lines (" .. tostring(list().list_rows_look) .. ")")
 S.shot("8_story_arc")
 S.tap(list().item_table[2].text)
 S.check(page() and page().title:find("Story Arc · 1 of", 1, true) and has("Book 1 · "), "an event's page names its book")

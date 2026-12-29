@@ -371,18 +371,21 @@ local function kindLevel(page, level, described)
     if not kind then return nil end
     local items, view, book = {}, page.view, nil
     for i, row in ipairs(kind.rows) do
-        if kind.event and row.parts[1].book ~= book then
-            book = row.parts[1].book
-            items[#items + 1] = browser().headingRow(SeriesXray.bookTitle(view.books[book], view.ordered), described)
+        if kind.event then
+            if row.parts[1].book ~= book then
+                book = row.parts[1].book
+                items[#items + 1] = browser().headingRow(SeriesXray.bookTitle(view.books[book], view.ordered), true)
+            end
+            local item = browser().eventRow(row.item, row.category_key,
+                parser().getItemSecondary(row.item, row.category_key))
+            item.callback = function() showEntry(page, i) end
+            items[#items + 1] = item
+        else
+            items[#items + 1] = entryRow(page, i, { name = row.name, item = row.item,
+                category_key = row.category_key, label = SeriesXray.booksLabel(row, view) }, described)
         end
-        items[#items + 1] = entryRow(page, i, {
-            name = row.name, item = row.item, category_key = row.category_key, indent = kind.event,
-            -- (an event's chapter: its book is the heading over it)
-            label = kind.event and parser().getItemSecondary(row.item, row.category_key)
-                or SeriesXray.booksLabel(row, view),
-        }, described)
     end
-    return kind.label .. " (" .. #kind.rows .. ")", items, kind.rows, kind.label
+    return kind.label .. " (" .. #kind.rows .. ")", items, kind.rows, kind.label, kind.event and kind.category_key
 end
 
 local function searchLevel(page, level, described)
@@ -418,16 +421,17 @@ local function booksLine(page)
     return page.words.page .. " \u{00B7} " .. which
 end
 
--- The level the reader is on: its title, the line under it, its rows, and
--- whether they carry a second line. A kind that is gone (the only X-Ray that
--- had it was deleted meanwhile) leads up.
+-- The level the reader is on: its title, the line under it, its rows, and the
+-- look of their second lines (the browser's listLook; nil where they have
+-- none). A kind that is gone (the only X-Ray that had it was deleted
+-- meanwhile) leads up.
 local function build(page)
     local described = browser().describedRows(features(page))
     while true do
         local level = page.levels[#page.levels]
-        local title, items, rows, label
+        local title, items, rows, label, events
         if level.kind then
-            title, items, rows, label = kindLevel(page, level, described)
+            title, items, rows, label, events = kindLevel(page, level, described)
         elseif level.query then
             title, items, rows, label = searchLevel(page, level, described)
         else
@@ -436,7 +440,7 @@ local function build(page)
         if title then
             page.rows, page.rows_label = rows, label
             return title, #page.levels == 1 and booksLine(page) or page.group_name .. " \u{00B7} " .. page.words.page,
-                items, described and rows ~= nil
+                items, rows and browser().listLook(features(page), events) or nil
         end
         table.remove(page.levels)
         table.remove(page.menu.paths)
@@ -448,12 +452,11 @@ end
 draw = function(page, stay)
     local menu = page.menu
     if stay then page.levels[#page.levels].at = menu.page end
-    local title, subtitle, items, lines = build(page)
-    page.lines = lines
-    menu.list_rows_look = browser().listLook(features(page))
+    local title, subtitle, items, look = build(page)
+    page.lines, menu.list_rows_look = look ~= nil, look
     menu.items_per_page = page.plain_rows
     menu:_recalculateDimen()
-    if lines then menu.items_per_page = menu:rows_for_height() end
+    if look then menu.items_per_page = menu:rows_for_height() end
     menu.page = page.levels[#page.levels].at or 1
     menu:switchItemTable(title, items, -1, nil, subtitle)
 end

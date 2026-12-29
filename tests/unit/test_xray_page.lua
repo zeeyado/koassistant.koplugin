@@ -14,6 +14,8 @@
 --     name alone too, each one once, to the letter; none where a tap on a link
 --     does nothing (a link itself, its dotted line and a tap on it:
 --     tests/unit/test_name_links.lua)
+--   * a page of events (B1158): each line's names, what an event means close
+--     under it, style rules of its own
 --   * the window: its text's ends lead to the page before and after, its
 --     keys, its gear, the mouse wheel, a turned screen
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua.
@@ -158,6 +160,16 @@ TestRunner:test("a name that is a sentence, and a name on a page with a title of
     eq(XrayPage.text(step), "Up to 40%\nYour X-Ray shows this now.\n\nMira Fenn")
 end)
 
+TestRunner:test("a page of events: what one means belongs to it, close under it in either view (B1158)", function()
+    local events = { { kind = "heading", text = "The Weir" }, { kind = "text", text = "The boat burns." },
+        { kind = "quiet", text = "The crossing ends.", of_above = true }, { kind = "text", text = "Hale swims." } }
+    eq(XrayPage.html(events), "<h3>The Weir</h3><p>The boat burns.</p><h6>The crossing ends.</h6><p>Hale swims.</p>",
+        "the blocks every page is made of")
+    eq(XrayPage.text(events), "The Weir\n\nThe boat burns.\nThe crossing ends.\n\nHale swims.")
+    events[3].of_above = nil
+    eq(XrayPage.text(events), "The Weir\n\nThe boat burns.\n\nThe crossing ends.\n\nHale swims.", "any other quiet line")
+end)
+
 TestRunner:test("the page's text and the entry's text say the same", function()
     -- (Chat about this and a chat about selected words both carry an entry's
     -- text: one is the parser's, the other the page's)
@@ -255,6 +267,17 @@ TestRunner:test("each other entry where the page first names it, to the letter, 
     eq(named(data, { "After the flood she waited." }, { own = mira }), nil)
     -- a word is a whole word
     eq(named(data, { "Exhale, inhaled." }, { own = mira }), "")
+end)
+
+TestRunner:test("a page of events: every line's names, within one line still once each (B1158)", function()
+    local data = ferry()
+    local lines = { "Hale barks at Mira Fenn; Hale is let in.", "Mira Fenn waits for Osric.", "Hale sleeps." }
+    eq(named(data, lines), "1:Hale>Hale | 1:Mira Fenn>Mira Fenn | 2:Osric>Osric Dunmere", "an entry's page: each name once")
+    eq(named(data, lines, { each_line = true }), "1:Hale>Hale | 1:Mira Fenn>Mira Fenn"
+        .. " | 2:Mira Fenn>Mira Fenn | 2:Osric>Osric Dunmere | 3:Hale>Hale")
+    -- by another of its names in the same line it is still one entry
+    eq(named(data, { "Mira Fenn, the Ferryman, rows.", "Fenn sleeps." }, { each_line = true }),
+        "1:Mira Fenn>Mira Fenn | 2:Fenn>Mira Fenn")
 end)
 
 TestRunner:test("a name inside a longer one is the longer one's", function()
@@ -855,6 +878,7 @@ TestRunner:test("a page is a chat window over the whole screen, built again on a
         TestRunner:assertTrue(first.simple_view == true and first.full_page.next == next_page and first.full_page.prev == nil)
         TestRunner:assertTrue(first.configuration == config and first._artifact_file == "/b/vol2.epub"
             and first._artifact_book_title == "Volume Two", "it is its own book's, whatever book is open")
+        eq(first.full_page.css, XrayPage.CSS)
         eq(first.full_page.gear_rows, nil, "no settings to open without the plugin")
         -- the window builds itself again: the place it showed, buttons for the new width
         first._recreate_func({ place = { ratio = 0.5 }, render_markdown = false })
@@ -866,6 +890,12 @@ TestRunner:test("a page is a chat window over the whole screen, built again on a
         eq(again.buttons_table[1][1].text, "Close 2")
         eq(again.title .. again.text, first.title .. first.text)
         TestRunner:assertTrue(again._recreate_func == first._recreate_func)
+        -- a page with gaps of its own: its rules after the pages' own, on a turned screen too
+        local events = XrayPage.show{ title = "Story Arc (1)", blocks = { { kind = "text", text = "The boat burns." } },
+            buttons = {}, css = XrayPage.EVENTS_CSS }
+        eq(events.full_page.css, XrayPage.CSS .. XrayPage.EVENTS_CSS)
+        events._recreate_func({})
+        eq(windows[#windows].full_page.css, XrayPage.CSS .. XrayPage.EVENTS_CSS)
     end)
 end)
 

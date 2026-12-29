@@ -291,7 +291,7 @@ In a series, lookups look past a book only once it is read (marked **Finished** 
 <sub>KOAssistant 0.27.0</sub>
 
 - **The first page** has a row for each kind (Cast, World, Story Arc and so on) with its count, **Current State** (where each book stands, book by book), and **Search the series…** or **Search the project…**. The line under the title says which books are in it: "Books 1–3 of 4".
-- **A kind's list** puts first who is in the most books. Each row ends with the books it is in: "Books 1–3", in a project the book's title or "2 books". Events are listed book by book.
+- **A kind's list** puts first who is in the most books. Each row ends with the books it is in: "Books 1–3", in a project the book's title or "2 books". Events are listed book by book, the chapter in bold and the event under it.
 - **An entry's page** has a part for each book, under the book's title. A percentage beside the title says how far that book's X-Ray goes, when it does not reach the end. **Open in a book's X-Ray…** leads to the entry in one book's own X-Ray, where you can change it, follow its connections or chat about it; when you close that one, you are back here. **◀** and **▶** go through the list.
 - **The search** looks at names, other names and descriptions in all of these books.
 

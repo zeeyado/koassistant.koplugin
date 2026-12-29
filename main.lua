@@ -9071,7 +9071,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           posture_hint = T(_("This X-Ray reaches %1%, ahead of your position"),
             math.floor(inst_dec * 100 + 0.5))
         else
-          posture_hint = _("Spoiler protection is on: checkpoints follow your position")
+          posture_hint = _("Spoiler protection is on: the X-Ray follows your position")
         end
         table.insert(buttons, {{
           text = posture_hint,
@@ -9351,7 +9351,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           posture_hint = T(_("This X-Ray reaches %1%, ahead of your position"),
             math.floor(inst_dec * 100 + 0.5))
         else
-          posture_hint = _("Spoiler protection is on: checkpoints follow your position")
+          posture_hint = _("Spoiler protection is on: the X-Ray follows your position")
         end
         table.insert(buttons, {{
           text = posture_hint,

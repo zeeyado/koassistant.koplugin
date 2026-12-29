@@ -46,6 +46,13 @@ On the third book of the series, with an X-Ray written for this run:
      entry's page: a swipe turns it and the screen shows the turned page, in
      both styles; in the X-Ray of the open book, of another one, and in
      KOReader's file browser.
+ 14. A part of events (B1158): a tap on its row opens a page to read. Every
+     event whole under its chapter, what it means small and close under it,
+     the next one after a gap; the names in every event links, each time; from
+     a card on its second page to that entry's page, and ← back to the second
+     page. "As a list": the chapter in bold, the event in two lines under it,
+     names alone picked too; a row's page says who is in it, those names links,
+     with no button for a history or for connections; ← leads to the list.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -791,6 +798,153 @@ do
     S.closeAll()
     S.fileManager()
     turns("In the file browser")
+end
+
+-- ── 14. A part of events ────────────────────────────────────────────────────
+do
+    S.closeAll()
+    S.open("Mock Series 3")
+    local arc = {}
+    for i = 1, 14 do
+        local n = math.ceil(i / 3)
+        arc[i] = string.format('{"event": "Event%d: Gil Rook finds the salt a row further up, and this time Tamsin Vael walks'
+            .. ' the whole wall with him before she says a word to anybody.", "chapter": "%d. The %s", "significance":'
+            .. ' "Meaning%d: the lower rows are lost.", "characters": ["Gil Rook", "Old Marl", "Tamsin Vael"]}',
+            i, n, ({ "Gate", "Wall", "Cart", "Ice", "Thaw" })[n], i)
+    end
+    ActionCache.setXrayCache(file, (xray(PEOPLE, STATE):gsub('"timeline": %[%]', function()
+        return '"timeline": [' .. table.concat(arc, ", ") .. "]"
+    end)), before.progress_decimal, meta)
+    S.settle()
+
+    -- the page
+    openXray()
+    S.tap({ "^" .. tr("Story Arc") })
+    w = page()
+    S.check(w ~= nil and wholeScreen(w) and w == XrayBrowser._detail_viewer
+        and w._titlebar.title_widget.text == tr("Story Arc") .. " (14)",
+        "a tap on the part opens a page (" .. tostring(w and w._titlebar.title_widget.text) .. ")")
+    S.check(table.concat(S.texts(w), " | "):find("← " .. tr("X-Ray") .. " | " .. tr("As a list") .. " | " .. tr("Chat about this"), 1, true) ~= nil,
+        "with three buttons (" .. table.concat(S.texts(w), " | ") .. ")")
+    S.check(pageCount(w) > 1, "longer than the screen (" .. pageCount(w) .. " pages)")
+    -- how far a word stands under the last line of what is written before it
+    local function gapOver(name)
+        local prev
+        for _idx, word in ipairs((words(w))) do
+            if word.word == name then return prev and word.y0 - prev.y1 end
+            prev = word
+        end
+    end
+    local chapter, event, meaning = wordBox(w, "Gate"), wordBox(w, "Event1:"), wordBox(w, "Meaning1:")
+    S.check(chapter and event and meaning and chapter.y0 < event.y0 and event.y0 < meaning.y0
+        and (chapter.y1 - chapter.y0) > (event.y1 - event.y0) and (meaning.y1 - meaning.y0) < (event.y1 - event.y0),
+        "the chapter in larger letters, the event, then what it means in smaller ones")
+    local under, after = gapOver("Meaning1:"), gapOver("Event2:")
+    S.check(under and after and after > under + 4,
+        string.format("what it means close under it, the next event after a gap (%.1f and %.1f)", under or -1, after or -1))
+    S.check(count(shown(w), "1. The Gate") == 1 and shown(w):find("he says a word to anybody.", 1, true) ~= nil,
+        "one heading for the events of a chapter, and every event whole")
+    S.check(linkWords(w):find("^Gil Rook | Tamsin Vael | Gil Rook | Tamsin Vael | Gil Rook") ~= nil,
+        "the names are links in every event (" .. linkWords(w) .. ")")
+    S.check(dotted(links(w)[1]))
+    S.shot("events_page")
+
+    -- its second page: a card, that entry's page, and back
+    key("RPgFwd")
+    S.check(page() == w and pageNumber(w) == 2, "the page key turns it")
+    local was = shown(w)
+    S.shot("events_page_2")
+    tapLink(w, 1)
+    S.check(card() ~= nil and UIManager:isWidgetShown(w), "a tap on a name there opens its card over the page")
+    local d = S.top().container.dimen
+    gesture("tap", d.x + math.floor(d.w * 0.9), d.y + math.floor(d.h - Screen:scaleBySize(12)))
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(page() ~= nil and page()._titlebar.title_widget.text == tr("Cast"), "a tap on the card: the entry's page")
+    S.tap({ "^← Story" }, page())
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and pageNumber(w) == 2 and shown(w) == was, "and ← leads back to the second page, to the letter")
+    for _i = 1, pageCount(w) do key("RPgFwd") end
+    S.check(page() == w and pageNumber(w) == pageCount(w), "at its end a page key leads nowhere else")
+
+    -- the list, for a reader who picked names alone
+    local function setLists(value)
+        local features = S.plugin.settings:readSetting("features")
+        features.xray_entry_lists = value
+        S.plugin.settings:saveSetting("features", features)
+        S.plugin.settings:flush()
+        S.plugin:updateConfigFromSettings()
+    end
+    setLists("names")
+    openXray()
+    S.tap({ "^" .. tr("Story Arc") })
+    S.tap(tr("As a list"), page())
+    UIManager:forceRePaint()
+    local menu = XrayBrowser.menu
+    S.check(S.top() == menu and page() == nil and menu.item_table[1].text == "1. The Gate",
+        "As a list: the chapters in bold (" .. tostring(menu.item_table[1].text) .. ")")
+    -- what a row draws, and that it is all inside the row
+    local drawn, inside = {}, true
+    local row = menu.item_group[1]
+    local function walk(part, depth)
+        if type(part) ~= "table" or depth > 14 then return end
+        if type(part.text) == "string" and part.face then drawn[#drawn + 1] = part return end
+        for i = 1, #part do walk(part[i], depth + 1) end
+    end
+    walk(row._underline_container, 0)
+    inside = row._underline_container[1][1]:getSize().h <= row.dimen.h
+    S.check(#drawn >= 2 and drawn[1].text == "1. The Gate" and drawn[1].bold and drawn[2].text:find("^Event1: Gil Rook finds") ~= nil and inside,
+        "the event under its chapter, names alone picked or not (" .. #drawn .. " texts, the second: "
+        .. tostring(drawn[2] and drawn[2].text) .. ")")
+    S.shot("events_list")
+    local rows_here = menu.perpage
+    S.check(rows_here >= 6 and menu.page_num == math.ceil(14 / rows_here), rows_here .. " of them on a page")
+
+    -- one event's page, from the list's second page
+    menu:onNextPage()
+    UIManager:forceRePaint()
+    local at = menu.page
+    local first = menu.item_group[1].dimen
+    gesture("tap", first.x + math.floor(first.w / 2), first.y + math.floor(first.h / 2))
+    S.settle()
+    UIManager:forceRePaint()
+    w = page()
+    S.check(w ~= nil and w._titlebar.title_widget.text == tr("Story Arc") .. " · " .. (rows_here + 1) .. " of 14",
+        "a row opens its event (" .. tostring(w and w._titlebar.title_widget.text) .. ")")
+    S.check(shown(w):find("In this event: Gil Rook, Old Marl, Tamsin Vael", 1, true) ~= nil
+        and linkWords(w) == "Gil Rook | Tamsin Vael", "who is in it, those the X-Ray knows as links (" .. linkWords(w) .. ")")
+    for _idx, l in ipairs(links(w)) do S.check(dotted(l)) end
+    local buttons = table.concat(S.texts(w), " | ")
+    S.check(buttons:find(tr("Chat about this"), 1, true) ~= nil and buttons:find(tr("Connections"), 1, true) == nil
+        and buttons:find(tr("History"), 1, true) == nil and buttons:find(tr("Mentions"), 1, true) == nil,
+        "nothing for a history, for connections or for mentions (" .. buttons .. ")")
+    S.shot("event")
+    tapLink(w, 1)
+    S.check(card() ~= nil and tostring(S.top().html):find(">Gil Rook<", 1, true) ~= nil, "with their cards")
+    UIManager:close(S.top())
+    S.settle(1)
+    S.tap({ "^← Story" }, w)
+    S.check(page() == nil and S.top() == menu and menu.page == at, "← leads to the list, on the page it was left at")
+    XrayBrowser:navigateBack()
+    S.settle()
+    UIManager:forceRePaint()
+    S.tap({ "^" .. tr("Cast") })
+    S.check(menu.item_table[1].list_row == nil and menu.item_table[1].text == "Tamsin Vael",
+        "and the Cast is names alone, as picked")
+    setLists(nil)
+
+    -- in Plain Text
+    setCard({ markdown = false })
+    openXray()
+    S.tap({ "^" .. tr("Story Arc") })
+    w = page()
+    S.check(w ~= nil and w.scroll_text_w.text_widget ~= nil
+        and w.text:find("1. The Gate\n\nEvent1: Gil Rook finds", 1, true) == 1
+        and w.text:find("to anybody.\nMeaning1: the lower rows are lost.\n\nEvent2:", 1, true) ~= nil,
+        "in Plain Text the same words, what an event means right under it")
+    S.shot("events_plain")
+    setCard({})
 end
 
 S.closeAll()

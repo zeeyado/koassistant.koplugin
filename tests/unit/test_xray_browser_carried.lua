@@ -14,6 +14,10 @@
 --     beside the name, the source at the row's end, the line worded when the
 --     row is drawn), or the names alone with the right column they had; a
 --     described page's row count stays that page's own
+--   * a part of events (B1158): its list has the chapter in bold and the event
+--     in the two lines under it, in a look of its own that goes with the page;
+--     its page to read has every event whole under its chapter; the part's row
+--     on the first page and a jump open the page, never the list
 --
 -- Run: lua tests/unit/test_xray_browser_carried.lua  (or lua tests/run_tests.lua --unit)
 
@@ -340,10 +344,10 @@ TestRunner:test("names alone on a phone held sideways: no row's end fills the sc
             end
             TestRunner:assertTrue(seen > 0, what .. " has long words to cut")
         end
-        for _idx, key in ipairs({ "characters", "timeline" }) do
-            b:showCategoryItems(categoryOf(b, key))
-            check(key, b.menu.item_table)
-        end
+        b:showCategoryItems(categoryOf(b, "characters"))
+        check("characters", b.menu.item_table)
+        b:showCategoryItems(categoryOf(b, "timeline"))
+        TestRunner:assertEqual(right(b.menu.item_table[1]), nil, "a list of events: nothing at a row's end")
         check("the carried list", b:_buildDormantItems())
         b:showSearchResults("tove")
         check("the search", b.menu.item_table)
@@ -431,24 +435,142 @@ TestRunner:test("an entry's own name at the start of its line is not said twice"
         "only before a space: nothing is guessed about a comma")
 end)
 
-TestRunner:test("an event's chapter stands at the row's end, its significance underneath", function()
+-- A part of events (B1158): four of them, two in one chapter, one that names
+-- no chapter, one with nothing said about what it means
+local function events()
+    return {
+        { event = "Zora crosses the ford by night and is not believed.", chapter = "Chapter 2",
+            significance = "Nobody else can cross. The town waits." },
+        { event = "Abel cuts the nets.", chapter = "Chapter 2" },
+        { event = "The ford floods.", significance = "The town is cut off." },
+        { event = "Zora is asked to lead.", chapter = "Chapter 5", significance = "Her first command." },
+    }
+end
+
+TestRunner:test("a list of events: the chapter in bold, the event under it, two lines whatever is picked", function()
+    dial = "list"
+    for _idx, picked in ipairs({ "roomy", "compact", "two_lines", "names" }) do
+        local data = xray()
+        data.timeline = events()
+        local b = browser(data, { xray_entry_lists = picked })
+        b:showCategoryItems(categoryOf(b, "timeline"))
+        TestRunner:assertEqual(b.menu.title, "Story Arc (4)")
+        TestRunner:assertEqual(b.menu.list_rows_look, "two_lines", picked)
+        TestRunner:assertEqual(b._lines_page, true)
+        local rows = b.menu.item_table
+        TestRunner:assertEqual(texts(rows), "Chapter 2|Chapter 2|The ford floods.|Chapter 5", picked)
+        TestRunner:assertEqual(rows[1].list_row.detail, "Zora crosses the ford by night and is not believed.",
+            "the event itself, for the row to cut")
+        TestRunner:assertEqual(rows[1].list_row.beside, nil)
+        TestRunner:assertEqual(rows[1].list_row.right, nil, "nothing at the row's end")
+        TestRunner:assertEqual(rows[1].mandatory, nil)
+        -- one that names no chapter: the event in bold, what it means under it
+        TestRunner:assertEqual(rows[3].list_row.detail(2), "The town is cut off.")
+        TestRunner:assertEqual(rows[3].list_row.right, nil)
+        -- a tap and a long press mean the event, not the chapter
+        TestRunner:assertEqual(rows[2].entry_ref.title, "Abel cuts the nets.")
+        TestRunner:assertTrue(rows[2].entry_ref.item == data.timeline[2])
+        TestRunner:assertEqual(rows[2].entry_ref.nav_context.index, 2)
+        -- nothing in the page's menu follows the lists' look here
+        TestRunner:assertEqual(b:_onCategoryPage(), false)
+        b:navigateBack()
+        b:showCategoryItems(categoryOf(b, "characters"))
+        TestRunner:assertTrue(b:_onCategoryPage(), "as it does on any other part's list")
+        if picked ~= "names" then
+            TestRunner:assertEqual(b.menu.list_rows_look, picked, "every other list keeps the reader's look")
+        end
+    end
+end)
+
+TestRunner:test("a list of events comes back in its own look from a page in another", function()
+    dial = "list"
+    local ListRows = require("koassistant.ui.list_rows")
+    local saved_per_page = ListRows.perPage
+    ListRows.perPage = function(_menu, _plain, look) return look == "two_lines" and 7 or 9 end
+    local ok, err = pcall(function()
+        local data = xray()
+        data.timeline = events()
+        local b = browser(data)
+        b:showCategoryItems(categoryOf(b, "timeline"))
+        TestRunner:assertEqual(b.menu.list_rows_look .. " " .. b.menu.items_per_page, "two_lines 7")
+        b:showSearchResults("zora")
+        TestRunner:assertEqual(b.menu.list_rows_look .. " " .. b.menu.items_per_page, "roomy 9", "the results: the reader's look")
+        b:navigateBack()
+        TestRunner:assertEqual(b.menu.list_rows_look .. " " .. b.menu.items_per_page, "two_lines 7", "and back")
+    end)
+    ListRows.perPage = saved_per_page
+    if not ok then error(err, 0) end
+end)
+
+-- A page's blocks in a line: "H:" a heading, "T:" running text, "Q:" a quiet
+-- line, with "^" where it belongs to the block over it
+local function blocksLine(blocks)
+    local out, letter = {}, { heading = "H", text = "T", quiet = "Q" }
+    for i, block in ipairs(blocks) do
+        out[i] = (letter[block.kind] or block.kind) .. (block.of_above and "^" or "") .. ":" .. block.text
+    end
+    return table.concat(out, " / ")
+end
+
+TestRunner:test("a part of events as a page to read: whole events under their chapters, what each means under it", function()
+    local data = xray()
+    data.timeline = events()
+    local b = browser(data)
+    TestRunner:assertEqual(blocksLine(b:_eventBlocks(categoryOf(b, "timeline"))),
+        "H:Chapter 2 / T:Zora crosses the ford by night and is not believed. / Q^:Nobody else can cross. The town waits."
+        .. " / T:Abel cuts the nets."
+        .. " / T:The ford floods. / Q^:The town is cut off."
+        .. " / H:Chapter 5 / T:Zora is asked to lead. / Q^:Her first command.",
+        "a heading where the chapter changes alone; one that names none stands under the heading before it")
+    -- as text (Plain Text, and what goes with a chat): what an event means close under it
+    local XrayPage = require("koassistant.xray.xray_page")
+    TestRunner:assertEqual(XrayPage.text(b:_eventBlocks(categoryOf(b, "timeline"))),
+        "Chapter 2\n\nZora crosses the ford by night and is not believed.\nNobody else can cross. The town waits.\n\n"
+        .. "Abel cuts the nets.\n\nThe ford floods.\nThe town is cut off.\n\nChapter 5\n\nZora is asked to lead.\nHer first command.")
+    -- events that name no chapter at all: no heading
+    data.timeline = { { event = "Zora leaves." }, { event = "Abel stays.", chapter = " " } }
+    TestRunner:assertEqual(blocksLine(b:_eventBlocks(categoryOf(b, "timeline"))), "T:Zora leaves. / T:Abel stays.")
+end)
+
+TestRunner:test("a section's X-Ray: its own name is not said before every chapter, in the list and on the page", function()
     dial = "list"
     local data = xray()
-    data.timeline = {
-        { event = "The ford floods", chapter = "Chapter 2", significance = "Nobody can cross. The town waits." },
-        { event = "The nets are cut" },
-    }
+    data.timeline = { { event = "Zora leaves.", chapter = "Part One, Chapter 3" }, { event = "Abel stays.", chapter = "Part One" } }
+    data.characters[1].role = "Part One, lead"
     local b = browser(data)
-    local cat = categoryOf(b, "timeline")
-    TestRunner:assertTrue(cat ~= nil, "the fixture has a timeline")
-    b:showCategoryItems(cat)
-    local row = b.menu.item_table[1]
-    TestRunner:assertEqual(row.text, "The ford floods")
-    TestRunner:assertEqual(row.list_row.beside, nil, "an event has no role")
-    TestRunner:assertEqual(row.list_row.right, "Chapter 2")
-    TestRunner:assertEqual(row.list_row.detail(), "Nobody can cross. The town waits.")
-    TestRunner:assertEqual(b.menu.item_table[2].list_row.right, nil, "no chapter: nothing at the row's end")
-    TestRunner:assertEqual(b.menu.item_table[2].list_row.detail(), "")
+    b.scope = { label = "Part One" }
+    b:showCategoryItems(categoryOf(b, "timeline"))
+    TestRunner:assertEqual(texts(b.menu.item_table), "Chapter 3|Part One", "but the name alone stays")
+    TestRunner:assertEqual(blocksLine(b:_eventBlocks(categoryOf(b, "timeline"))),
+        "H:Chapter 3 / T:Zora leaves. / H:Part One / T:Abel stays.")
+    b:showCategoryItems(categoryOf(b, "characters"))
+    TestRunner:assertEqual(b.menu.item_table[1].list_row.beside, "lead", "and as before beside a name")
+end)
+
+TestRunner:test("a part opened by itself: events as a page to read, where things stand as its page, any other a list", function()
+    dial = "list"
+    local data = xray()
+    data.timeline = events()
+    local b = browser(data)
+    local opened = {}
+    b.showEvents = function(_self, cat) opened[#opened + 1] = "page of " .. cat.key end
+    b.showCategoryItems = function(_self, cat) opened[#opened + 1] = "list of " .. cat.key end
+    b.showItemDetail = function(_self, item, key, title)
+        opened[#opened + 1] = title .. (item == data.current_state and " (" .. key .. ")" or " (an entry)")
+    end
+    -- the rows of the first page
+    for _idx, name in ipairs({ "Cast", "Story Arc", "Current State" }) do
+        rowByText(b:buildCategoryItems(), name).callback()
+    end
+    -- a jump from another book's X-Ray, to a part and to an event of it
+    b:_applyPendingLocation({ category_key = "timeline" })
+    b:_applyPendingLocation({ category_key = "timeline", item_name = "The ford floods." })
+    -- an imported story guide has a chapter's title and its whole summary there
+    b._storyGuide = function() return {} end
+    b:_openPart(categoryOf(b, "timeline"))
+    TestRunner:assertEqual(table.concat(opened, " | "),
+        "list of characters | page of timeline | Current State (current_state) | page of timeline"
+        .. " | list of timeline | The ford floods. (an entry) | list of timeline")
 end)
 
 -- A page of described rows holds fewer, taller rows. The count is that

@@ -1470,7 +1470,7 @@ local SettingsSchema = {
                                 { value = "compact", text = _("Compact (more entries on a page)") },
                                 { value = "names", text = _("Names only") },
                             },
-                            help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. Roomy writes each name larger and in bold, with the start of its description underneath (for an entry found by a word of its description, the sentence with that word) and space around each entry. Two lines shows more of each description and fewer entries on a page. Compact keeps the name at the list's size and fits the most described entries on a page. Names only shows one line per entry, with its role or its category at the end of the row."),
+                            help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. Roomy writes each name larger and in bold, with the start of its description underneath (for an entry found by a word of its description, the sentence with that word) and space around each entry. Two lines shows more of each description and fewer entries on a page. Compact keeps the name at the list's size and fits the most described entries on a page. Names only shows one line per entry, with its role or its category at the end of the row. A list of events (Story Arc, Key Developments) always shows each event's chapter in bold and the event in two lines under it."),
                         },
                         {
                             id = "xray_appearances_rows",

@@ -4479,7 +4479,8 @@ end
 ---   is another entry in one of its names; linked = { [entry] = true }, the
 ---   entries it is connected with; carried = true: the names carried from
 ---   earlier books too; shared = true: a name several have is found for all
----   of them }
+---   of them; each_line = true: every line's names, not each name once on the
+---   page (a page of events: whoever reads one line has not read the others) }
 --- @return function|nil find(line) → array of { s, e (its bytes in the line),
 ---   item, category_key, category_label, name = as written there; a carried
 ---   name's also has searchLedger's stub, stub_idx and source_title; a name
@@ -4652,6 +4653,7 @@ function XrayParser.nameFinder(data, text, opts)
 
     local done = {} -- (once each: an entry, and a name several have)
     return function(line)
+        if opts and opts.each_line then done = {} end
         local pieces = XrayParser.finePieces(line)
         local norm, ranges = XrayParser.normalizePieces(pieces)
         local keep = capitals and XrayParser.normalizePieces(pieces, true) or nil
