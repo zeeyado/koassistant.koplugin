@@ -17,7 +17,7 @@ sync_join.lua's. This file reads the records from their stores and writes them
 back through the stores' own writers, and it says what happens to a record both
 sides changed. Nothing a reader made or paid for is dropped there: a chat that
 went on in two places becomes two chats, a result that was made twice is kept
-twice, a replaced X-Ray goes among its earlier versions, a notebook has the entries
+twice, a replaced X-Ray goes among its earlier versions, a notebook has the lines
 of both.
 
 What stays on its device: settings (a book's own too), groups, pictures, the
@@ -112,6 +112,24 @@ function BookSync.device()
 end
 local deviceState = BookSync.device
 
+local function memoryFile(path)
+    return require("koassistant.storage.book_store").pathFor(path, BookSync.MEMORY_FILE)
+end
+
+--- A book, and the ones that have all that is kept with it in common: KOReader has one folder
+--- for "ferry.epub" and "ferry.pdf" that lie side by side.
+--- @return table paths, the book's own first
+function BookSync.withTwins(path)
+    local out, stem = { path }, path:match("^(.*%.)[^./]*$")
+    for other in pairs(stem and deviceState().codes or {}) do
+        if other ~= path and other:sub(1, #stem) == stem and not other:find("[./]", #stem + 1)
+                and memoryFile(other) == memoryFile(path) then
+            out[#out + 1] = other
+        end
+    end
+    return out
+end
+
 -- { [path] = a code looked up in a child process }, nil outside of one
 local learned
 
@@ -195,6 +213,12 @@ local WAITING = "koassistant_sync_waiting"
 -- { [path] = how often something of it was written since the app started }
 local writes = {}
 
+-- The file of the notebook a book has now, nil where it has none
+local function notebookOf(path)
+    local Notebook = require("koassistant.chat.notebook")
+    return Notebook.exists(path) and Notebook.getPath(path) or nil
+end
+
 --- Something of a place was written on this device: its store's writer says so. (What waits of
 --- the two stores that are no book's `waiting` asks the files.)
 --- @param kind string "chats" | "results" | "notebooks"
@@ -203,20 +227,18 @@ function BookSync.touched(path, kind, what)
     local state = deviceState()
     if not state.folder or state.folder.backups_only then return end
     path = path or BookSync.GENERAL
-    writes[path] = (writes[path] or 0) + 1
+    local books, waits = BookSync.withTwins(path), {}
+    for _idx, book in ipairs(books) do writes[book] = (writes[book] or 0) + 1 end
     if not SyncChoice.goesOfKind(kind) then return end
-    if what then
-        state.notebooks[path] = state.notebooks[path] or {}
-        table.insert(state.notebooks[path], what)
-        BookSync.saveDevice()
-    end
-    if not STORE_CODES[path] then
-        local waiting = G_reader_settings:readSetting(WAITING) or {}
-        if not waiting[path] then
-            waiting[path] = true
-            G_reader_settings:saveSetting(WAITING, waiting)
+    for _idx, book in ipairs(books) do
+        if what and (book == path or notebookOf(book) == notebookOf(path)) then
+            state.notebooks[book] = state.notebooks[book] or {}
+            table.insert(state.notebooks[book], what)
         end
+        waits[book] = not STORE_CODES[book] or nil
     end
+    if what then BookSync.saveDevice() end
+    BookSync.saveWaiting(waits)
     if SyncChoice.goes(path, kind) then require("koassistant.storage.auto_sync").saved() end
 end
 
@@ -233,10 +255,10 @@ function BookSync.saveWaiting(waits)
 end
 
 --- After a look at every book: a book that is gone waits for nothing. One on a card that is
---- out does.
+--- out does, and one whose file alone was taken away: what is kept with it is still there.
 function BookSync.forgetGone()
     local function isGone(path)
-        return not (STORE_CODES[path] or exists(path)
+        return not (STORE_CODES[path] or exists(path) or exists(memoryFile(path) or "")
             or require("koassistant.books.folder_settings").mayBeOut(path))
     end
     local waiting, gone = G_reader_settings:readSetting(WAITING) or {}, {}
@@ -897,7 +919,7 @@ function Parts.versions.settle(_ctx, _id, a, b)
 end
 
 -- The notebook: one record, what is written into it. The lines at its top are each device's
--- own (Notebook.textOf)
+-- own (Notebook.textOf). What is remembered of it says it line by line (NotebookJoin.prints)
 
 local NOTEBOOK = "notebook"
 
@@ -908,29 +930,58 @@ function Parts.notebooks.files(path)
     return { require("koassistant.chat.notebook").fileOf(path) }
 end
 
+-- Whether a notebook is an older copy of itself: another program brought it back, or it lies
+-- under a card that is out
+local function isOlder(path, record, known)
+    local held, at = known.held and known.held[NOTEBOOK], tonumber((known.stamp or ""):match("^(%d+):"))
+    if not (held and at) then return false end
+    local now = lfs.attributes(Parts.notebooks.files(path)[1] or "", "modification")
+    return now ~= nil and now < at - 3 and Parts.notebooks.print(NOTEBOOK, record) ~= held[1]
+end
+
 -- Only Delete Notebook deletes one on the other devices. Where it is gone for another reason (a
--- file manager, a card that is not in), was begun anew after that, or lies in another folder by
--- now, nothing that is not in it counts as taken out: what the last sync saw is forgotten, and
--- all of it comes back. What was done with it first tells: one that was deleted and begun anew
--- was deleted; one that went missing was not, whatever became of the one begun after it
+-- file manager, a card that is not in), was begun anew after that, lies in another folder by now
+-- or is an older copy, nothing that is not in it counts as taken out: what the last sync saw is
+-- forgotten, and all of it comes back. What was done with it first tells: one that was deleted
+-- and begun anew was deleted; one that went missing was not, whatever became of the one begun
+-- after it
 function Parts.notebooks.read(ctx)
     local Notebook = require("koassistant.chat.notebook")
     local text, why = Notebook.textOf(ctx.path)
     if why then return nil, why end
     local known, done = ctx.known or {}, deviceState().notebooks[ctx.path] or {}
-    ctx.n_done = #done
+    local record = text and { text = text }
+    ctx.seen, ctx.n_done = text, #done
     ctx.where = Notebook.getBaseDir() and Notebook.fileOf(ctx.path) or nil
-    ctx.forgets = done[1] ~= "deleted" and (not text or done[1] == "begun" or known.where ~= ctx.where)
+    ctx.forgets = done[1] ~= "deleted" and (not text or done[1] == "begun" or known.where ~= ctx.where
+        or isOlder(ctx.path, record, known))
     -- (one that nothing was ever written into is no news to anybody)
     if not text or not (text:find("%S") or known.held and known.held[NOTEBOOK]) then return {} end
-    return { [NOTEBOOK] = { text = text } }
+    return { [NOTEBOOK] = record }
 end
 
 function Parts.notebooks.apply(ctx, changes)
     local Notebook, record = require("koassistant.chat.notebook"), changes[NOTEBOOK]
-    if record then return Notebook.setText(ctx.path, record.text) end
+    if record then
+        local is_there, has_more = Notebook.setText(ctx.path, record.text, ctx.seen)
+        ctx.has_more = ctx.has_more or has_more
+        return is_there
+    end
     if record == false then Notebook.remove(ctx.path) end
     return true
+end
+
+--- The app moved a notebook to another place, at the reader's word: what they took out of it since
+--- its last sync is taken out still.
+--- @param from string|nil its file in a folder of notebooks (nil = beside the book), and to
+function BookSync.notebookMoved(path, from, to)
+    local file, is_noted = memoryFile(path), false
+    local all = file and readTable(file) or {}
+    for _code, memory in pairs(all.parts and { all } or all) do
+        local known = (memory.parts or {}).notebooks
+        if known and known.where == from then known.where, is_noted = to, true end
+    end
+    if is_noted then writeTable(file, all) end
 end
 
 function Parts.notebooks.inUse(path)
@@ -979,15 +1030,21 @@ local function beingMade(path)
     local out = {}
     if STORE_CODES[path] then return out end
     local samePath = require("koassistant.storage.doc_settings").samePath
+    local function isOf(book)
+        for _idx, its in ipairs(BookSync.withTwins(path)) do
+            if samePath(book, its) then return true end
+        end
+        return false
+    end
     for _run, held in pairs(making) do
-        if samePath(held.path, path) then
+        if isOf(held.path) then
             for id in pairs(held.ids) do out[id] = true end
         end
     end
     local XrayAuto = require("koassistant.xray.xray_auto")
     local build = XrayAuto.ladderBuild()
     local file = build and build.file or XrayAuto.isInFlight() and XrayAuto.inFlightFile()
-    if file and samePath(file, path) then out[XRAY], out[LADDER] = true, true end
+    if file and isOf(file) then out[XRAY], out[LADDER] = true, true end
     return out
 end
 
@@ -1014,11 +1071,8 @@ local function stampOf(path, part)
     return any and table.concat(out, " ") or nil
 end
 
-local function memoryFile(path)
-    return require("koassistant.storage.book_store").pathFor(path, BookSync.MEMORY_FILE)
-end
-
---- What this device remembers of a place's last sync.
+--- What this device remembers of a place's last sync. (The file beside a book has it by the
+--- book's code: twins share that file. One of before 2026-12-29 has one memory, and no code)
 --- @param key string the folder it syncs with: what was remembered of another
 ---   one, or before a backup was restored, counts for nothing
 --- @return table { key, parts = { [part] = { mark, stamp, held, where = the file of a notebook that
@@ -1033,6 +1087,7 @@ function BookSync.memoryOf(path, key)
             require("koassistant.storage.storage_registry").migrateSidecarFile(path, file, BookSync.MEMORY_FILE)
         end
         memory = file and readTable(file)
+        if memory and not memory.parts then memory = memory[BookSync.codeOf(path) or ""] end
     end
     if type(memory) ~= "table" or memory.key ~= key or type(memory.parts) ~= "table" then
         memory = { key = key, parts = {} }
@@ -1046,8 +1101,13 @@ function BookSync.saveMemory(path, memory)
         return
     end
     -- (it was deleted or moved a moment ago: this would make it a folder of its own again)
-    local file = exists(path) and memoryFile(path)
-    if file and not writeTable(file, memory) then
+    local code = BookSync.codeOf(path)
+    local file = code and memoryFile(path)
+    local all, there = { [code or ""] = memory }, file and readTable(file) or {}
+    for other, its in pairs(there.parts and {} or there) do
+        if other ~= code and its.key == memory.key then all[other] = its end
+    end
+    if file and not writeTable(file, all) then
         logger.warn("KOAssistant sync: what was synced could not be noted, the next sync looks at it all again")
     end
 end
@@ -1172,8 +1232,10 @@ function BookSync.store(path, part, memory, opts)
         store.in_use = false
         for id in pairs(left) do store.in_use = store.in_use or busy[id] or false end
         if store.take_only then return end
+        -- (a notebook has more than the join knew of: that counts as written since)
+        if ctx.has_more and held[NOTEBOOK] then held[NOTEBOOK][1] = held[NOTEBOOK][2] end
         -- (what was written while the file was on its way: its time and size need not tell)
-        local again = store.in_use or writes[path] ~= written
+        local again = store.in_use or writes[path] ~= written or ctx.has_more
         memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held, where = ctx.where }
         -- (what was done with it after the last look is the next sync's)
         local done = (ctx.n_done or 0) > 0 and deviceState().notebooks[path]

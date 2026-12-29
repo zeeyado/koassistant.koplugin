@@ -22972,6 +22972,8 @@ function AskGPT:openNotebookForFile(file_path, edit_mode)
     return
   end
 
+  -- (one found by its name is the book's from now on: it is listed, and synced)
+  Notebook.refreshIndexEntry(file_path)
   if edit_mode then
     self:openNotebookEditor(notebook_path, file_path)
   else

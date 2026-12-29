@@ -96,7 +96,7 @@ local function book(name, title)
     storeFor(path):saveSetting("doc_props", { title = title or name, authors = "A. Writer" })
     return path
 end
-local function entry(text) return "**" .. text .. "**\n\nWhat was said of it.\n\n---\n\n" end
+local function entry(text) return "**" .. text .. "**\n\nWhat was said of " .. text .. ".\n\n---\n\n" end
 local function notebook(title, ...) return "# Notebook: " .. title .. "\n\n---\n\n" .. table.concat({ ... }) end
 -- As another device has it, in a folder for notebooks
 local function theirs(title, extra, ...)

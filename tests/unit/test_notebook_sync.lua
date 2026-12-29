@@ -8,6 +8,11 @@ and the choice that sends them (sync_choice.lua).
 - only Delete Notebook deletes one on the other devices. One that is missing for another
   reason, was begun anew after that, or is kept in another folder by now, comes back whole
 - one that is open to be edited goes as it is, and what is new for it waits
+- a file that is in the folder of notebooks already loses nothing, however the book found it:
+  by its name at a first opening, renamed by the reader, or with something in it no sync saw
+- each book has its own file: neither a book that was moved nor one that another program wrote
+  into gives its notebook to another one of its author and title
+- two files of one book that KOReader keeps one folder for have one notebook, and settle
 - as shipped none is synced: only the reader's word sends them, on any of their devices
 - three devices, whatever they do and wherever a sync breaks off: nothing that nobody took
   out is lost, and they end up with the same notebook
@@ -83,22 +88,30 @@ _G.G_reader_settings = {
     saveSetting = function(_self, key, value) here.grs[key] = value end,
     flush = function() end,
 }
+local function sidecarOf(path) return (path:gsub("%.%a+$", ".sdr")) end
 local function storeFor(path)
-    here.stores[path] = here.stores[path] or {}
-    local data = here.stores[path]
+    -- (what is ours lies in the folder itself: twins, "ferry.epub" and "ferry.pdf", have it in common)
+    local function of(key)
+        local at = key:find("^koassistant_") and sidecarOf(path) or path
+        here.stores[at] = here.stores[at] or {}
+        return here.stores[at]
+    end
     return {
-        readSetting = function(_self, key) return data[key] end,
-        readRaw = function(_self, key) return data[key] end,
-        lookup = function(_self, key) return data[key], data[key] ~= nil and "own" or nil end,
+        readSetting = function(_self, key) return of(key)[key] end,
+        readRaw = function(_self, key) return of(key)[key] end,
+        lookup = function(_self, key) return of(key)[key], of(key)[key] ~= nil and "own" or nil end,
         folderValue = function() return nil end,
-        saveSetting = function(_self, key, value) data[key] = value end,
-        delSetting = function(_self, key) data[key] = nil end,
+        saveSetting = function(_self, key, value) of(key)[key] = value end,
+        delSetting = function(_self, key) of(key)[key] = nil end,
         flush = function() end, close = function() end,
     }
 end
-local function sidecarOf(path) return (path:gsub("%.epub$", ".sdr")) end
 package.loaded["docsettings"] = {
-    open = function(_self, path) return storeFor(path) end,
+    -- (first_time = a book that was never open: what KOReader knows of it is not on the disk yet)
+    open = function(_self, path)
+        return here.first_time and { readSetting = function() end, saveSetting = function() end, flush = function() end }
+            or storeFor(path)
+    end,
     getSidecarDir = function(_self, path) return sidecarOf(path) end,
     isHashLocationEnabled = function() return false end,
 }
@@ -165,6 +178,7 @@ local function device(location, o)
     if not o.off then BookSync.device().choice = { notebooks = true } end
     BookSync.saveDevice()
     storeFor(it.book):saveSetting("doc_props", { title = o.title or "The Ferry", authors = "A. Writer" })
+    storeFor(it.book):saveSetting("partial_md5_checksum", "c1")
     return it
 end
 
@@ -193,24 +207,29 @@ local function newCloud()
         end,
     }
 end
-local function inCloud()
-    local file = cloud.files[FILE] and assert(SyncJoin.decode(cloud.files[FILE].text))
+-- @param code string|nil the book's, where it is not the one all lines are about
+local function inCloud(code)
+    local it = cloud.files[code and FILE:gsub("_c1_", "_" .. code .. "_") or FILE]
+    local file = it and assert(SyncJoin.decode(it.text))
     return file and file.records.notebook and file.records.notebook.text or nil
 end
 
--- One sync of the book on this device, as cloud_sync.lua does it
-local function sync()
-    local memory = BookSync.memoryOf(here.book, "epoch")
-    local store = BookSync.store(here.book, "notebooks", memory, { features = here.grs.features })
-    local ok, joined, why = pcall(SyncJoin.exchange, cloud.door, FILE, store)
+-- One sync of a book on this device, as cloud_sync.lua does it
+-- @param book string|nil another one than the one all lines are about
+local function sync(book)
+    book = book or here.book
+    local memory = BookSync.memoryOf(book, "epoch")
+    local store = BookSync.store(book, "notebooks", memory, { features = here.grs.features })
+    local ok, joined, why = pcall(SyncJoin.exchange, cloud.door,
+        (FILE:gsub("_c1_", "_" .. BookSync.codeOf(book) .. "_")), store)
     if not ok and joined == "killed" then return restart() end
     assert(ok, joined)
-    BookSync.saveMemory(here.book, memory)
+    BookSync.saveMemory(book, memory)
     return joined, why, store
 end
 -- @return string what it did: "went", "came", "gone", "removed", "" = nothing
-local function did()
-    local joined, why = sync()
+local function did(book)
+    local joined, why = sync(book)
     if not joined then return "not: " .. why end
     local out = {}
     for _idx, what in ipairs({ "came", "went", "gone", "removed" }) do
@@ -221,9 +240,17 @@ local function did()
     end
     return table.concat(out, " ")
 end
-local function noteOf()
-    local done = BookSync.device().notebooks[here.book]
+local function noteOf(book)
+    local done = BookSync.device().notebooks[book or here.book]
     return done and table.concat(done, " ")
+end
+-- One more book on this device, by the same author
+local function another(name, code, title)
+    local path = here.root .. "/books/" .. name
+    write(path, "book")
+    storeFor(path):saveSetting("doc_props", { title = title or "The Ferry", authors = "A. Writer" })
+    storeFor(path):saveSetting("partial_md5_checksum", code)
+    return path
 end
 
 local n_entries = 0
@@ -326,14 +353,258 @@ TestRunner:test("a file made by hand that has the notebook's name: nothing in it
     write(by_hand, "wown words\n")
     TestRunner:assertTrue(did():find("came", 1, true) ~= nil)
     TestRunner:assertEqual(words(read(by_hand)), "wown words wone wtwo")
-    -- (also where the book is linked to a notebook that is gone: then this file is found only as
-    -- the new one is written)
+    -- (also where the book is linked to a notebook that is gone: the file is its notebook from now
+    -- on, so what the reader wrote there goes to the others too)
     device("custom")
     by_hand = here.root .. "/vault/A. Writer \u{2014} The Ferry.md"
     write(by_hand, "wmine alone\n")
     here.grs.koassistant_notebook_index = { [here.book] = { filename = "Gone.md", size = 1, modified = 1 } }
-    TestRunner:assertEqual(did(), "came")
+    TestRunner:assertEqual(did(), "came went")
     TestRunner:assertEqual(words(read(by_hand)), "wmine wown words wone wtwo")
+    TestRunner:assertEqual(words(inCloud()), "wmine wown words wone wtwo")
+end)
+
+-- ── In a folder of notebooks: whose file it is, and what is in it already ────
+
+local function vaultFile(name) return here.root .. "/vault/" .. name .. ".md" end
+local FERRY = "A. Writer \u{2014} The Ferry"
+-- The entry that has a word, out of a text
+local function without(of, word)
+    local out, n = of:gsub("%*%*%[[^\n]*\n\nPage 4 %(2%%%)\n\n" .. word .. "\n\n%-%-%-\n", "")
+    assert(n == 1, word .. " is not there to be taken out")
+    return out
+end
+
+TestRunner:test("a book is opened for the first time and its notebook is in the folder already: nothing in it goes", function()
+    for _idx, has_front in ipairs({ true, false }) do
+        local a = two()
+        device("custom")
+        here.first_time = true
+        local own = Notebook.generateFrontmatter(here.book) .. "# Notebook: The Ferry\n\n---\n\n"
+        write(vaultFile(FERRY), (has_front and own or "") .. entry("wown") .. "wwords behind it\n")
+        TestRunner:assertEqual(did(), "came went")
+        TestRunner:assertEqual(words(read(vaultFile(FERRY))), "wone wtwo wown wwords")
+        TestRunner:assertEqual(words(inCloud()), "wone wtwo wown wwords")
+        TestRunner:assertEqual(#Notebook.keptNotebooks(), 0)
+        TestRunner:assertEqual(lfs.attributes(vaultFile(FERRY .. " (2)"), "mode"), nil, "and there is one")
+        on(a)
+        TestRunner:assertEqual(did(), "came")
+        TestRunner:assertEqual(words(text()), "wone wtwo wown wwords")
+    end
+    -- The cloud folder has none yet: what is in the file goes there
+    newCloud()
+    device("custom")
+    here.first_time = true
+    write(vaultFile(FERRY), entry("wown"))
+    TestRunner:assertEqual(did(), "went")
+    TestRunner:assertEqual(words(inCloud()), "wown")
+end)
+
+TestRunner:test("the reader renamed the file, to the name its notebook would get now: it is its notebook, before and after a sync", function()
+    for _idx, first in ipairs({ "sync", "entry" }) do
+        newCloud()
+        local a = device("custom", { title = "The Fery" })
+        add("wone")
+        add("wtwo")
+        local old = vaultFile("A. Writer \u{2014} The Fery")
+        TestRunner:assertEqual(file(), old)
+        TestRunner:assertEqual(did(), "went")
+        device("sidecar")
+        TestRunner:assertEqual(did(), "came")
+        local b = here
+        on(a)
+        -- (the title is corrected in Book information, and the file named after it)
+        storeFor(here.book):saveSetting("doc_props", { title = "The Ferry", authors = "A. Writer" })
+        assert(os.rename(old, vaultFile(FERRY)))
+        write(vaultFile(FERRY), read(vaultFile(FERRY)) .. "wmy wwords\n")
+        if first == "entry" then add("wthree") end
+        TestRunner:assertEqual(did(), "went")
+        TestRunner:assertEqual(file(), vaultFile(FERRY))
+        TestRunner:assertEqual(lfs.attributes(old, "mode"), nil, "none begins under the old name")
+        local all = "wone wtwo wmy wwords" .. (first == "entry" and " wthree" or "")
+        TestRunner:assertEqual(words(text()), all)
+        on(b)
+        TestRunner:assertEqual(did(), "came")
+        TestRunner:assertEqual(words(text()), all, "nothing counts as taken out")
+    end
+end)
+
+TestRunner:test("two books of one author and title: each has its own file, also where the first was moved or its lines were rewritten", function()
+    for _idx, how in ipairs({ "as it was", "moved", "no quotes", "moved, and its card is out" }) do
+        newCloud()
+        local a = device("custom")
+        local second = another("other.epub", "c2")
+        add("wone")
+        TestRunner:assertEqual(did(), "went")
+        if how:find("moved", 1, true) then
+            -- (the list of notebooks and the settings go along, the line in the file does not)
+            local to = here.root .. "/books/read/ferry.epub"
+            makeFolder(here.root .. "/books/read")
+            assert(os.rename(here.book, to))
+            here.grs.koassistant_notebook_index = { [to] = here.grs.koassistant_notebook_index[here.book] }
+            here.stores[to], here.stores[sidecarOf(to)] = here.stores[here.book], here.stores[sidecarOf(here.book)]
+            if how ~= "moved" then assert(os.rename(here.root .. "/books/read", here.root .. "/away")) end
+            here.book = to
+        elseif how == "no quotes" then
+            write(file(), (read(file()):gsub('"([^"\n]*)"', "%1")))
+        end
+        -- The other book's comes from another device
+        device("sidecar")
+        local b_second = another("other.epub", "c2")
+        assert(Notebook.addEntry(b_second, entry("wother")))
+        TestRunner:assertEqual(did(b_second), "went")
+        on(a)
+        TestRunner:assertEqual(did(second), "came")
+        TestRunner:assertEqual(Notebook.getPath(second), vaultFile(FERRY .. " (2)"), how)
+        TestRunner:assertEqual(words(read(vaultFile(FERRY))), "wone", how)
+        TestRunner:assertEqual(words(read(vaultFile(FERRY .. " (2)"))), "wother", how)
+        TestRunner:assertEqual(words(inCloud("c2")), "wother", how)
+        -- and deleted there it is the second one's that goes
+        Notebook.remove(second)
+        TestRunner:assertEqual(words(read(vaultFile(FERRY))), "wone", how)
+    end
+end)
+
+TestRunner:test("a folder of notebooks that several devices have in common: another one's path in a file is no other book", function()
+    newCloud()
+    device("custom")
+    local theirs = here.root .. "/card/ferry.epub"
+    write(vaultFile(FERRY), Notebook.generateFrontmatter(theirs) .. "# Notebook: The Ferry\n\n---\n\n" .. entry("wone"))
+    -- (the list of notebooks was made again from the files, so it has that path)
+    TestRunner:assertEqual(Notebook.scanAndRebuildIndex(), 1)
+    TestRunner:assertTrue(here.grs.koassistant_notebook_index[theirs] ~= nil)
+    TestRunner:assertEqual(did(), "went")
+    TestRunner:assertEqual(file(), vaultFile(FERRY))
+    TestRunner:assertEqual(words(inCloud()), "wone")
+    -- one that a book here is linked to is not listed once more under the path that is in it
+    here.grs.koassistant_notebook_index[theirs] = nil
+    TestRunner:assertEqual(Notebook.scanAndRebuildIndex(), 0)
+end)
+
+TestRunner:test("the file has something no sync saw: it stays, and goes with the next one", function()
+    local a, b = two("custom")
+    add("wbee")
+    TestRunner:assertEqual(did(), "went")
+    on(a)
+    -- (another program writes into it just before the sync does)
+    local setText = Notebook.setText
+    Notebook.setText = function(...)
+        Notebook.setText = setText
+        write(file(), read(file()) .. entry("wlate"))
+        return setText(...)
+    end
+    did()
+    TestRunner:assertEqual(words(text()), "wone wtwo wbee wlate")
+    TestRunner:assertEqual(did(), "went")
+    TestRunner:assertEqual(words(inCloud()), "wone wtwo wbee wlate")
+    on(b)
+    TestRunner:assertEqual(did(), "came")
+    TestRunner:assertEqual(words(text()), "wone wtwo wbee wlate")
+    TestRunner:assertEqual(did(), "")
+    on(a)
+    TestRunner:assertEqual(did(), "")
+end)
+
+TestRunner:test("an older copy of the file, brought back by another program: nothing counts as taken out", function()
+    local a = two("custom")
+    on(a)
+    local older, now = without(read(file()), "wtwo"), lfs.attributes(file(), "modification")
+    write(file(), older)
+    lfs.touch(file(), now - 3600, now - 3600)
+    TestRunner:assertEqual(did(), "came")
+    TestRunner:assertEqual(words(text()), "wone wtwo")
+    -- (the same words, written now: the reader took it out)
+    write(file(), older)
+    TestRunner:assertEqual(did(), "went")
+    TestRunner:assertEqual(words(inCloud()), "wone")
+end)
+
+TestRunner:test("the app moves the notebooks to another place: what the reader took out since the last sync stays out", function()
+    local PLACES = { "sidecar", "custom", "central" }
+    for _idx, from in ipairs(PLACES) do
+        for _jdx, to in ipairs(PLACES) do
+            if from ~= to then
+                local a, b = two(from)
+                add("wthree")
+                TestRunner:assertEqual(did(), "went")
+                on(a)
+                TestRunner:assertEqual(did(), "came")
+                write(file(), without(read(file()), "wthree"):gsub("wtwo\n", "wtwo\nwremark\n") .. "")
+                local moved, failed = Notebook.migrateAll(from, to, here.grs.features)
+                here.grs.features.notebook_save_location = to
+                TestRunner:assertEqual(moved .. " " .. failed, "1 0")
+                TestRunner:assertEqual(did(), "went")
+                TestRunner:assertEqual(words(inCloud()), "wone wtwo wremark", from .. " to " .. to)
+                on(b)
+                TestRunner:assertEqual(did(), "came")
+                TestRunner:assertEqual(words(text()), "wone wtwo wremark")
+            end
+        end
+    end
+end)
+
+TestRunner:test("the app moves the notebooks of a folder: one that lies beside its book is none of them, nor another book's", function()
+    newCloud()
+    device("sidecar")
+    add("wone")
+    local second = another("other.epub", "c2")
+    here.grs.features.notebook_save_location = "custom"
+    assert(Notebook.addEntry(second, entry("wother")))
+    TestRunner:assertEqual(Notebook.getPath(second), vaultFile(FERRY))
+    local moved, failed = Notebook.migrateAll("custom", "central", here.grs.features)
+    here.grs.features.notebook_save_location = "central"
+    TestRunner:assertEqual(moved .. " " .. failed, "1 0")
+    TestRunner:assertEqual(words(Notebook.read(second)), "wother")
+    TestRunner:assertFalse(Notebook.exists(here.book))
+    TestRunner:assertEqual(words(read(sidecarOf(here.book) .. "/koassistant_notebook.md")), "wone")
+end)
+
+TestRunner:test("a symbolic link in the folder stays one: what it leads to is written", function()
+    local a = two("custom")
+    on(a)
+    local real, link = here.root .. "/real.md", file()
+    assert(os.rename(link, real))
+    assert(lfs.link(real, link, true))
+    local ffiutil = require("ffi/util")
+    local realpath = ffiutil.realpath
+    ffiutil.realpath = function(path) return path == link and real or realpath(path) end
+    TestRunner:assertTrue(Notebook.save(here.book, link, read(link) .. entry("wbee")))
+    TestRunner:assertTrue(Notebook.setText(here.book, Notebook.textOf(here.book) .. entry("wcee"), Notebook.textOf(here.book)))
+    ffiutil.realpath = realpath
+    TestRunner:assertEqual(lfs.symlinkattributes(link, "mode"), "link")
+    TestRunner:assertEqual(words(read(real)), "wone wtwo wbee wcee")
+end)
+
+TestRunner:test("whatever stands above it, an entry begins on a line of its own", function()
+    local TITLE = "# Notebook: The Ferry"
+    for _idx, case in ipairs({
+        { TITLE, TITLE .. "\n\n" },
+        { TITLE .. "\n\n---", TITLE .. "\n\n---\n" },
+        { TITLE .. "\n\n---\n\nMy thoughts", TITLE .. "\n\n---\n\nMy thoughts\n\n" },
+        { TITLE .. "\n\n---\n\nMy thoughts\n", TITLE .. "\n\n---\n\nMy thoughts\n\n" },
+        { TITLE .. "\r\n\r\n---\r\n\r\nMy thoughts\r\n\r\n", TITLE .. "\r\n\r\n---\r\n\r\nMy thoughts\r\n\r\n" },
+    }) do
+        newCloud()
+        local a = device("sidecar")
+        assert(Notebook.create(here.book))
+        write(file(), case[1])
+        local one = entry("wone")
+        assert(Notebook.addEntry(here.book, one))
+        TestRunner:assertEqual(read(file()), case[2] .. one)
+        -- a passage brings its rule along
+        write(file(), case[1])
+        assert(Notebook.appendSnippet(here.book, "wpassage", { timestamp = "2026-12-01 10:00" }))
+        TestRunner:assertTrue(read(file()):find("\n\n%-%-%-\n\n%*Note %(2026%-12%-01 10:00%):%*\n\nwpassage\n$") ~= nil, read(file()))
+        -- and one that another device's sync brings
+        write(file(), case[1])
+        TestRunner:assertTrue(did():find("went", 1, true) ~= nil or not case[1]:find("thoughts", 1, true))
+        device("sidecar")
+        add("wbee")
+        sync()
+        on(a)
+        sync()
+        TestRunner:assertTrue(("\n" .. read(file())):find("\n%*%*%[2026%-12%-%d%d %d%d:%d%d:00%]%*%*\n\nPage 4 %(2%%%)\n\nwbee\n") ~= nil, read(file()))
+    end
 end)
 
 -- ── Gone, and gone ───────────────────────────────────────────────────────────
@@ -464,6 +735,80 @@ TestRunner:test("the reader's folder for notebooks is not there: said, and nothi
         failed = {}, no_notebook_folder = true }
     TestRunner:assertEqual(CloudSync.words(report), "Received from your other devices:\n• Notebooks: 2\n\nNot synced:\n"
         .. "• Notebooks: The folder you chose for notebooks was not found.")
+end)
+
+-- ── Twins: two files of one name side by side, one folder of KOReader's for both ──
+
+-- One sync of both, one after the other
+local function didBoth(second)
+    local first = did()
+    return first .. "; " .. did(second)
+end
+
+TestRunner:test("an EPUB and a PDF of one name have one notebook: what is taken out stays out, one deleted stays deleted", function()
+    for _idx, location in ipairs({ "sidecar", "custom" }) do
+        newCloud()
+        local a = device(location)
+        local pdf = another("ferry.pdf", "c2")
+        add("wone")
+        add("wtwo")
+        TestRunner:assertEqual(didBoth(pdf), "went; went", location)
+        TestRunner:assertEqual(file(), Notebook.getPath(pdf))
+        for _round = 1, 2 do TestRunner:assertEqual(didBoth(pdf), "; ", location) end
+        -- Another device with both
+        local b = device("sidecar")
+        local its = another("ferry.pdf", "c2")
+        TestRunner:assertEqual(didBoth(its):match("^came"), "came")
+        didBoth(its)
+        TestRunner:assertEqual(words(text()), "wone wtwo")
+        TestRunner:assertEqual(didBoth(its), "; ")
+        -- An entry taken out
+        write(file(), without(read(file()), "wone"))
+        TestRunner:assertEqual(didBoth(its), "went; went")
+        on(a)
+        TestRunner:assertEqual(didBoth(pdf), "came; ", location)
+        for _round = 1, 2 do TestRunner:assertEqual(didBoth(pdf), "; ", location) end
+        TestRunner:assertEqual(words(text()), "wtwo")
+        TestRunner:assertEqual(words(inCloud()) .. "/" .. words(inCloud("c2")), "wtwo/wtwo")
+        -- An entry of its own, noted for both
+        here.grs.koassistant_sync_waiting = nil
+        add("wthree")
+        TestRunner:assertTrue(here.grs.koassistant_sync_waiting[here.book] and here.grs.koassistant_sync_waiting[pdf])
+        TestRunner:assertEqual(didBoth(pdf), "went; went")
+        -- Deleted by the reader, from either of the two
+        Notebook.remove(pdf)
+        TestRunner:assertEqual(tostring(noteOf()) .. " " .. tostring(noteOf(pdf)), "deleted deleted", location)
+        TestRunner:assertEqual(didBoth(pdf), "removed; removed", location)
+        on(b)
+        didBoth(its)
+        didBoth(its)
+        TestRunner:assertFalse(Notebook.exists(here.book) or Notebook.exists(its))
+        on(a)
+        TestRunner:assertEqual(didBoth(pdf), "; ")
+        TestRunner:assertFalse(Notebook.exists(here.book) or Notebook.exists(pdf))
+        TestRunner:assertEqual(tostring(inCloud()) .. tostring(inCloud("c2")), "nilnil")
+    end
+end)
+
+TestRunner:test("each of the two has a memory of its own in the one file, and one from before is read", function()
+    two()
+    local pdf = another("ferry.pdf", "c2")
+    local at = sidecarOf(here.book) .. "/" .. BookSync.MEMORY_FILE
+    TestRunner:assertEqual(did(pdf), "went")
+    TestRunner:assertEqual(BookSync.memoryOf(here.book, "epoch").parts.notebooks.held ~= nil, true)
+    TestRunner:assertEqual(BookSync.memoryOf(pdf, "epoch").parts.notebooks.held ~= nil, true)
+    local both = assert(loadfile(at))()
+    TestRunner:assertTrue(both.c1 and both.c2 and not both.parts)
+    -- (as it was written until 2026-12-29: one memory, for whoever asks)
+    write(at, "return " .. dump(both.c1))
+    TestRunner:assertEqual(did(), "")
+    TestRunner:assertEqual(words(text()), "wone wtwo")
+    -- What was remembered of another cloud folder goes with the next that is remembered
+    local other = BookSync.memoryOf(pdf, "another folder")
+    TestRunner:assertEqual(next(other.parts), nil)
+    BookSync.saveMemory(pdf, other)
+    both = assert(loadfile(at))()
+    TestRunner:assertTrue(both.c2 ~= nil and both.c1 == nil)
 end)
 
 -- ── While something else happens ─────────────────────────────────────────────
@@ -662,6 +1007,52 @@ TestRunner:test("turned on on one device: on on the others. Off beats on where t
     TestRunner:assertFalse(hear())
 end)
 
+TestRunner:test("an EPUB and a PDF of one name have one file of settings: a pick counts for both, and what is turned on again stays on", function()
+    newCloud()
+    -- The list alone, for two books of a device. `folder` = where the PDF lies there
+    local function hearBoth(folder)
+        local pdf = here.root .. "/books/" .. (folder or "") .. "ferry.pdf"
+        local store = SyncChoice.store{ look = function() return { { path = here.book, code = "c1" }, { path = pdf, code = "c2" } } end,
+            word = SyncChoice.wordOf, memory = here.heard, remember = function(memory) here.heard = memory end }
+        assert(SyncJoin.exchange(cloud.door, "list", store))
+        SyncChoice.settled(BookSync.device().choice_changed)
+        return tostring(SyncChoice.goes(here.book, "chats")) .. " " .. tostring(SyncChoice.goes(pdf, "chats"))
+    end
+    local function inList()
+        local records = assert(SyncJoin.decode(cloud.files.list.text)).records
+        return tostring((records["b:c1"] or {}).value) .. " " .. tostring((records["b:c2"] or {}).value)
+    end
+    local a = device("sidecar")
+    local pdf = another("ferry.pdf", "c2")
+    BookSync.codeOf(here.book); BookSync.codeOf(pdf)
+    TestRunner:assertEqual(table.concat(BookSync.withTwins(pdf), " "), pdf .. " " .. here.book)
+    TestRunner:assertEqual(hearBoth(), "true true")
+    -- Picked here, for either of them
+    SyncChoice.say({ pdf }, false)
+    TestRunner:assertEqual(hearBoth() .. ", " .. inList(), "false false, false false")
+    SyncChoice.say({ here.book }, nil)
+    TestRunner:assertEqual(hearBoth() .. ", " .. inList(), "true true, none none")
+    -- On another device they lie in two folders, and one of them is turned off there
+    local b = device("sidecar")
+    makeFolder(here.root .. "/books/more")
+    BookSync.codeOf(here.book); BookSync.codeOf(another("more/ferry.pdf", "c2"))
+    TestRunner:assertEqual(#BookSync.withTwins(here.book), 1, "no twins")
+    TestRunner:assertEqual(hearBoth("more/"), "true true")
+    SyncChoice.say({ here.book }, false)
+    TestRunner:assertEqual(hearBoth("more/") .. ", " .. inList(), "false true, false none")
+    on(a)
+    TestRunner:assertEqual(hearBoth(), "false false")
+    TestRunner:assertEqual(hearBoth() .. ", " .. inList(), "false false, false false", "what sends less counts for both")
+    -- and on again there: the word on the other one does not turn it off once more
+    on(b)
+    SyncChoice.say({ here.book }, true)
+    TestRunner:assertEqual(hearBoth("more/") .. ", " .. inList(), "true false, true false")
+    on(a)
+    local n = cloud.n
+    for _round = 1, 3 do TestRunner:assertEqual(hearBoth() .. ", " .. inList(), "true true, true false") end
+    TestRunner:assertEqual(cloud.n, n, "and nothing goes to and fro")
+end)
+
 -- ── The file ─────────────────────────────────────────────────────────────────
 
 TestRunner:test("Save in the editor: the whole text or none of it", function()
@@ -722,6 +1113,80 @@ TestRunner:test("typed above the file's own first lines: the words are the reade
     device("sidecar")
     add("---\ntitle: \"T\"\nbook_path: \"/books/t.epub\"\n---\nwone")
     TestRunner:assertTrue(Notebook.textOf(here.book):find("book_path: \"/books/t.epub\"", 1, true) ~= nil)
+end)
+
+TestRunner:test("those lines as other programs and other hands write them: the path stays here, every word goes", function()
+    local BOOK = "# Notebook: The Ferry\n\n---\n\n"
+    local function front(o)
+        local quote = o.quote or '"'
+        return (o.first or "---\n") .. "title: " .. quote .. "The Ferry" .. quote .. "\nauthor: " .. (o.author or quote .. "A. Writer" .. quote)
+            .. "\n" .. (o.more or "") .. "book_path: " .. quote .. here.book .. quote .. "\n" .. (o.after or "") .. "created: 2026-12-01\n"
+            .. (o.last or "---\n")
+    end
+    local AUTHORS = '"A. Writer\nB. Other: the editor\n\nC. Third"'
+    local CASES = {
+        ["as we write them"] = function() return front{} .. BOOK end,
+        ["Windows line ends"] = function() return (front{} .. BOOK):gsub("\n", "\r\n") end,
+        ["a mark before the text"] = function() return "\239\187\191" .. front{} .. BOOK end,
+        ["both"] = function() return "\239\187\191" .. (front{} .. BOOK):gsub("\n", "\r\n") end,
+        ["no quotes"] = function() return front{ quote = "" } .. BOOK end,
+        ["single quotes"] = function() return front{ quote = "'" } .. BOOK end,
+        ["a list of the reader's in it"] = function() return front{ quote = "", more = "tags:\n  - tides\n- boats\n", after = "# mine\naliases: []\n" } .. BOOK end,
+        ["several authors"] = function() return front{ author = AUTHORS } .. BOOK end,
+        ["a blank line in front"] = function() return "\n" .. front{} .. BOOK end,
+        ["a blank line in it"] = function() return front{ first = "---\n\n" } .. BOOK end,
+        ["the first rule is gone"] = function() return front{ first = "" } .. BOOK end,
+        ["the last rule is gone"] = function() return front{ last = "" } .. BOOK end,
+        ["no line that names the book"] = function() return front{} end,
+        ["nothing behind the last rule"] = function() return front{ last = "---" }, true end,
+        ["the reader's own properties above"] = function() return "---\ncssclass: wide\n---\n" .. front{} .. BOOK, nil, "cssclass" end,
+        ["words above"] = function() return "Typed words\n" .. front{} .. BOOK, nil, "Typed words\n" end,
+        ["words above, no quotes"] = function() return "Typed words\n\n" .. front{ quote = "" } .. BOOK, nil, "Typed words\n" end,
+        ["words glued to the first rule"] = function() return "Typed words" .. front{} .. BOOK, nil, "Typed words\n" end,
+        ["words with dashes above"] = function() return "Typed --- words\n\n" .. front{} .. BOOK, nil, "Typed --- words\n" end,
+        ["a table above"] = function() return "| a | b |\n|---|---|\n| 1 | 2 |\n\n" .. front{} .. BOOK, nil, "| a | b |\n|---|---|\n| 1 | 2 |\n" end,
+        ["words behind the last rule"] = function() return front{ last = "---Typed words\n" } .. BOOK, nil, "Typed words\n" end,
+        ["words under them"] = function() return front{} .. "Typed words\n\n" .. BOOK, nil, "Typed words\n" end,
+    }
+    for name, make in pairs(CASES) do
+        for _idx, place in ipairs({ "custom", "central", "sidecar" }) do
+            newCloud()
+            device("custom")
+            assert(Notebook.create(here.book))
+            local top, is_empty, typed = make()
+            write(file(), top .. (is_empty and "" or entry("wone")))
+            local what = name .. " (" .. place .. ")"
+            TestRunner:assertEqual(Notebook.bookIn(read(file())), here.book, what)
+            if place ~= "custom" then
+                -- (moved to another place by the app: the lines go along, once, or stay behind)
+                Notebook.migrateAll("custom", place, here.grs.features)
+                here.grs.features.notebook_save_location = place
+                TestRunner:assertEqual(select(2, read(file()):gsub("book_path:", "")), place == "sidecar" and 0 or 1, what)
+            end
+            local text = Notebook.textOf(here.book)
+            for _jdx, shown in ipairs({ text, Notebook.read(here.book) }) do
+                TestRunner:assertFalse(shown:find("book_path", 1, true) or shown:find(here.root, 1, true), what .. ": the path is in it")
+                if typed and typed ~= "cssclass" then
+                    TestRunner:assertTrue(shown:find(typed, 1, true) ~= nil, what .. ": the words are gone from " .. shown)
+                end
+            end
+            if is_empty then
+                TestRunner:assertEqual(text or "", "", what)  -- (nil: a file with nothing in it at all)
+            else
+                TestRunner:assertEqual(did(), "went", what)
+                TestRunner:assertEqual(words(inCloud()):match("wone.*"), "wone", what)
+                -- What a sync writes into it: the lines once, each of the reader's as it was
+                local before = read(file())
+                TestRunner:assertTrue(Notebook.setText(here.book, text .. entry("wtwo"), text))
+                local now = read(file())
+                TestRunner:assertEqual(select(2, now:gsub("book_path:", "")), select(2, before:gsub("book_path:", "")), what)
+                for _jdx, own in ipairs({ "tides", "boats", "# mine", "aliases", "B. Other: the editor", "cssclass" }) do
+                    TestRunner:assertEqual(select(2, now:gsub(own, "")), select(2, before:gsub(own, "")), what .. ": " .. own)
+                end
+                TestRunner:assertEqual(words(now):match("wone.*"), "wone wtwo", what)
+            end
+        end
+    end
 end)
 
 TestRunner:test("the editor's cursor starts under those lines", function()

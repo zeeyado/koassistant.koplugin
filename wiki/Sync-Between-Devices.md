@@ -82,7 +82,7 @@ Which version of an X-Ray you see goes by how far you have read on that device, 
 
 Your [notebooks](Conversations-Notebooks-and-Export#notebooks) hold what you wrote yourself, so they sync only once you say so: turn on **Notebooks** under [What to Sync](#choosing-what-syncs). Doing it on one device is enough for all of them.
 
-- **You wrote into the same notebook on two devices?** Each gets what was written on both. What you took out of it on one device goes on the other too. An entry you changed on both stays in both versions.
+- **You wrote into the same notebook on two devices?** Each gets what was written on both. What you took out of it on one device goes on the other too. Of an entry you changed on both, the lines of both are there: where you changed the same line, the two versions stand one under the other.
 - **Each device keeps its notebooks where it always did**: beside the book, in KOAssistant's folder, or in a folder of yours, such as an Obsidian vault. The lines at the very top of the file stay its own: the line with the book's title, and in such a folder the properties, those you added too.
 - **To delete a notebook on all your devices, tap Delete Notebook** (or empty it in KOAssistant's editor). One whose file is only missing on a device comes back at the next sync.
 - **While a notebook is open in the editor**, nothing changes in it. What is new for it comes once you have closed it.

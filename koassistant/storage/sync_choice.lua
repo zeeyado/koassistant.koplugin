@@ -93,8 +93,11 @@ function SyncChoice.changed(paths, folder)
     local all = picks()
     all.books, all.picked = all.books or {}, all.picked or {}
     -- (with its answer: an older copy of the book's settings may come over it before the sync)
-    for _idx, path in ipairs(paths or {}) do
-        all.books[path], all.picked[path] = true, { SyncChoice.saidOf(path) }
+    for _idx, picked in ipairs(paths or {}) do
+        -- (twins have one file of settings: it was picked for all of them)
+        for _jdx, path in ipairs(bookSync().withTwins(picked)) do
+            all.books[path], all.picked[path] = true, { SyncChoice.saidOf(path) }
+        end
     end
     if folder then
         all.picked[folder] = true
@@ -370,12 +373,24 @@ function SyncChoice.store(o)
         for name in pairs(ALL_BOOKS) do
             if picks()[name] ~= nil then records[name] = { value = picks()[name] } end
         end
+        local ids, words = {}, {}
         for id, paths in pairs(here) do
             local word = heard[id]
             if word == nil then word = wordOn(id, paths) end
             if word ~= nil then records[id] = { value = word } end
+            ids[#ids + 1], words[id] = id, word
+        end
+        -- (twins have one file of settings. What was just heard is written last: at the next sync it
+        -- counts for the other one too, where it sends less. Else what sends more: that turns
+        -- nothing on, where the other answer would turn both off)
+        local function weight(id)
+            return (heard[id] ~= nil and 3 or 0) + (words[id] == true and 2 or words[id] == false and 0 or 1)
+        end
+        table.sort(ids, function(a, b) return weight(a) < weight(b) end)
+        for _idx, id in ipairs(ids) do
+            local word = words[id]
             if word == AS_ALL then word = nil end
-            for _idx, path in ipairs(paths) do
+            for _jdx, path in ipairs(here[id]) do
                 if take(path, word) and heard[id] ~= nil then side.news = true end
             end
         end

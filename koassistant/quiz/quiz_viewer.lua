@@ -894,8 +894,9 @@ function QuizViewer:_saveToNotebook()
         })
         return
     end
+    -- (the date in front makes it an entry of its own, as every other one: notebook_join.lua)
     local ok, err = require("koassistant.chat.notebook").addEntry(path,
-        "\n---\n\n" .. self:_buildResultText() .. "\n")
+        "\n---\n\n**[" .. os.date("%Y-%m-%d %H:%M:%S") .. "]**\n\n" .. self:_buildResultText() .. "\n")
     if ok then
         UIManager:show(InfoMessage:new{
             text = _("Quiz results saved to notebook."),

@@ -1,9 +1,9 @@
 --[[
 Notebooks in the sync between devices (koassistant/storage/book_sync.lua, Parts.notebooks): two
 devices with the same book in another folder and one cloud folder (devices_lib.lua,
-cloud_lib.lua). A keeps its notebooks beside the books, B in a folder of the reader's own, with
-the book's name and path at the top of each. What a reader does goes through the app's own
-windows; what is in the cloud folder is read from its files.
+cloud_lib.lua), and a third one for one sitting. A keeps its notebooks beside the books, B and C
+in a folder of the reader's own, with the book's name and path at the top of each. What a reader
+does goes through the app's own windows; what is in the cloud folder is read from its files.
 
 A1  as shipped no notebook goes. Turned on under What to Sync, it goes, without the book's
     name or path
@@ -14,6 +14,9 @@ A2  what the other device wrote. The reader deletes the notebook in the list of 
     the question says that it is deleted on the other devices too
 B2  it is gone here. A new one; the folder with the notebooks is not there: said once, and
     nothing is deleted anywhere
+C1  a new e-reader. The folder with the notebooks is on it already, with something in it that
+    no sync has seen; the book is opened for the first time, and synced: both are in the file.
+    One made by hand for another book goes too, once the reader opened it here
 A3  the new one arrives. Its file is removed on a computer: it comes back. Notebooks are
     turned off again: gone from the cloud folder, kept on the device
 B3  the other device hears of that too, and keeps its own
@@ -23,7 +26,7 @@ local SITTING = os.getenv("KOA_SITTING")
 
 if not SITTING then
     dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){
-        apart = true, steps = { "A1", "B1", "A2", "B2", "A3", "B3" } }
+        apart = true, steps = { "A1", "B1", "A2", "B2", "C1", "A3", "B3" } }
 end
 
 -- ── One sitting ─────────────────────────────────────────────────────────────
@@ -172,9 +175,42 @@ function steps.B2()
     S.check(has(syncNow(), "Nothing to sync"), "it is back, and nothing was lost")
 end
 
+function steps.C1()
+    local path = VAULT .. "/A. Mock \u{2014} Mock Series 2 - The Ferry.md"
+    assert(lfs.mkdir(VAULT))
+    S.open("The Lantern")
+    features{ notebook_save_location = "custom", notebook_custom_path = VAULT }
+    S.closeAll()
+    assert(util.writeToFile('---\ntitle: "The Ferry"\nbook_path: "/mnt/old/The Ferry.epub"\ncreated: 2026-10-01\n---\n'
+        .. "# Notebook: The Ferry\n\n---\n\n*Note (2026-10-01 10:00):*\n\nWritten on the old reader, never synced.\n", path))
+    S.open(FERRY)
+    H.pickFolder()
+    S.tap("Sync Now")
+    local text = H.ends()
+    S.check(has(text, "Received from your other devices:\n") and has(text, "• Notebooks: 1"), "a new device gets the notebook")
+    local whole, files = util.readFromFile(path), {}
+    for name in lfs.dir(VAULT) do
+        if name:sub(1, 1) ~= "." then files[#files + 1] = name end
+    end
+    S.check(has(whole, "Begun anew on the Kobo.") and has(whole, "Written on the old reader, never synced.") and #files == 1,
+        "into the file that is there already, and nothing of it goes")
+    S.check(has(whole, 'book_path: "' .. S.book(FERRY) .. '"') and not has(whole, "/mnt/old"), "which names this device's book now")
+    S.check(inCloud("Written on the old reader") ~= nil and not inCloud("/mnt/old"), "and what was in it goes to the others")
+    S.check(has(syncNow(), "Nothing to sync"), "the next one has nothing to do")
+    -- One made by hand while the book is open: it is the book's once the reader opens it here
+    S.open("The Orchard")
+    path = VAULT .. "/" .. Notebook.generateFilename(S.book("The Orchard"))
+    assert(util.writeToFile("Written by hand about the orchard.\n", path))
+    S.plugin:openNotebookForFile(S.book("The Orchard"))
+    S.closeAll()
+    S.check(has(syncNow(), "Uploaded to the cloud folder:\n• Notebooks: 1") and inCloud("Written by hand about the orchard.") ~= nil,
+        "a notebook made by hand goes too, once it was opened")
+end
+
 function steps.A3()
     S.open(FERRY)
-    S.check(has(syncNow(), "Received from your other devices:\n• Notebooks: 1") and has(notebook(), "Begun anew on the Kobo."), "the new one is here")
+    S.check(has(syncNow(), "Received from your other devices:\n• Notebooks: 2") and has(notebook(), "Begun anew on the Kobo.")
+        and has(notebook(), "Written on the old reader"), "the new one is here, and the other book's")
     assert(os.remove(Notebook.getPath(S.book(FERRY))))
     S.check(has(syncNow(), "Received from your other devices:\n• Notebooks: 1") and has(notebook(), "Begun anew on the Kobo.")
         and inCloud("Begun anew") ~= nil, "a file that went missing comes back, and nothing is deleted anywhere")
@@ -186,7 +222,7 @@ function steps.A3()
     S.check(shows("Notebooks = Off"), "and then it is off")
     S.closeAll()
     local text = syncNow()
-    S.check(has(text, "because it is no longer synced (your devices keep it):\n• Notebooks: 1") and not isThere()
+    S.check(has(text, "because it is no longer synced (your devices keep it):\n• Notebooks: 2") and not isThere()
         and has(notebook(), "Begun anew"), "gone from the cloud folder, kept here")
 end
 

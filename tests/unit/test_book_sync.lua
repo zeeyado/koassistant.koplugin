@@ -611,6 +611,29 @@ TestRunner:test("an X-Ray is left alone while one of the book is made: built, up
     end
 end)
 
+TestRunner:test("an EPUB and a PDF of one name have one folder: what is made of the one, and written into it, counts for the other", function()
+    local epub, pdf, other = HOME .. "/Two.epub", HOME .. "/Two.pdf", HOME .. "/Two.more.pdf"
+    local codes = BookSync.device().codes
+    local store = require("koassistant.storage.book_store")
+    local pathFor = store.pathFor
+    store.pathFor = function(path, name) return path:gsub("%.%a+$", ".sdr") .. "/" .. name end
+    for i, path in ipairs({ epub, pdf, other, HOME .. "/more/Two.pdf" }) do codes[path] = { "t" .. i, 1, 1 } end
+    TestRunner:assertEqual(table.concat(BookSync.withTwins(epub), " "), epub .. " " .. pdf)
+    TestRunner:assertEqual(table.concat(BookSync.withTwins(other), " "), other)
+    -- An X-Ray of the one that is being built
+    doing.builds = pdf
+    TestRunner:assertTrue(results.inUse(epub)["x:xray"])
+    doing.builds = other
+    TestRunner:assertEqual(results.inUse(epub)["x:xray"], nil)
+    doing.builds = nil
+    -- Something was saved
+    BookSync.device().folder, kept = {}, {}
+    BookSync.touched(pdf, "chats")
+    TestRunner:assertEqual(count(kept.koassistant_sync_waiting) .. " " .. tostring(kept.koassistant_sync_waiting[epub]), "2 true")
+    BookSync.device().folder, store.pathFor = nil, pathFor
+    for _idx, path in ipairs({ epub, pdf, other, HOME .. "/more/Two.pdf" }) do codes[path] = nil end
+end)
+
 TestRunner:test("a result an answer is on its way for: what another device made of it comes when it is saved, and both stay", function()
     held = { entries = { recap = { result = "To 10.", progress_decimal = 0.1, timestamp = 1 } }, pins = {}, rungs = {} }
     memory = { parts = {} }
@@ -667,6 +690,21 @@ TestRunner:test("a book, or its folder, is moved or renamed: what was noted by i
     TestRunner:assertEqual(device.codes[new_two][1] .. " " .. tostring(device.gone[new_two]) .. " " .. device.gone[two], "c2 nil c2")
     TestRunner:assertEqual(device.codes[other][1] .. " " .. tostring(device.choice.picked[other][1]), "c3 false", "a folder named alike")
     device.notebooks, device.choice = {}, nil
+end)
+
+TestRunner:test("a book whose file alone is away, with what is kept beside it still there: what was noted of it stays", function()
+    local device, store = BookSync.device(), require("koassistant.storage.book_store")
+    local pathFor, away, gone = store.pathFor, HOME .. "/Away.epub", HOME .. "/Deleted.epub"
+    store.pathFor = function(path, name) return path:gsub("%.%a+$", ".sdr") .. "/" .. name end
+    os.execute("mkdir -p '" .. HOME .. "/Away.sdr'")
+    assert(io.open(store.pathFor(away, BookSync.MEMORY_FILE), "w")):close()
+    kept.koassistant_sync_waiting = { [away] = true, [gone] = true }
+    device.notebooks = { [away] = { "deleted" }, [gone] = { "deleted" } }
+    BookSync.forgetGone()
+    store.pathFor = pathFor
+    TestRunner:assertEqual(count(BookSync.written()) .. " " .. tostring(BookSync.written()[away]), "1 true")
+    TestRunner:assertEqual(tostring(device.notebooks[away] ~= nil) .. " " .. tostring(device.notebooks[gone]), "true nil")
+    device.notebooks = {}
 end)
 
 TestRunner:test("a card that is out during a sync of all books: what waits for its books waits on; a book that is gone is forgotten", function()

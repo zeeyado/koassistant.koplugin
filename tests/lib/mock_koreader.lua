@@ -58,8 +58,15 @@ package.loaded["ffi/util"] = {
     end,
     -- Working implementations matching the real ffi/util contracts, so tests
     -- can drive real file-moving code (update_checker preserve/restore):
+    -- realpath answers nil for what is not there (it follows no link here);
     -- copyFile returns an error string on failure, nothing on success;
     -- execute returns the exit status number (0 = success).
+    realpath = function(path)
+        local file = io.open(path, "rb")
+        if not file then return nil end
+        file:close()
+        return path
+    end,
     copyFile = function(from, to)
         local fin, ferr = io.open(from, "rb")
         if not fin then return ferr or ("cannot open " .. tostring(from)) end

@@ -3,13 +3,13 @@ Two devices in one scenario. Each sitting is a KOReader of its own: the scenario
 started once more, with KOA_SITTING set, on its device's home, so what one of them holds in
 memory never reaches the other. Device A is the run's own home and books; device B has the
 files of the Mock Series in another folder, <run>/B/Books/On the Kobo, with nothing of ours
-beside them. At the head of a scenario, before boot.lua:
+beside them. (A third one, "C1", is made as B is.) At the head of a scenario, before boot.lua:
 
   if not os.getenv("KOA_SITTING") then
       dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){
           steps = { "A1", "B1", "A2" },     -- in this order, each builds on the one before
           prepare = function(B, sh) end,    -- once device B is there
-          apart = true,                     -- A's books are out of reach while B runs
+          apart = true,                     -- A's books are out of reach while another runs
                                             -- (a book is looked for under its path first)
           ended = function(step, ok, B, sh) return ok end } -- after each sitting
   end
@@ -23,17 +23,24 @@ return function(o)
         local ok = os.execute(string.format(...))
         return ok == true or ok == 0
     end
-    local B = RUN .. "/B"
-    assert(sh("mkdir -p %q/home/plugins %q/home/settings %q", B, B, B .. "/Books/On the Kobo"))
-    assert(sh("ln -s %q %q", PLUGIN, B .. "/home/plugins/koassistant.koplugin"))
-    assert(sh("cp %q/Books/Mock\\ Series/*.epub %q", RUN, B .. "/Books/On the Kobo/"))
+    local homes = { A = RUN }
+    local function homeOf(device)
+        if homes[device] then return homes[device] end
+        local home = RUN .. "/" .. device
+        assert(sh("mkdir -p %q/home/plugins %q/home/settings %q", home, home, home .. "/Books/On the Kobo"))
+        assert(sh("ln -s %q %q", PLUGIN, home .. "/home/plugins/koassistant.koplugin"))
+        assert(sh("cp %q/Books/Mock\\ Series/*.epub %q", RUN, home .. "/Books/On the Kobo/"))
+        homes[device] = home
+        return home
+    end
+    local B = homeOf("B")
     if o.prepare then o.prepare(B, sh) end
     for _idx, step in ipairs(o.steps) do
         local device = step:sub(1, 1)
-        local home = device == "A" and RUN or B
+        local home = homeOf(device)
         print("    -- device " .. device .. ", sitting " .. step)
         io.stdout:flush()
-        local hidden = o.apart and device == "B"
+        local hidden = o.apart and device ~= "A"
         if hidden then assert(os.rename(RUN .. "/Books", RUN .. "/Books_of_A")) end
         local ok = sh("KO_HOME=%q KOA_RUN=%q KOA_CLOUD=%q KOA_SITTING=%s ./luajit %q 2>&1",
             home .. "/home", home, RUN .. "/cloud", step, FILE)

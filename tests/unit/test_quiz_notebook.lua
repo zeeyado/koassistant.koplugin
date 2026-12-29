@@ -171,6 +171,16 @@ for n, opener in ipairs(OPENERS) do
         TestRunner:assertEqual(text:sub(1, #before), before, "what was there stays as it was")
         TestRunner:assertTrue(text:find("# Quiz Results", #before, true) ~= nil, "the new results after it")
         TestRunner:assertEqual(select(2, text:gsub("# Notebook: ", "")), 1, "one heading")
+        -- (what two devices wrote into it is joined entry by entry: each quiz is one, by its date)
+        local dates, last = {}, nil
+        for line in text:gmatch("[^\n]+") do
+            if line:find("^# Quiz Results") then dates[#dates + 1] = require("koassistant.chat.notebook_join").dateOf(last) or "none" end
+            last = line
+        end
+        TestRunner:assertEqual(#dates, 2)
+        for _idx, date in ipairs(dates) do
+            TestRunner:assertTrue(date:find("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d$") ~= nil, "the date in front: " .. date)
+        end
     end)
 
     TestRunner:test(opener.name .. ": never into another book's notebook of the same author and title", function()

@@ -74,6 +74,7 @@ function BookSync.codeOf(path)
     here.codes[path] = path ~= BookSync.GENERAL and { code } or nil
     return code
 end
+function BookSync.withTwins(path) return { path } end
 function BookSync.nameOf(path) return path ~= BookSync.GENERAL and "Book " .. path:match("([^/]+)$") or nil end
 function BookSync.memoryOf(path) here.memory[path] = here.memory[path] or { parts = {} }; return here.memory[path] end
 function BookSync.saveMemory(path, memory)

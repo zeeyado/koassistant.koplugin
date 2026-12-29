@@ -76,6 +76,131 @@ local function yamlQuote(str)
     return '"' .. str:gsub('\\', '\\\\'):gsub('"', '\\"') .. '"'
 end
 
+-- ── The lines at a notebook's top ────────────────────────────────────────────
+
+local function isBlank(line) return not line:find("%S") end
+
+-- (as YAML has them: "tags: one", "- one", what is set in belongs to the line above, a comment)
+local function isProperty(line)
+    return line:find("^[^%s%-#][^:\n]*:") ~= nil or line:find("^%- ") ~= nil or line:find("^[ \t]+%S") ~= nil
+        or line:find("^# ") ~= nil
+end
+
+-- The properties that begin with a line, up to the rule that ends them.
+-- @param has_rule boolean whether there is one above them, too: only then blank lines can be among them
+-- @return number their last line; number|nil the line with the rule; boolean whether the book's
+--   path is among them
+local function propertiesAt(lines, from, has_rule)
+    local at, path_at, whole = from, nil, nil  -- (whole = the last one before a blank line)
+    while lines[at] and not lines[at]:find("^%-%-%-") do
+        local line = lines[at]
+        if isBlank(line) then
+            whole = whole or at - 1
+        elseif isProperty(line) and (has_rule or not whole) then
+            if line:find("^book_path:") then path_at = at end
+            -- (a quoted value can go over several lines: KOReader has one for each author)
+            if line:gsub("\\.", ""):find(':%s*"[^"]*$') then
+                for i = at + 1, math.min(at + 20, #lines) do
+                    if lines[i]:gsub("\\.", ""):find('"', 1, true) then
+                        at = i
+                        break
+                    end
+                end
+            end
+        else
+            break
+        end
+        at = at + 1
+    end
+    if lines[at] and lines[at]:find("^%-%-%-") then return at - 1, at, path_at ~= nil end
+    return math.max(whole or at - 1, path_at or 0), nil, path_at ~= nil
+end
+
+-- A notebook's front matter ("" where it has none), and the rest of its text. The plugin's own has
+-- the book's path in it and must not pass for the reader's words: it is found also where somebody
+-- typed above it, in front of its first rule or behind its last, where another program wrote it in
+-- its own way, and where a rule of it is gone. What they typed is part of the rest. It can only
+-- stand above the line that names the book and above the first entry. A rule with a blank line
+-- under it opens none: a notebook whose first lines the reader took out begins with an entry's.
+local function splitFront(text)
+    local mark = text:match("^\239\187\191") or ""  -- (what some programs put before a text)
+    if not text:find("^%s*%-%-%-", #mark + 1) and not text:find("book_path:", 1, true) then return "", text end
+    local dateOf = require("koassistant.chat.notebook_join").dateOf
+    local lines, starts, path_at = {}, { #mark + 1 }, 0
+    while starts[#lines + 1] <= #text do
+        local from = starts[#lines + 1]
+        local stop = text:find("\n", from, true) or #text
+        local line = text:sub(from, stop)
+        if line:find("^# Notebook: ") or dateOf(line) then break end
+        lines[#lines + 1], starts[#lines + 2] = line, stop + 1
+        if line:find("^book_path:") then path_at = #lines end
+    end
+    local front, rest, at, is_top = {}, {}, 1, true
+    while lines[at] and (is_top or at <= path_at) do
+        local line = lines[at]
+        local is_named = line:find("^title:") or line:find("^author:") or line:find("^book_path:")
+        local typed = not is_named and line:match("^(.-)%-%-%-[ \t\r]*\n?$") or nil
+        local last, close, has_path
+        if typed or is_named then last, close, has_path = propertiesAt(lines, typed and at + 1 or at, typed ~= nil) end
+        -- (the reader's own properties count at the very top alone)
+        if has_path or is_top and typed == "" and close and last > at and not isBlank(lines[at + 1]) then
+            front[#front + 1] = typed == "" and line or "---\n"
+            if typed and typed ~= "" then rest[#rest + 1] = typed .. "\n" end
+            for i = typed and at + 1 or at, (close or last + 1) - 1 do front[#front + 1] = lines[i] end
+            if close and lines[close]:find("^%-%-%-[ \t\r]*\n?$") then
+                front[#front + 1], at = lines[close], close + 1
+            else
+                front[#front + 1] = (front[#front]:sub(-1) == "\n" and "" or "\n") .. "---\n"
+                if close then lines[close], starts[close] = lines[close]:sub(4), starts[close] + 3 end
+                at = close or last + 1
+            end
+        else
+            rest[#rest + 1], at = line, at + 1
+        end
+        is_top = is_top and isBlank(line)
+    end
+    if #front == 0 then return "", text end
+    return mark .. table.concat(front), table.concat(rest) .. text:sub(starts[at])
+end
+
+-- One value of a front matter, or nil
+local function valueOf(front, key)
+    local at = select(2, ("\n" .. front):find("\n" .. key .. ":[ \t]*"))
+    local value = at and front:sub(at)
+    if not value then return nil end
+    if value:sub(1, 1) == '"' then
+        value = value:match('^"(.-)"[ \t\r]*\n')
+        value = value and value:gsub("\\(.)", "%1")
+    elseif value:sub(1, 1) == "'" then
+        value = value:match("^'(.-)'[ \t\r]*\n")
+        value = value and value:gsub("''", "'")
+    else
+        value = value:match("^([^\n]-)[ \t\r]*\n")
+    end
+    return value ~= "" and value or nil
+end
+
+-- A front matter with the path the book has now
+local function withBook(front, document_path)
+    local line = "book_path: " .. yamlQuote(document_path)
+    local out, n = ("\n" .. front):gsub("\nbook_path:[^\r\n]*", function() return "\n" .. line end)
+    if n == 0 then
+        -- (properties of the reader's alone)
+        out = out:gsub("\n(%-%-%-[ \t\r]*\n?)$", function(rule) return "\n" .. line .. "\n" .. rule end)
+    end
+    return out:sub(2)
+end
+
+-- What has to go between a text and what comes behind it: that begins on a line of its own, and
+-- under words there is a blank one between
+local function gapBefore(text, above)
+    if above == "" then return "" end
+    local gap = above:sub(-1) == "\n" and "" or "\n"
+    above = "\n" .. above .. gap
+    if text:find("^[ \t\r]*\n") or above:find("\n[ \t\r]*\n$") or above:find("\n%-%-%-[ \t\r]*\n$") then return gap end
+    return gap .. "\n"
+end
+
 --- Get the base directory for vault/central notebook storage
 --- @param features table|nil Plugin features settings (reads from G_reader_settings if nil)
 --- @return string|nil base_dir The base directory path, or nil for sidecar mode
@@ -100,7 +225,8 @@ end
 --- @return string filename The generated filename (e.g. "Dostoevsky — Crime and Punishment.md")
 function Notebook.generateFilename(document_path, doc_props)
     if not doc_props then
-        local doc_settings = DocSettings:open(document_path)
+        -- (of the open book what KOReader has in memory: at its first opening the disk has no title yet)
+        local doc_settings = SafeDocSettings.resolve(document_path)
         doc_props = SafeDocSettings.overlayCustomProps(doc_settings:readSetting("doc_props"), document_path)
     end
 
@@ -133,29 +259,39 @@ end
 --- book_path (nil for a file without one: made by hand, or before front matter)
 --- @param text string the file, or its beginning
 function Notebook.bookIn(text)
-    if text:sub(1, 3) ~= "---" then return nil end
-    local quoted = text:sub(1, 2048):match("\nbook_path:%s*\"(.-)\"\n")
-    if not quoted then return nil end
-    return (quoted:gsub("\\(.)", "%1"))
+    return valueOf((splitFront(text)), "book_path")
 end
 
-local function recordedBookPath(notebook_path)
+-- As much of a file as its front matter takes
+local function headOf(notebook_path)
     local f = io.open(notebook_path, "r")
-    if not f then return nil end
-    local head = f:read(2048) or ""
+    if not f then return "" end
+    local head = f:read(4096) or ""
     f:close()
-    return Notebook.bookIn(head)
+    return head
 end
+
+local function recordedBookPath(notebook_path) return Notebook.bookIn(headOf(notebook_path)) end
 
 --- Whether the file at a generated name may serve this book: created for it,
 --- for a book no longer at its recorded place (moved or re-added, its link
---- lost with the sidecar), or made by hand. Another book still at its recorded
---- path keeps its file: two editions with one author and title used to share
---- one notebook, and Delete Notebook on either removed both.
+--- lost with the sidecar), or made by hand. Another book keeps its file: one that
+--- is still at that path, and one that was moved since and is linked to it. Two
+--- editions with one author and title used to share one notebook, and Delete
+--- Notebook on either removed both.
 local function fileServes(notebook_path, document_path)
     local recorded = recordedBookPath(notebook_path)
-    if not recorded or recorded == document_path then return true end
-    return lfs.attributes(recorded, "mode") == nil
+    if recorded == document_path then return true end
+    local filename = notebook_path:match("[^/]+$")
+    for path, entry in pairs(G_reader_settings:readSetting("koassistant_notebook_index", {})) do
+        -- (the path in the file can be another device's, where devices share a folder of notebooks)
+        if path ~= document_path and path ~= recorded and type(entry) == "table" and entry.filename == filename
+                and (lfs.attributes(path, "mode") ~= nil
+                    or require("koassistant.books.folder_settings").mayBeOut(path)) then
+            return false
+        end
+    end
+    return not recorded or lfs.attributes(recorded, "mode") == nil
 end
 
 --- The next free name beside a taken one: "stem (2).md", "stem (3).md", ...
@@ -182,6 +318,43 @@ local function linkedFilename(document_path, settings)
     return nil
 end
 
+-- Link a book to its file in the folder: with the book, whose settings travel with it, and in the
+-- list of notebooks (the caller writes KOReader's settings, which have that, to the disk).
+-- @return boolean whether one of the two did not say so yet
+local function link(document_path, filename)
+    local settings, is_new = SafeDocSettings.resolve(document_path), false
+    local ref = settings:readSetting("koassistant_notebook_ref")
+    if not ref or ref.filename ~= filename then
+        settings:saveSetting("koassistant_notebook_ref", { filename = filename, created = os.time() })
+        settings:flush()
+        is_new = true
+    end
+    local index = G_reader_settings:readSetting("koassistant_notebook_index", {})
+    if not index[document_path] or index[document_path].filename ~= filename then
+        local attr = lfs.attributes(Notebook.getBaseDir() .. "/" .. filename) or {}
+        index[document_path] = { filename = filename, size = attr.size, modified = attr.modification }
+        G_reader_settings:saveSetting("koassistant_notebook_index", index)
+        is_new = true
+    end
+    return is_new
+end
+
+-- Where a book's notebook is in a folder of notebooks: the file it is linked to. A book without a
+-- link has the one with the name it would get now, and so has a book whose file is not there any
+-- more, where the reader gave it that name (after a title was corrected)
+-- @param linked string|nil the name of the file it is linked to
+local function fileIn(base_dir, document_path, linked)
+    if linked and (lfs.attributes(base_dir .. "/" .. linked, "mode") == "file"
+            or lfs.attributes(base_dir, "mode") ~= "directory") then
+        return base_dir .. "/" .. linked
+    end
+    local path = base_dir .. "/" .. Notebook.generateFilename(document_path)
+    if linked and not (lfs.attributes(path, "mode") == "file" and fileServes(path, document_path)) then
+        return base_dir .. "/" .. linked
+    end
+    return path
+end
+
 --- Whether the file getPath names is this book's: always in sidecar mode and
 --- for a linked book; a book without a link owns the file at its generated
 --- name only when that file serves it (see fileServes)
@@ -199,7 +372,7 @@ end
 --- @return string frontmatter The YAML frontmatter block including trailing newline
 function Notebook.generateFrontmatter(document_path, doc_props)
     if not doc_props then
-        local doc_settings = DocSettings:open(document_path)
+        local doc_settings = SafeDocSettings.resolve(document_path)
         doc_props = SafeDocSettings.overlayCustomProps(doc_settings:readSetting("doc_props"), document_path)
     end
 
@@ -306,14 +479,15 @@ function Notebook.getPath(document_path)
     local base_dir = Notebook.getBaseDir(features)
     if not base_dir then return nil end
 
-    -- The index, then the per-book ref (BookStore facade via SafeDocSettings)
-    local linked = linkedFilename(document_path)
-    if linked then
-        return base_dir .. "/" .. linked
-    end
+    -- (whether the file may be taken is asked where it is: exists, read, create)
+    return fileIn(base_dir, document_path, linkedFilename(document_path))
+end
 
-    -- New notebook: generate filename (collision check happens in create())
-    return base_dir .. "/" .. Notebook.generateFilename(document_path)
+-- In a folder of notebooks: a file that is the book's by its name alone is linked to it.
+-- @return boolean whether that was to be done
+local function settle(document_path)
+    return Notebook.getBaseDir() ~= nil and Notebook.exists(document_path)
+        and link(document_path, Notebook.getPath(document_path):match("[^/]+$"))
 end
 
 --- Get a user-facing error message explaining why getPath() returned nil
@@ -501,7 +675,17 @@ function Notebook.formatEntry(data, page_info, content_format)
     return table.concat(parts, "\n")
 end
 
---- Append entry to notebook file
+-- The last characters of a file ("" where there is none)
+local function endOf(path)
+    local file = io.open(path, "rb")
+    if not file then return "" end
+    file:seek("set", math.max(0, (file:seek("end") or 0) - 200))
+    local text = file:read("*all") or ""
+    file:close()
+    return text
+end
+
+--- Append entry to notebook file, on a line of its own whatever stands above it
 --- Creates sidecar directory if needed
 --- @param notebook_path string Full path to the notebook file
 --- @param entry string Formatted entry text to append
@@ -525,7 +709,7 @@ function Notebook.append(notebook_path, entry)
         return false, "Failed to open: " .. (err or "unknown")
     end
 
-    local wrote = file:write(entry)
+    local wrote = file:write(gapBefore(entry, endOf(notebook_path)) .. entry)
     local closed = file:close()
     if not wrote or not closed then
         logger.err("KOAssistant Notebook: Failed to write the entry (full card?)")
@@ -771,7 +955,7 @@ end
 --- @return string|nil
 function Notebook.stripHeader(content)
     if type(content) ~= "string" then return content end
-    local rest = content:match("^%s*# Notebook: [^\n]*\n%s*%-%-%-[ \t]*\n(.*)$")
+    local rest = content:match("^%s*# Notebook: [^\n]*\n%s*%-%-%-[ \t\r]*\n(.*)$")
         or content:match("^%s*# Notebook: [^\n]*\n(.*)$")
         or content:match("^%s*# Notebook: [^\n]*$") and ""
     if rest == nil then return content end
@@ -819,7 +1003,8 @@ end
 --- Read-driven heal (issue #92): used by heal-on-open and the index rebuilder;
 --- writes the index only when the entry changed (the regular index writers are
 --- not change-detected and would flush settings on every book open).
---- Vault/custom modes are a per-book no-op (covered by scanAndRebuildIndex).
+--- In a folder of notebooks one book at a time is linked to a file that is its by the name; the
+--- rebuilder's look at all of them is scanAndRebuildIndex.
 --- @param document_path string The document file path
 --- @param opts table|nil { no_flush = true } to skip G_reader_settings:flush()
 function Notebook.refreshIndexEntry(document_path, opts)
@@ -830,6 +1015,7 @@ function Notebook.refreshIndexEntry(document_path, opts)
     end
     local features = getFeatures()
     if (features.notebook_save_location or "sidecar") ~= "sidecar" then
+        if not (opts and opts.no_flush) and settle(document_path) then G_reader_settings:flush() end
         return
     end
 
@@ -856,10 +1042,11 @@ function Notebook.refreshIndexEntry(document_path, opts)
 end
 
 --- Create empty notebook with header (and frontmatter in vault mode)
---- In vault mode: generates filename with collision handling, stores DocSettings ref
+--- In vault mode: generates filename with collision handling, links the book to it
 --- @param document_path string The document file path
 --- @return boolean success Whether creation succeeded
 --- @return string|nil error Error message if failed
+--- @return boolean|nil whether a file that was there already is its notebook now
 function Notebook.create(document_path)
     local features = getFeatures()
     local location = features.notebook_save_location or "sidecar"
@@ -885,17 +1072,13 @@ function Notebook.create(document_path)
         -- next free name
         if lfs.attributes(notebook_path, "mode") == "file" then
             if fileServes(notebook_path, document_path) then
-                logger.info("KOAssistant Notebook: Adopting existing notebook:", final_filename)
-                doc_settings:saveSetting("koassistant_notebook_ref", {
-                    filename = final_filename,
-                    created = os.time(),
-                })
-                doc_settings:flush()
-                return true, nil
+                logger.info("KOAssistant Notebook: Adopting existing notebook")
+                link(document_path, final_filename)
+                return true, nil, true
             end
             final_filename = freeName(base_dir, final_filename)
             notebook_path = base_dir .. "/" .. final_filename
-            logger.info("KOAssistant Notebook: name taken by another book, using", final_filename)
+            logger.info("KOAssistant Notebook: name taken by another book")
         end
     end
 
@@ -938,34 +1121,10 @@ function Notebook.create(document_path)
         return false, "Failed to write the new notebook"
     end
 
-    -- Store DocSettings ref for vault mode (travels with book on move)
-    if location ~= "sidecar" and final_filename then
-        doc_settings:saveSetting("koassistant_notebook_ref", {
-            filename = final_filename,
-            created = os.time(),
-        })
-        doc_settings:flush()
-    end
+    if final_filename then link(document_path, final_filename) end
     touched(document_path, "begun")
 
     return true, nil
-end
-
--- A notebook's front matter ("" where it has none), and the rest of its text. A rule with a blank
--- line under it opens none: a notebook whose first lines the reader took out begins with its
--- first entry. The plugin's own has the book's path in it and must not pass for the reader's
--- words: it is found also where somebody typed above it, or behind its first rule. What they
--- typed is part of the rest
-local function splitFront(text)
-    local block, rest = text:match("^%-%-%-[ \t\r]*\n(.-)\n%-%-%-[ \t\r]*\n(.*)$")
-    if block and block:find("^[^\n]*%S") then return text:sub(1, #text - #rest), rest end
-    local whole = "\n" .. text
-    if not whole:find("\nbook_path:", 1, true) then return "", text end
-    local above, lines, below = whole:match("^(.-)(\nbook_path:%s*\"[^\n]*.-)\n%-%-%-[ \t\r]*\n(.*)$")
-    if not above or above:find("\n# Notebook: ", 1, true) then return "", text end
-    local first = above:find("\ntitle:%s*\"") or above:find("\nauthor:%s*\"") or #above + 1
-    local typed = above:sub(2, first - 1):gsub("%-%-%-", "", 1):gsub("([^\n])$", "%1\n")
-    return "---" .. above:sub(first) .. lines .. "\n---\n", typed .. below
 end
 
 --- Strip YAML frontmatter from notebook content
@@ -998,20 +1157,13 @@ function Notebook.resolvePathForLocation(document_path, location, features, inde
     end
     if not base_dir then return nil end
 
-    -- Check index for filename
-    if index_entry and index_entry.filename then
-        return base_dir .. "/" .. index_entry.filename
+    local linked = index_entry and index_entry.filename
+    if not linked then
+        -- The per-book ref (BookStore facade via SafeDocSettings)
+        local ref = SafeDocSettings.resolve(document_path):readSetting("koassistant_notebook_ref")
+        linked = ref and ref.filename
     end
-
-    -- Check the per-book ref (BookStore facade via SafeDocSettings)
-    local doc_settings = SafeDocSettings.resolve(document_path)
-    local ref = doc_settings:readSetting("koassistant_notebook_ref")
-    if ref and ref.filename then
-        return base_dir .. "/" .. ref.filename
-    end
-
-    -- Generate filename
-    return base_dir .. "/" .. Notebook.generateFilename(document_path)
+    return fileIn(base_dir, document_path, linked)
 end
 
 --- Migrate all notebooks from one location to another
@@ -1047,7 +1199,9 @@ function Notebook.migrateAll(from_location, to_location, features)
     local notebooks = {}
     for doc_path, entry in pairs(index) do
         local old_path = Notebook.resolvePathForLocation(doc_path, from_location, features, entry)
-        if old_path then
+        -- (a book that is linked to none, as one whose notebook lies beside it: never another book's)
+        if old_path and (from_location == "sidecar" or old_path:match("[^/]+$") == entry.filename
+                or fileServes(old_path, doc_path)) then
             local file = io.open(old_path, "r")
             if file then
                 local content = file:read("*all")
@@ -1111,12 +1265,11 @@ function Notebook.migrateAll(from_location, to_location, features)
                 end
 
                 -- Prepare content: add frontmatter if not already present
-                local content = nb.content
-                if not content:match("^%-%-%-\n") then
-                    content = Notebook.generateFrontmatter(nb.doc_path, doc_props) .. content
-                end
+                local front, rest = splitFront(nb.content)
+                front = front ~= "" and withBook(front, nb.doc_path)
+                    or Notebook.generateFrontmatter(nb.doc_path, doc_props)
 
-                if writeWhole(new_path, content) then
+                if writeWhole(new_path, front .. rest) then
                     ok = true
                     -- Store DocSettings ref
                     ds:saveSetting("koassistant_notebook_ref", {
@@ -1141,6 +1294,9 @@ function Notebook.migrateAll(from_location, to_location, features)
                 new_entry.filename = new_path:match("([^/]+)$")
             end
             new_index[nb.doc_path] = new_entry
+            -- (the same notebook at another place: what is taken out of it since its last sync still is)
+            require("koassistant.storage.book_sync").notebookMoved(nb.doc_path,
+                from_location ~= "sidecar" and nb.old_path or nil, to_location ~= "sidecar" and new_path or nil)
         else
             failed = failed + 1
             -- Keep old index entry for failed items
@@ -1189,20 +1345,12 @@ function Notebook.keepDeleted(document_path, sidecar_file)
     if lfs.attributes(base_dir .. "/" .. filename, "mode") ~= nil then
         filename = freeName(base_dir, filename)
     end
-    if not content:match("^%-%-%-\n") then
-        content = Notebook.generateFrontmatter(document_path) .. content
-    end
+    local front, rest = splitFront(content)
+    front = front ~= "" and withBook(front, document_path) or Notebook.generateFrontmatter(document_path)
     local kept_path = base_dir .. "/" .. filename
-    if not writeWhole(kept_path, content) then return nil, "write failed" end
+    if not writeWhole(kept_path, front .. rest) then return nil, "write failed" end
     os.remove(sidecar_file)
     return kept_path
-end
-
--- One quoted value of a notebook's front matter (title, author), unescaped
-local function frontValue(head, key)
-    local quoted = head:match("\n" .. key .. ":%s*\"(.-)\"\n")
-    if not quoted or quoted == "" then return nil end
-    return (quoted:gsub("\\(.)", "%1"))
 end
 
 --- The notebooks whose book is not on this device (B756): the files of the
@@ -1227,15 +1375,13 @@ function Notebook.keptNotebooks()
             if filename:match("%.md$") and filename:sub(1, 1) ~= "." and not linked[filename] then
                 local path = dir .. "/" .. filename
                 local attr = lfs.attributes(path)
-                local recorded = attr and attr.mode == "file" and recordedBookPath(path)
+                local front = attr and attr.mode == "file" and splitFront(headOf(path)) or ""
+                local recorded = valueOf(front, "book_path")
                 if recorded and lfs.attributes(recorded, "mode") == nil then
-                    local f = io.open(path, "r")
-                    local head = f and f:read(2048) or ""
-                    if f then f:close() end
                     list[#list + 1] = {
                         path = path, filename = filename, book_path = recorded,
-                        title = frontValue(head, "title") or (filename:gsub("%.md$", "")),
-                        author = frontValue(head, "author"),
+                        title = valueOf(front, "title") or (filename:gsub("%.md$", "")),
+                        author = valueOf(front, "author"),
                         modified = attr.modification, size = attr.size,
                     }
                 end
@@ -1296,6 +1442,12 @@ local function partsOf(text)
     return front, rest:sub(1, #rest - #body), body
 end
 
+-- The three as one text again
+local function compose(front, title, body)
+    local top = front .. (title ~= "" and front:sub(-1) == "-" and "\n" or "") .. title
+    return body == "" and top or top .. gapBefore(body, top) .. body
+end
+
 --- How many characters the lines take that this plugin writes at a notebook's top: what the
 --- reader types belongs behind them.
 function Notebook.topLength(text)
@@ -1304,8 +1456,9 @@ function Notebook.topLength(text)
     return text:sub(1, #top) == top and #require("util").splitToChars(top) or 0
 end
 
--- (never half a file, whatever happens)
+-- (never half a file, whatever happens; and a symbolic link stays one, to a file that is written)
 local function replace(path, text)
+    path = require("ffi/util").realpath(path) or path
     return writeWhole(path .. ".tmp", text) and os.rename(path .. ".tmp", path) or false
 end
 
@@ -1323,12 +1476,18 @@ end
 --   one that only has the name of its notebook (made by hand, or for a book that is gone)
 --   must lose nothing
 local function fileFor(document_path)
-    -- (a link to a file that is gone would be believed before the file that is there)
-    if linkedFilename(document_path) and not Notebook.exists(document_path) then unlink(document_path) end
-    local new = not Notebook.exists(document_path)
-    if new and not Notebook.create(document_path) then return nil end
+    local linked, new = linkedFilename(document_path), not Notebook.exists(document_path)
+    if new then
+        -- (a link to a file that is gone would be believed before the file that is there)
+        if linked then unlink(document_path) end
+        local ok, _err, was_there = Notebook.create(document_path)
+        if not ok then return nil end
+        new = not was_there
+    else
+        settle(document_path)
+    end
     local path = Notebook.getPath(document_path)
-    return path, new, not Notebook.getBaseDir() or linkedFilename(document_path) ~= nil
+    return path, new, not Notebook.getBaseDir() or new or path:match("[^/]+$") == linked
         or recordedBookPath(path) == document_path
 end
 
@@ -1351,17 +1510,14 @@ function Notebook.bring(document_path, text, merge, before)
     local their_front, their_title, theirs = partsOf(text)
     -- The front matter is this device's, for the path in it. A notebook that is new
     -- here takes the other lines of the backup's: a reader's own properties
-    if new and front ~= "" and their_front ~= "" then
-        front = their_front:gsub("\nbook_path:[^\n]*", function()
-            return "\nbook_path: " .. yamlQuote(document_path)
-        end, 1)
-    end
+    if new and front ~= "" and their_front ~= "" then front = their_front end
+    if front ~= "" then front = withBook(front, document_path) end
     if (merge or not is_own) and mine:find("%S") then
         theirs = require("koassistant.chat.notebook_join").join(mine, theirs)
     else
         title = their_title
     end
-    local out = front .. title .. theirs
+    local out = compose(front, title, theirs)
     if out ~= here and not replace(path, out) then return false end
     touched(document_path)
     noteStats(document_path)
@@ -1399,6 +1555,7 @@ function Notebook.textOf(document_path)
             and lfs.attributes(features.notebook_custom_path or "", "mode") ~= "directory" then
         return nil, "no_notebook_folder"
     end
+    settle(document_path)
     if not Notebook.exists(document_path) then return nil end
     local text = wholeText(Notebook.getPath(document_path))
     if not text then return nil, "unreadable_here" end
@@ -1408,17 +1565,26 @@ function Notebook.textOf(document_path)
 end
 
 --- Write into a book's notebook what `textOf` gave on another device. A book without one gets it.
---- @return boolean whether it is there
-function Notebook.setText(document_path, body)
-    local path, _new, is_own = fileFor(document_path)
+--- @param seen string|nil what `textOf` gave here before the two became one (nil = there was none).
+---   Where the file says something else, that is in neither: it stays too
+--- @return boolean whether it is there; boolean whether the file has more than `body` now
+function Notebook.setText(document_path, body, seen)
+    local path, new = fileFor(document_path)
     local here = path and wholeText(path)
-    if not here then return false end
+    if not here then return false, false end
     local front, title, mine = partsOf(here)
-    if not is_own then body = require("koassistant.chat.notebook_join").join(mine, body) end
-    if body ~= mine and not replace(path, front .. title .. body) then return false end
+    local has_more = not new and mine ~= (seen or "")
+    if has_more then
+        local NotebookJoin = require("koassistant.chat.notebook_join")
+        body = NotebookJoin.join(mine, body, seen and NotebookJoin.prints(seen))
+    end
+    if body ~= mine then
+        if front ~= "" then front = withBook(front, document_path) end
+        if not replace(path, compose(front, title, body)) then return false, false end
+    end
     touched(document_path)
     noteStats(document_path)
-    return true
+    return true, has_more
 end
 
 --- Whether a book's notebook is open to be edited, in our editor or in KOReader's: Save writes
@@ -1485,28 +1651,24 @@ function Notebook.scanAndRebuildIndex(base_dir)
     if not dir_attr or dir_attr.mode ~= "directory" then return 0 end
 
     local index = G_reader_settings:readSetting("koassistant_notebook_index", {})
-    local count = 0
+    local count, linked = 0, {}
+    for _doc, entry in pairs(index) do
+        if type(entry) == "table" and entry.filename then linked[entry.filename] = true end
+    end
 
     for filename in lfs.dir(base_dir) do
-        if filename:match("%.md$") then
+        -- (a dot file is none of ours; one that a book is linked to is that book's, whatever path is in it)
+        if filename:match("%.md$") and filename:sub(1, 1) ~= "." and not linked[filename] then
             local filepath = base_dir .. "/" .. filename
             local attr = lfs.attributes(filepath)
-            if attr and attr.mode == "file" then
-                -- Read first 1KB to extract frontmatter book_path
-                local file = io.open(filepath, "r")
-                if file then
-                    local header = file:read(1024)
-                    file:close()
-                    local book_path = header and header:match('book_path:%s*"([^"]*)"')
-                    if book_path and not index[book_path] then
-                        index[book_path] = {
-                            modified = attr.modification,
-                            size = attr.size,
-                            filename = filename,
-                        }
-                        count = count + 1
-                    end
-                end
+            local book_path = attr and attr.mode == "file" and recordedBookPath(filepath)
+            if book_path and not index[book_path] then
+                index[book_path] = {
+                    modified = attr.modification,
+                    size = attr.size,
+                    filename = filename,
+                }
+                count = count + 1
             end
         end
     end
