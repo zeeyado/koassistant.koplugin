@@ -380,7 +380,7 @@ TestRunner:test("the menu of a book that shows a guide: open it, bring it to the
             TestRunner:assertTrue(ui:top().title:find("Showing everything: spoiler protection is off for this book.", 1, true) ~= nil,
                 "the menu is back and says so")
             TestRunner:assertTrue(ui:has("Spoiler protection: Off ▾"), "and the row names the new state")
-            TestRunner:assertFalse(ui:has('Show it up to my page (through "One: The Pilot")'), "nothing to bring to the page while everything is shown")
+            TestRunner:assertFalse(ui:has('Show it up to my position (through "One: The Pilot")'), "nothing to bring to the page while everything is shown")
             ui:tap("Spoiler protection: Off ▾")
             plugin.posture = "track" -- and On again
             asked.on_close()
@@ -409,14 +409,14 @@ TestRunner:test("the menu of a book that shows a guide: open it, bring it to the
         -- the reader is three chapters on (a jump): the menu offers to bring the guide along
         doc.page = #CUTS
         UI.menu(plugin, BOOK)
-        TestRunner:assertTrue(ui:has('Show it up to my page (through "Three: The Ferryman")'), "the row names the chapter")
-        ui:tap('Show it up to my page (through "Three: The Ferryman")')
+        TestRunner:assertTrue(ui:has('Show it up to my position (through "Three: The Ferryman")'), "the row names the chapter")
+        ui:tap('Show it up to my position (through "Three: The Ferryman")')
         TestRunner:assertEqual(Import.record(BOOK).shown, 3, "shown up to the page")
         TestRunner:assertEqual(plugin.opened, 1, "and opened there")
         -- and back
         doc.page = pageOfPart(3)
         UI.menu(plugin, BOOK)
-        TestRunner:assertTrue(ui:has('Show it only up to my page (through "One: The Pilot")'), "going back is worded as less")
+        TestRunner:assertTrue(ui:has('Show it only up to my position (through "One: The Pilot")'), "going back is worded as less")
 
         ui:tap("Remove story guide…")
         TestRunner:assertTrue(ui:top().text:find("Nothing you made is deleted", 1, true) ~= nil, "Remove asks first, and says what stays")

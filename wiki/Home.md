@@ -15,8 +15,8 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 - [Contexts and Chat](Contexts-and-Chat): highlight, book, library and general chats, the Chat/Action window and the chips row.
 - [Chat Windows](Chat-Windows): the response viewer, the minimal popup, view modes, sources and reasoning.
 - [Select from Page Image](Select-from-Page-Image): looking up, translating or asking about what you cannot select: a diagram, a table, a formula, a word on a scanned page.
-- [Using X-Ray](Using-X-Ray): the browsable guide to a book, checkpoints, marks in the text, versions.
-- [Book Groups and Series](Book-Groups-and-Series): series and projects, one X-Ray for a whole series, carried entries, linking and AI merges.
+- [Using X-Ray](Using-X-Ray): the browsable guide to a book, checkpoints, underlined names in the text, versions.
+- [Book Groups and Series](Book-Groups-and-Series): series and projects, one X-Ray for a whole series, entries from other books, linking and AI merges.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recap, summaries, analysis, book information, notes, quizzes.
 - [Types of Text](Types-of-Text): telling KOAssistant that a text is a paper, an article, a manual or a textbook, and what follows from it.
 - [Spoiler Protection](Spoiler-Protection): keeping the AI behind your reading position.

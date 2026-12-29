@@ -234,7 +234,7 @@ TestRunner:test("root counts, no category for carried-only kinds, the carried ro
     TestRunner:assertEqual(rowByText(items, "Cast").mandatory, "2")
     TestRunner:assertEqual(rowByText(items, "World").mandatory, "1")
     TestRunner:assertEqual(rowByText(items, "Lexicon"), nil, "this book has no terms of its own")
-    TestRunner:assertEqual(rowByText(items, "Carried from earlier books").mandatory, "6")
+    TestRunner:assertEqual(rowByText(items, "From earlier books").mandatory, "6")
 end)
 
 TestRunner:test("a category page lists this book's own entries only", function()
@@ -256,7 +256,7 @@ TestRunner:test("root rows count both and a carried-only category appears", func
     TestRunner:assertEqual(rowByText(items, "World").mandatory, "1 + 1")
     TestRunner:assertEqual(rowByText(items, "Lexicon").mandatory, "0 + 1", "carried terms show though this book has none yet")
     TestRunner:assertEqual(rowByText(items, "Current State").mandatory, "", "the status block is untouched")
-    TestRunner:assertEqual(rowByText(items, "Carried from earlier books").mandatory, "6", "the carried list stays")
+    TestRunner:assertEqual(rowByText(items, "From earlier books").mandatory, "6", "the carried list stays")
 end)
 
 TestRunner:test("a category page: own entries, the header, then carried entries by name", function()
@@ -359,7 +359,7 @@ TestRunner:test("nothing set is the dial on: in their categories, and the carrie
     local b = browser()
     local items = b:buildCategoryItems()
     TestRunner:assertEqual(rowByText(items, "Cast").mandatory, "2 + 3", "the default counts both")
-    TestRunner:assertEqual(rowByText(items, "Carried from earlier books").mandatory, "6", "and keeps the list")
+    TestRunner:assertEqual(rowByText(items, "From earlier books").mandatory, "6", "and keeps the list")
     b:showCategoryItems(categoryOf(b, "characters"))
     TestRunner:assertEqual(b.menu.title, "Cast (2 + 3)")
 end)
@@ -580,8 +580,8 @@ TestRunner:test("the search's results: this book's entries and the carried ones,
         TestRunner:assertEqual(tove.list_row.beside, "Netmender")
         TestRunner:assertEqual(tove.list_row.right, "Book 1", "a carried entry's book, as the carried lists name it")
         TestRunner:assertEqual(tove.list_row.detail(), "Mended the nets.")
-        TestRunner:assertEqual(rowByText(items, "Add \"nets\" as an alias…").list_row, nil, "the page's other rows are plain")
-        TestRunner:assertEqual(rowByText(items, "Carried from earlier books").list_row.heading, true,
+        TestRunner:assertEqual(rowByText(items, "Add \"nets\" as another name…").list_row, nil, "the page's other rows are plain")
+        TestRunner:assertEqual(rowByText(items, "From earlier books").list_row.heading, true,
             "the carried group's heading is one among described rows")
         TestRunner:assertEqual(b.menu.items_per_page, 11, "a described page: as many rows as two lines allow")
         TestRunner:assertEqual(b._lines_page, true)
@@ -591,7 +591,7 @@ TestRunner:test("the search's results: this book's entries and the carried ones,
         local b2 = browser(data)
         local _title, by_alias = b2:_searchResultsPage("mender")
         local tove2 = rowByText(by_alias, "Tove")
-        TestRunner:assertEqual(tove2.list_row.right, "Book 1 (alias)")
+        TestRunner:assertEqual(tove2.list_row.right, "Book 1 (other name)")
         TestRunner:assertEqual(tove2.list_row.detail(), "Mended the nets.")
     end)
     ListRows.perPage = saved_per_page
@@ -610,7 +610,7 @@ TestRunner:test("the search's results, names alone: the rows and the page they w
     TestRunner:assertEqual(abel.mandatory, "Cast (desc.)")
     TestRunner:assertEqual(tove.list_row, nil)
     TestRunner:assertEqual(tove.mandatory, "Volume One", "the source's title, fitted")
-    local heading = rowByText(items, "Carried from earlier books")
+    local heading = rowByText(items, "From earlier books")
     TestRunner:assertEqual(heading.list_row, nil, "the group's heading is the bold row it was")
     TestRunner:assertEqual(heading.bold, true)
     TestRunner:assertEqual(b.menu.items_per_page, nil, "no display stated")
@@ -658,7 +658,7 @@ TestRunner:test("it opens on category rows; All is the flat page", function()
     dial, group_kind = "list", "series"
     local b = browser()
     b:showDormantList()
-    TestRunner:assertEqual(b.menu.title, "Carried from earlier books (6)")
+    TestRunner:assertEqual(b.menu.title, "From earlier books (6)")
     TestRunner:assertEqual(texts(b.menu.item_table), "AI merge…|All|Cast|World|Lexicon|Other",
         "the list's own tool row, then the kinds")
     TestRunner:assertEqual(rowByText(b.menu.item_table, "Cast").mandatory, "3")
@@ -692,7 +692,7 @@ TestRunner:test("a carried entry's page ends on the back button, then the arrows
     end })
     b:showDormantList({ flat = true })
     rowByText(b.menu.item_table, "Tove").callback()
-    TestRunner:assertEqual(shown.title, "Carried entries · 3 of 6")
+    TestRunner:assertEqual(shown.title, "From earlier books · 3 of 6")
     TestRunner:assertEqual(shown.text:match("^Tove[^\n]*"), "Tove (Netmender)", "the name and role head the page")
     TestRunner:assertTrue(shown.text:find("Not seen in this book yet. It is linked on its own when an update names it.", 1, true) ~= nil,
         "and its place in this book closes it: " .. shown.text)
@@ -715,7 +715,7 @@ TestRunner:test("a carried entry's page ends on the back button, then the arrows
     last = shown.buttons_table[#shown.buttons_table]
     TestRunner:assertEqual(#last, 1)
     TestRunner:assertEqual(last[1].text, "←")
-    TestRunner:assertEqual(shown.title, "Carried entries")
+    TestRunner:assertEqual(shown.title, "From earlier books")
     TestRunner:assertTrue(shown.full_page.prev == nil and shown.full_page.next == nil)
 end)
 
@@ -726,7 +726,7 @@ TestRunner:test("a single kind opens flat, as before", function()
     local b = browser(data)
     b:showDormantList()
     TestRunner:assertEqual(texts(b.menu.item_table), "AI merge…|brandt|Tove", "under the list's tool row")
-    TestRunner:assertEqual(b.menu.title, "Carried from earlier books (2)")
+    TestRunner:assertEqual(b.menu.title, "From earlier books (2)")
 end)
 
 TestRunner:test("after an edit the page on screen and the pages under it are rebuilt", function()
@@ -745,7 +745,7 @@ TestRunner:test("after an edit the page on screen and the pages under it are reb
     b:navigateBack()
     TestRunner:assertEqual(rowByText(b.menu.item_table, "Cast").mandatory, "2", "the category rows under it")
     TestRunner:assertEqual(rowByText(b.menu.item_table, "All").mandatory, "5")
-    TestRunner:assertEqual(b.menu.title, "Carried from earlier books (5)")
+    TestRunner:assertEqual(b.menu.title, "From earlier books (5)")
 end)
 
 TestRunner:test("a page left with nothing pops back", function()
@@ -815,20 +815,20 @@ TestRunner:test("its label is the list's title with the count, and nothing carri
     ActionCache.parsedXrayFor = function() return { data = data } end
     local ok, err = pcall(function()
         group_kind = "series"
-        TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "Carried from earlier books (6)")
-        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "Carried from earlier books (4)",
+        TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "From earlier books (6)")
+        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "From earlier books (4)",
             "a count the caller holds")
         group_kind = "project"
-        TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "Carried from group (6)")
-        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "Carried from group (4)")
+        TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "From the group (6)")
+        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "From the group (4)")
         -- in a series and a project they are from both: neither "earlier" nor one group
         for _idx, kinds in ipairs({ { "series", "project" }, { "project", "series" } }) do
             group_kind, second_kind = kinds[1], kinds[2]
-            TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "Carried from other books (6)", kinds[1] .. " first")
-            TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub"), "Carried from other books")
+            TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "From other books (6)", kinds[1] .. " first")
+            TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub"), "From other books")
         end
         group_kind, second_kind = "series", "plain"
-        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "Carried from earlier books (4)",
+        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "From earlier books (4)",
             "a plain list beside the series says nothing")
         second_kind = nil
         data[XrayParser.DORMANT_KEY] = {}
@@ -842,7 +842,7 @@ TestRunner:test("its label is the list's title with the count, and nothing carri
         TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub", '{"characters": []}'), nil)
         TestRunner:assertEqual(parses, 0, "no carried list in the text: no parse")
         TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub", '{"__dormant": [{"name": "x"}]}'),
-            "Carried from earlier books (6)", "a text with one is counted from the parsed X-Ray")
+            "From earlier books (6)", "a text with one is counted from the parsed X-Ray")
     end)
     ActionCache.parsedXrayFor = saved_parsed
     group_kind, second_kind = "series", nil
@@ -867,12 +867,12 @@ TestRunner:test("a browser opened from that row lands on the carried list; anoth
         local b = setmetatable({}, { __index = XrayBrowser })
         XrayBrowser._pending_navigate_to = { book_file = "/b/vol3.epub", carried_list = true }
         b:show(xray(), meta, nil)
-        TestRunner:assertEqual(opened.title, "Carried from earlier books (6)", "the list is on screen")
+        TestRunner:assertEqual(opened.title, "From earlier books (6)", "the list is on screen")
         TestRunner:assertEqual(XrayBrowser._pending_navigate_to, nil, "the landing is used once")
         XrayBrowser._pending_navigate_to = { book_file = "/b/other.epub", carried_list = true }
         b = setmetatable({}, { __index = XrayBrowser })
         b:show(xray(), meta, nil)
-        TestRunner:assertTrue(opened.title ~= "Carried from earlier books (6)", "the root, not the list")
+        TestRunner:assertTrue(opened.title ~= "From earlier books (6)", "the root, not the list")
         TestRunner:assertEqual(#b.nav_stack, 0, "nothing was pushed")
     end)
     rawset(Menu, "new", saved_new)
@@ -939,8 +939,8 @@ TestRunner:test("the list's top page: the review with its count when names look 
     dial, group_kind, never_pairs = "list", "series", {}
     local b = browser(driftXray())
     b:showDormantList()
-    TestRunner:assertEqual(texts(b.menu.item_table), "Possible matches|AI merge…|All|Cast|World")
-    TestRunner:assertEqual(rowByText(b.menu.item_table, "Possible matches").mandatory, "2")
+    TestRunner:assertEqual(texts(b.menu.item_table), "Possibly the same|AI merge…|All|Cast|World")
+    TestRunner:assertEqual(rowByText(b.menu.item_table, "Possibly the same").mandatory, "2")
     TestRunner:assertTrue(rowByText(b.menu.item_table, "AI merge…").separator, "a line under the tools")
     b = browser(driftXray())
     b:showDormantList({ flat = true })
@@ -951,10 +951,10 @@ TestRunner:test("the review lists each pair once: with this book's entries first
     never_pairs = {}
     local b = browser(driftXray())
     b:showDormantList()
-    rowByText(b.menu.item_table, "Possible matches").callback()
-    TestRunner:assertEqual(b.menu.title, "Possible matches (2)")
+    rowByText(b.menu.item_table, "Possibly the same").callback()
+    TestRunner:assertEqual(b.menu.title, "Possibly the same (2)")
     TestRunner:assertEqual(texts(b.menu.item_table),
-        "With this book's entries (1)|Jory Pell ↔ Jory|Between carried entries (1)|Dorrit ↔ Dorrit Hale")
+        "With this book's entries (1)|Jory Pell ↔ Jory|Between entries from other books (1)|Dorrit ↔ Dorrit Hale")
     TestRunner:assertEqual(b.menu.item_table[2].mandatory, "contained name")
     TestRunner:assertEqual(#b.nav_stack, 2, "a page under the carried list")
 end)
@@ -964,23 +964,23 @@ TestRunner:test("a pair shows both sides and where each is from; Link joins a ca
     withDialogs(function(shown)
         local b = committing(browser(driftXray()))
         b:showDormantList()
-        rowByText(b.menu.item_table, "Possible matches").callback()
+        rowByText(b.menu.item_table, "Possibly the same").callback()
         rowByText(b.menu.item_table, "Jory Pell ↔ Jory").callback()
         local d = shown[#shown]
         TestRunner:assertEqual(d.title, "Cast: contained name\n\n"
-            .. "Jory Pell (carried from Volume Two): Keeps the toll chain.\n\n"
+            .. "Jory Pell (from Volume Two): Keeps the toll chain.\n\n"
             .. "Jory (this book): Drives the cart.")
         TestRunner:assertEqual(buttonTexts(d),
-            "Full descriptions…|Link \"Jory Pell\" to \"Jory\"|Never suggest this pair")
+            "Full descriptions…|Link \"Jory Pell\" to \"Jory\"|Not the same")
         button(d, "Link \"Jory Pell\" to \"Jory\"").callback()
-        TestRunner:assertEqual(b.committed, "Linked \"Jory Pell\" to \"Jory\". Its carried history now shows there.")
+        TestRunner:assertEqual(b.committed, "Linked. The entry now has what other books say.")
         local jory = b.xray_data.characters[1]
         TestRunner:assertEqual(jory.aliases[1], "Jory Pell", "the earlier name is an alias now")
         TestRunner:assertEqual(jory.background[1].source .. ": " .. jory.background[1].text,
             "Volume Two: Keeps the toll chain.", "and that book's text is its line")
         TestRunner:assertEqual(#b.xray_data[XrayParser.DORMANT_KEY], 3, "the row left the carried list")
-        TestRunner:assertEqual(b.menu.title, "Possible matches (1)", "the review is redrawn")
-        TestRunner:assertEqual(texts(b.menu.item_table), "Between carried entries (1)|Dorrit ↔ Dorrit Hale")
+        TestRunner:assertEqual(b.menu.title, "Possibly the same (1)", "the review is redrawn")
+        TestRunner:assertEqual(texts(b.menu.item_table), "Between entries from other books (1)|Dorrit ↔ Dorrit Hale")
     end)
 end)
 
@@ -989,18 +989,18 @@ TestRunner:test("Link joins two carried rows into one; with nothing left the rev
     withDialogs(function(shown)
         local b = committing(browser(driftXray()))
         b:showDormantList()
-        TestRunner:assertEqual(rowByText(b.menu.item_table, "Possible matches").mandatory, "1")
-        rowByText(b.menu.item_table, "Possible matches").callback()
+        TestRunner:assertEqual(rowByText(b.menu.item_table, "Possibly the same").mandatory, "1")
+        rowByText(b.menu.item_table, "Possibly the same").callback()
         rowByText(b.menu.item_table, "Dorrit ↔ Dorrit Hale").callback()
         local d = shown[#shown]
         TestRunner:assertEqual(d.title, "Cast: contained name\n\n"
-            .. "Dorrit (carried from Volume One): Kept the inn.\n\n"
-            .. "Dorrit Hale (carried from Volume Two): Keeps the ferry inn.")
+            .. "Dorrit (from Volume One): Kept the inn.\n\n"
+            .. "Dorrit Hale (from Volume Two): Keeps the ferry inn.")
         button(d, "Link \"Dorrit\" and \"Dorrit Hale\"").callback()
-        TestRunner:assertEqual(b.committed, "Linked \"Dorrit\" and \"Dorrit Hale\". They are one carried entry now.")
+        TestRunner:assertEqual(b.committed, "Linked. They are one entry now.")
         local ledger = b.xray_data[XrayParser.DORMANT_KEY]
         TestRunner:assertEqual(#ledger, 3, "one row for the two")
-        TestRunner:assertEqual(b.menu.title, "Carried from earlier books (3)", "back on the list, recounted")
+        TestRunner:assertEqual(b.menu.title, "From earlier books (3)", "back on the list, recounted")
         TestRunner:assertEqual(texts(b.menu.item_table), "AI merge…|All|Cast|World", "the review's row is gone")
         TestRunner:assertEqual(#b.nav_stack, 1)
     end)
@@ -1013,19 +1013,19 @@ TestRunner:test("Never is asked once, remembered on the book's never-merge list,
     withDialogs(function(shown)
         local b = committing(browser(driftXray()))
         b:showDormantList()
-        rowByText(b.menu.item_table, "Possible matches").callback()
+        rowByText(b.menu.item_table, "Possibly the same").callback()
         rowByText(b.menu.item_table, "Jory Pell ↔ Jory").callback()
-        button(shown[#shown], "Never suggest this pair").callback()
-        TestRunner:assertEqual(confirm.text, "Never suggest \"Jory Pell\" and \"Jory\" as a match?\n\n"
-            .. "This is remembered for this book. To undo it, open \"Find duplicate entities…\" and tap \"Never-merge pairs\".")
+        button(shown[#shown], "Not the same").callback()
+        TestRunner:assertEqual(confirm.text, "\"Jory Pell\" and \"Jory\" are not the same?\n\n"
+            .. "They are not suggested again in this book. To undo it, open \"Find duplicates…\" and tap \"Pairs marked not the same\".")
         TestRunner:assertEqual(#never_pairs, 0, "nothing is stored before the answer")
-        TestRunner:assertEqual(b.menu.title, "Possible matches (2)")
+        TestRunner:assertEqual(b.menu.title, "Possibly the same (2)")
         confirm.ok_callback()
         TestRunner:assertEqual(never_pairs[1][1] .. "|" .. never_pairs[1][2], "Jory Pell|Jory")
-        TestRunner:assertEqual(b.menu.title, "Possible matches (1)")
+        TestRunner:assertEqual(b.menu.title, "Possibly the same (1)")
         TestRunner:assertEqual(#b.xray_data[XrayParser.DORMANT_KEY], 4, "the carried list itself is untouched")
         b:navigateBack()
-        TestRunner:assertEqual(rowByText(b.menu.item_table, "Possible matches").mandatory, "1", "the list's count follows")
+        TestRunner:assertEqual(rowByText(b.menu.item_table, "Possibly the same").mandatory, "1", "the list's count follows")
     end)
 end)
 
@@ -1043,20 +1043,20 @@ TestRunner:test("Never for an entry that took the row over in an update: the que
     withDialogs(function(shown)
         local b = committing(browser(data))
         b:showDormantList()
-        rowByText(b.menu.item_table, "Possible matches").callback()
+        rowByText(b.menu.item_table, "Possibly the same").callback()
         rowByText(b.menu.item_table, "Jory Pell ↔ Jory").callback()
         TestRunner:assertEqual(#data.characters[1].background, 2, "opening the pair changes nothing")
-        button(shown[#shown], "Never suggest this pair").callback()
-        TestRunner:assertTrue(confirm.text:find("\n\n\"Jory\" already has names or history from \"Jory Pell\". "
+        button(shown[#shown], "Not the same").callback()
+        TestRunner:assertTrue(confirm.text:find("\n\n\"Jory\" already has names or lines from \"Jory Pell\". "
             .. "They are taken off again.", 1, true) ~= nil, confirm.text)
         confirm.ok_callback()
         local jory = b.xray_data.characters[1]
         TestRunner:assertEqual(table.concat(jory.aliases, "|"), "the carter")
         TestRunner:assertEqual(#jory.background, 1)
         TestRunner:assertEqual(jory.background[1].text, "Swept the stable.")
-        TestRunner:assertEqual(b.committed, "\"Jory Pell\" and \"Jory\" will stay separate")
+        TestRunner:assertEqual(b.committed, "Remembered: they are not the same")
         TestRunner:assertEqual(#b.xray_data[XrayParser.DORMANT_KEY], 4, "the row stays carried")
-        TestRunner:assertEqual(b.menu.title, "Possible matches (1)", "and the pair leaves the review")
+        TestRunner:assertEqual(b.menu.title, "Possibly the same (1)", "and the pair leaves the review")
     end)
 end)
 
@@ -1081,13 +1081,13 @@ TestRunner:test("Full descriptions shows both entries whole", function()
     local ok, err = pcall(withDialogs, function(shown)
         local b = browser(driftXray())
         b:showDormantList()
-        rowByText(b.menu.item_table, "Possible matches").callback()
+        rowByText(b.menu.item_table, "Possibly the same").callback()
         rowByText(b.menu.item_table, "Dorrit ↔ Dorrit Hale").callback()
         button(shown[#shown], "Full descriptions…").callback()
         TestRunner:assertEqual(viewer.title, "Dorrit ↔ Dorrit Hale")
-        TestRunner:assertEqual(viewer.text, "Dorrit\n\nCarried from: Volume One\n\nKept the inn."
+        TestRunner:assertEqual(viewer.text, "Dorrit\n\nFrom: Volume One\n\nKept the inn."
             .. "\n\n――――――――\n\n"
-            .. "Dorrit Hale (Innkeeper)\n\nCarried from: Volume Two\n\nKeeps the ferry inn.")
+            .. "Dorrit Hale (Innkeeper)\n\nFrom: Volume Two\n\nKeeps the ferry inn.")
     end)
     TextViewer.new = saved_new
     if not ok then error(err, 0) end
@@ -1119,7 +1119,7 @@ print("  [" .. "project groups" .. "]")
 TestRunner:test("a project has no earlier books: its own wording, titles as sources", function()
     dial, group_kind = "categories", "project"
     local b = browser()
-    TestRunner:assertTrue(rowByText(b:buildCategoryItems(), "Carried from group") ~= nil)
+    TestRunner:assertTrue(rowByText(b:buildCategoryItems(), "From the group") ~= nil)
     b:showCategoryItems(categoryOf(b, "characters"))
     TestRunner:assertEqual(b.menu.item_table[3].text, "From the group (3)")
     TestRunner:assertEqual(b.menu.item_table[6].list_row.right(), "Volume One", "no book numbers without an order")
@@ -1158,7 +1158,7 @@ TestRunner:test("in a series and a project: other books, over a category's rows 
 end)
 
 print("")
-print("  [" .. "Move back to carried list: entries added by hand only (B534)" .. "]")
+print("  [" .. "Move back to entries from other books: entries added by hand only (B534)" .. "]")
 
 TestRunner:test("history from another book is not enough; the hand-added record is", function()
     local saved_promoted = ActionCache.getPromotedStubs

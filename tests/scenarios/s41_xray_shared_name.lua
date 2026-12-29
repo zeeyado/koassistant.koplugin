@@ -20,7 +20,7 @@ names otherwise.
   5. A place and a term of one name are one thing: one card, a line that leads
      to the other listing's card and back, and a tap that opens the entry.
   6. A name that one entry alone has: the card as ever.
-  7. "Exact hits open: Full entry": the question comes at once.
+  7. "Open entries as: The entry's page": the question comes at once.
   8. A panel too small for three: as many as stand on its one page, and the
      line that counts the others; the popup, which grows, has all three.
   9. The name inside a text of ours, an entry's page in the X-Ray: a link, as
@@ -28,7 +28,7 @@ names otherwise.
      the X-Ray's order whatever the book's last pages say, whoever the page's
      entry is connected with first; a tap on one opens that one's page with
      the way back, a tap on the line above them asks which; a thing listed
-     twice is a link to its card; "Full entry": the question at once.
+     twice is a link to its card; "The entry's page": the question at once.
  10. A name the reader gave somebody themselves (Add name, on an entry's
      page) counts as the X-Ray's own do: with it two have the name, and the
      card of both opens in the book and inside the X-Ray's pages alike. Who
@@ -301,7 +301,7 @@ end
 -- 6. A name of one alone
 set({ xray_card_style = "footnote" })
 open("Tobias Venn")
-S.check(said():find("^Tobias Venn") ~= nil and said():find("Tap for the full entry", 1, true) ~= nil
+S.check(said():find("^Tobias Venn") ~= nil and said():find("Tap for the entry's page", 1, true) ~= nil
     and said():find("one of these", 1, true) == nil, "a name that one of them alone has: his card (" .. said() .. ")")
 touch("Rows the ferry")
 S.check(opens("Tobias Venn"), "and a tap opens his page")
@@ -309,7 +309,7 @@ S.check(opens("Tobias Venn"), "and a tap opens his page")
 -- 7. No card first
 set({ xray_card_landing = false })
 open("the Keeper")
-S.check((asked() or ""):find("^Ilse Marrow") ~= nil, "Full entry: the question at once, the same order (" .. tostring(asked()) .. ")")
+S.check((asked() or ""):find("^Ilse Marrow") ~= nil, "The entry's page: the question at once, the same order (" .. tostring(asked()) .. ")")
 set({ xray_card_landing = "nil" })
 
 -- 8. No room for three
@@ -427,7 +427,7 @@ do
     w = housePage()
     tapName(w, "Keeper")
     S.check((asked() or ""):find("^Nan Orrel.* | Tobias Venn.* | Ilse Marrow") ~= nil,
-        "Full entry: the question at once, the same order (" .. tostring(asked()) .. ")")
+        "The entry's page: the question at once, the same order (" .. tostring(asked()) .. ")")
     local row
     for _j, text in ipairs(S.texts(S.top())) do if text:find("^Tobias Venn") then row = text end end
     if row then S.tap(row) end
@@ -482,7 +482,7 @@ do
     tapName(w, "Orrin")
     local both = asked() or ""
     S.check(both:find("Orrin", 1, true) ~= nil and both:find("Tobias Venn", 1, true) ~= nil and both:find("Orrin Dask", 1, true) == nil,
-        "Full entry: the question at once, with both (" .. both .. ")")
+        "The entry's page: the question at once, with both (" .. both .. ")")
     set({ xray_card_landing = "nil" })
     ActionCache.setUserAliases(file, {})
     put({ TOBIAS, ILSE, NAN })

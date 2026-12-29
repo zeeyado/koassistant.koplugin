@@ -37,7 +37,7 @@ at 70%): see the plan doc §6.2. Short form:
   Oswin Tarr       vol-3 entry ADDED BY HAND from the carried list (B400's
                    record in vol 3's alias file; a carried row in the 70% rung,
                    so the install keeps him): the one entry whose More… offers
-                   Move back to carried list (B534); Tamsin's history line
+                   Move back to entries from other books (B534); Tamsin's history line
                    alone does not
   Saltmere         place, vol-3 ledger stub (family = places)
   Warden           vol-3 live LEXICON term + ledger CHARACTER stub (chooser)

@@ -384,7 +384,7 @@ XrayParser.repairName = repairSeparators
 
 -- Repaired aliases dedupe case-insensitively (four "_" spellings collapse
 -- onto one dotted form) and drop the entry's own name (a model habit that
--- read "Also known as: <the name itself>")
+-- read "Other names: <the name itself>")
 local function repairAliases(name, aliases)
     if type(aliases) ~= "table" then return aliases end
     local out, seen = {}, {}
@@ -1749,7 +1749,7 @@ function XrayParser.namesLine(item, room)
     end
     local list = table.concat(names, ", ", 1, shown)
     if shown < #names then list = T(_("%1 and %2 more"), list, #names - shown) end
-    return _("Also known as:") .. " " .. list
+    return _("Other names:") .. " " .. list
 end
 
 --- What an entry says, in order: as text, and as the pieces that text is made
@@ -1846,7 +1846,7 @@ function XrayParser.itemDetail(item, category_key, opts)
         addLabelled(_("Details:"), item.details)
         addLabelled(_("Significance:"), item.significance or item.importance)
         local refs = not omit_connections and ensure_array(item.references)
-        if refs and #refs > 0 then addNames(_("References:"), refs) end
+        if refs and #refs > 0 then addNames(_("Connections:"), refs) end
 
     elseif category_key == "themes" or category_key == "arguments" or category_key == "findings" then
         local name = item.name or _("Unknown")
@@ -1855,7 +1855,7 @@ function XrayParser.itemDetail(item, category_key, opts)
         addLabelled(_("Evidence:"), item.evidence)
         addLabelled(_("Significance:"), item.significance)
         local refs = not omit_connections and ensure_array(item.references)
-        if refs and #refs > 0 then addNames(_("References:"), refs) end
+        if refs and #refs > 0 then addNames(_("Connections:"), refs) end
 
     elseif category_key == "lexicon" or category_key == "terminology" or category_key == "technical_terms" then
         local name = item.term or _("Unknown")
@@ -1876,9 +1876,9 @@ function XrayParser.itemDetail(item, category_key, opts)
         local refs = not omit_connections and not (characters and #characters > 0)
             and ensure_array(item.references)
         if characters and #characters > 0 then
-            addNames(_("Characters:"), characters)
+            addNames(_("Connections:"), characters)
         elseif refs and #refs > 0 then
-            addNames(_("References:"), refs)
+            addNames(_("Connections:"), refs)
         end
 
     elseif category_key == "current_state" or category_key == "current_position" then
@@ -1916,7 +1916,7 @@ function XrayParser.itemDetail(item, category_key, opts)
             if type(b) == "table" and type(b.text) == "string" and b.text ~= "" then
                 if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
                 add({ kind = "book", title = b.source or "?", text = b.text, file = b.file },
-                    T(_("Background (%1): %2"), b.source or "?", b.text), true)
+                    T(_("From %1: %2"), b.source or "?", b.text), true)
             end
         end
     end
@@ -2067,7 +2067,7 @@ local function insertBackgroundLines(lines, item)
     if type(item.background) ~= "table" then return end
     for _idx, b in ipairs(item.background) do
         if type(b) == "table" and type(b.text) == "string" and b.text ~= "" then
-            table.insert(lines, "*Background — \"" .. (b.source or "?") .. "\": " .. b.text .. "*")
+            table.insert(lines, "*From \"" .. (b.source or "?") .. "\": " .. b.text .. "*")
         end
     end
 end
@@ -2200,7 +2200,7 @@ function XrayParser.renderToMarkdown(data, title, progress)
 
                     local c_aliases = ensure_array(char.aliases)
                     if c_aliases and #c_aliases > 0 then
-                        addNamesLine(lines, char.description, "*(Also known as: " .. table.concat(c_aliases, ", ") .. ")*")
+                        addNamesLine(lines, char.description, "*(Other names: " .. table.concat(c_aliases, ", ") .. ")*")
                     end
                     local c_connections = ensure_array(char.connections)
                     if c_connections and #c_connections > 0 then
@@ -2226,7 +2226,7 @@ function XrayParser.renderToMarkdown(data, title, progress)
                     table.insert(lines, entry)
                     local l_refs = ensure_array(loc.references)
                     if l_refs and #l_refs > 0 then
-                        addNamesLine(lines, desc, "*References: " .. table.concat(l_refs, ", ") .. "*")
+                        addNamesLine(lines, desc, "*Connections: " .. table.concat(l_refs, ", ") .. "*")
                     end
                     insertBackgroundLines(lines, loc)
                     table.insert(lines, "")
@@ -2247,7 +2247,7 @@ function XrayParser.renderToMarkdown(data, title, progress)
                     table.insert(lines, entry)
                     local t_refs = ensure_array(theme.references)
                     if t_refs and #t_refs > 0 then
-                        addNamesLine(lines, theme.description, "*References: " .. table.concat(t_refs, ", ") .. "*")
+                        addNamesLine(lines, theme.description, "*Connections: " .. table.concat(t_refs, ", ") .. "*")
                     end
                     insertBackgroundLines(lines, theme)
                     table.insert(lines, "")
@@ -2658,7 +2658,7 @@ end
 
 --- Fold the dormant ledger's stub handles (name + aliases) into a
 --- foldExactHandles set (S1, ref #90): carried entities join the exact
---- route index UNCONDITIONALLY — the Upcoming Entities toggle gates only
+--- route index UNCONDITIONALLY — Names from Later Pages gates only
 --- the ahead peek (Q8); an earlier book in the reading order is already-read
 --- content. Same fold rules (raw + parenthetical-stripped forms).
 --- @param data table Parsed X-Ray data
@@ -3200,7 +3200,7 @@ function XrayParser._countOccurrences(text, needle)
 end
 
 -- ── The one text matcher (docs/xray_marks_freeze_plan.md, round 4) ─────────
--- The marks, the Mentions view, Chapter Appearances and the per-book name
+-- The marks, the Mentions view, Mentions by Chapter and the per-book name
 -- index (koassistant_xray_index.lua) all match X-Ray names against book text
 -- through matchNormalize + matchTermSet + _collectMatchSpans, so an
 -- underline, a count and a mention list agree. Latin, Cyrillic and Greek

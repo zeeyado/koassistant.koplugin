@@ -169,10 +169,10 @@ local function book(at, rungs, o)
                 self.plugin:_showXrayLadderRungOptions(rung, { file = self.file })
             end
         end
-        ui:tap("Install as current X-Ray (free)")
+        ui:tap("Switch to this version (free)")
         local top = ui:top()
         local words = type(top) == "table" and tostring(top.title or "") or ""
-        if ui:has("Install") then ui:tap("Install") else words = "" end
+        if ui:has("Switch") then ui:tap("Switch") else words = "" end
         ui.stack = {}
         return words
     end
@@ -182,7 +182,7 @@ local function book(at, rungs, o)
                 self.plugin:_showXrayLadderRungOptions(rung, { file = self.file })
             end
         end
-        ui:tap("Delete this checkpoint")
+        ui:tap("Delete this version")
         ui:tap(row or "Delete")
         ui.stack = {}
     end
@@ -244,9 +244,9 @@ test("an archived version stays too, and says the same where nothing is protecte
         assert(ActionCache.pushXrayCheckpoint(h.file, { result = '{"characters":[{"name":"Old"}]}',
             progress_decimal = 0.4, timestamp = 500, model = "m" }, 5))
         h.plugin:_showXrayCheckpointOptions(ActionCache.getXrayCheckpoints(h.file)[1], { file = h.file })
-        ui:tap("Install as current X-Ray (free)")
+        ui:tap("Switch to this version (free)")
         TestRunner:assertEqual(tostring(ui:top().title):find(NOTE, 1, true) ~= nil, o == OFF, tostring(ui:top().title))
-        ui:tap("Install")
+        ui:tap("Switch")
         TestRunner:assertEqual(h:shown(), 40)
         TestRunner:assertEqual(h:hold(), o == OFF and "installed" or nil)
         TestRunner:assertEqual(h:read(76), 40, "through page turns")
@@ -318,7 +318,7 @@ test("all checkpoints deleted: nothing holds the X-Ray back", function()
     local h = book(40, { 0.28, 0.67, 1 }, OFF)
     h:install(0.28)
     h.plugin:_showXrayCheckpointList({ file = h.file })
-    TestRunner:assertTrue(tostring(ui:top().title):find("You installed an older version", 1, true) ~= nil,
+    TestRunner:assertTrue(tostring(ui:top().title):find("You switched to an earlier version", 1, true) ~= nil,
         "the list says why the X-Ray follows: " .. tostring(ui:top().title))
     ui:tap("Delete checkpoints (3)…")
     ui:tap("Delete all, including the complete version")

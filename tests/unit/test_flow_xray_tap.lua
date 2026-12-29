@@ -161,7 +161,7 @@ TestRunner:test("the popup stays where there is no X-Ray to open", function()
     local p = plugin({ xray_button_opens = "xray" })
     entry = nil
     TestRunner:assertEqual(tap(p), "X-Ray")
-    TestRunner:assertEqual(ui:texts()[1], "Create X-Ray…")
+    TestRunner:assertEqual(ui:texts()[1], "Build X-Ray…")
     -- one kept as plain text opens in a window with no menu to rebuild it from
     entry = xray("Tamsin Vael is the orchard's keeper.")
     TestRunner:assertTrue(tap(p) ~= nil)

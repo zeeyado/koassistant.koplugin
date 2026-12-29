@@ -91,10 +91,10 @@ print("  [the page]")
 
 TestRunner:test("an entry: the name the heading, its role and other names quiet, its words as written", function()
     local blocks = blocksOf(MIRA, "characters")
-    eq(XrayPage.html(blocks), "<h1>Mira Fenn</h1><h6>Ferryman</h6><h6>Also known as: the Ferryman, Fenn</h6>"
+    eq(XrayPage.html(blocks), "<h1>Mira Fenn</h1><h6>Ferryman</h6><h6>Other names: the Ferryman, Fenn</h6>"
         .. "<p>Rows by night.</p><p>Since the flood she takes *no* fares &amp; asks &lt;nothing&gt;.</p>"
         .. "<h3>In other books of the group</h3><h4>Volume One</h4><p>Kept the light.</p>")
-    eq(XrayPage.text(blocks), "Mira Fenn (Ferryman)\n\nAlso known as: the Ferryman, Fenn\n\n"
+    eq(XrayPage.text(blocks), "Mira Fenn (Ferryman)\n\nOther names: the Ferryman, Fenn\n\n"
         .. "Rows by night.\n\nSince the flood she takes *no* fares & asks <nothing>.\n\n"
         .. "In other books of the group:\nVolume One: Kept the light.")
 end)

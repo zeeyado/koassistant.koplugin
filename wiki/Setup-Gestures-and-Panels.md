@@ -112,7 +112,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to what you d
 <sub>KOAssistant 0.26.0</sub>
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
-- **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
+- **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and an **X-Ray Versions** entry (the X-Ray's earlier versions) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
 - **KOAssistant's functions:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, This Book's Last Chat, General Chat/Action, This Book's Chats (this and the last chat are gray while the book has no saved chats), Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 ### Arranging a panel
@@ -367,7 +367,7 @@ It takes over whatever KOReader does with selected text: its highlight menu unde
 
 The bypass steps aside in four cases:
 
-- the book has an X-Ray and your selection exactly matches an entry's name or alias: that entry opens instead (**Settings → X-Ray → Marks & Cards → X-Ray Entry for Matching Selections**; see [Using X-Ray](Using-X-Ray));
+- the book has an X-Ray and your selection is exactly an entry's name, or one of its other names: that entry opens instead (**Settings → X-Ray → Underlined Names & Cards → Open X-Ray Entry on Text Selection**; see [Using X-Ray](Using-X-Ray));
 - the selection is short and **Settings → Text Selection → Look Up Short Selections** counts it as a word (off by default): it is looked up like a single word, in KOReader's dictionary or by the dictionary bypass's action ([Dictionary and Translation](Dictionary-and-Translation#dictionary-bypass));
 - a very long press at the end of the selection: KOReader's normal highlight menu opens;
 - the bypass action is Look up in X-Ray and the book has no X-Ray: the normal highlight menu opens.
@@ -422,8 +422,8 @@ After the basic setup, these pages show what else KOAssistant can do. For tips o
 
 - [Contexts and Chat](Contexts-and-Chat): the chips row under the input field (Domain, Web, Text, Quick, Scope, Attach, Spoiler) sets up one chat, and a long press opens the per-book or global default behind a chip; the ⚡ Quick chip gets a fast, brief reply.
 - [Chat Windows](Chat-Windows): the answers of Translate, Quick Define, Quick Explain and Simplify land in a small Minimal Popup at your selection; tap it to expand.
-- [Using X-Ray](Using-X-Ray): a browsable guide to the book, with section X-Rays, AI Wiki, checkpoints and version history; names are underlined as you read, and a tap opens a short card.
-- [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
+- [Using X-Ray](Using-X-Ray): a browsable guide to the book, with section X-Rays, AI Wiki, checkpoints and versions; names are underlined as you read, and a tap opens a short card.
+- [Spoiler Protection](Spoiler-Protection): on by default; replies and the X-Ray stay within your position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).
 - [Types of Text](Types-of-Text): tell KOAssistant that a text is a paper, an article, a manual or a textbook.
 - [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search and how deep it goes, and Text Search: the AI searches the text you are reading.

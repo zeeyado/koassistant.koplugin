@@ -1472,14 +1472,14 @@ end
 
 -- A button's name on an X-Ray entry's page, and what it is for
 local function entryButtonWords(id)
-    if id == "connections" then return _("Connections"), _("who and what it is tied to") end
-    if id == "appearances" then return _("Appearances"), _("chapter by chapter") end
-    if id == "history" then return _("History"), _("the entry at each checkpoint") end
+    if id == "connections" then return _("Connections"), _("who and what it is connected with") end
+    if id == "appearances" then return _("Mentions"), _("chapter by chapter") end
+    if id == "history" then return _("History"), _("what changed in the entry") end
     if id == "chat" then return _("Chat about this"), _("ask about the entry") end
     if id == "wiki" then return _("AI Wiki"), _("a longer article") end
     if id == "illustrate" then return _("Illustrate"), _("a picture of the entry") end
     if id == "pictures" then return _("Pictures"), _("the pictures that show it") end
-    if id == "highlights" then return _("Your highlights"), _("where you marked the name") end
+    if id == "highlights" then return _("Your highlights"), _("where you highlighted the name") end
     if id == "group" then return "→ " .. _("Group"), _("in the group's other books") end
     return tostring(id), ""
 end

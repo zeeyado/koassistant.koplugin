@@ -137,7 +137,7 @@ local HELD = 1000 -- the whole book would hold the app up for 2.4 s
 local function message()
     local w = S.top()
     return type(w) == "table" and type(w.text) == "string"
-        and (w.text:match("^(Reading pages [^\n]*)") or w.text:match("^(Finding the X%-Ray names [^\n]*)")) or nil
+        and (w.text:match("^(Reading pages [^\n]*)") or w.text:match("^(Finding the X%-Ray's names [^\n]*)")) or nil
 end
 local function onTop()
     local w = S.top()
@@ -166,10 +166,10 @@ local function createWhole()
     S.closeAll()
     S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.tap("Create X-Ray…")
-    S.tap("The whole book")
+    S.tap("Build X-Ray…")
+    S.tap("Whole book")
     S.tap("In one request now")
-    begin(function() S.tap("Create") end)
+    begin(function() S.tap("Build") end)
 end
 open()
 goTo(100)
@@ -258,12 +258,12 @@ local function rebuild()
     S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.tap("Rebuild…")
-    S.tap({ "^Up to my current position .*from scratch$" })
+    S.tap({ "^Up to my position .*rebuilt$" })
     S.note("the form: " .. table.concat(S.texts(), " | "))
     S.tap({ "^In one request" })
     S.tap("Rebuild")
     S.settle()
-    begin(function() S.tap("Generate") end)
+    begin(function() S.tap("Build") end)
 end
 local turned = 0
 local function turnPages()
@@ -334,7 +334,7 @@ XrayBrowser:show(XrayParser.parse(xray("The Keeper")), { title = "Harbour Log", 
     configuration = S.plugin.configuration, enable_emoji = false }, S.ui)
 S.settle()
 begin(function() XrayBrowser:showMentions("all") S.settle() end)
-S.check(message() == "Finding the X-Ray names in the book… (tap to cancel)", "the Mentions of a whole book: " .. onTop())
+S.check(message() == "Finding the X-Ray's names in the book… (tap to cancel)", "the Mentions of a whole book: " .. onTop())
 tapMessage()
 S.check(S.top() == XrayBrowser.menu and not XrayBrowser.current_title:find("Mentions", 1, true),
     "a tap goes back to the X-Ray: " .. tostring(XrayBrowser.current_title))

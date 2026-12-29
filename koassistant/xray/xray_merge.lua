@@ -2347,12 +2347,12 @@ end
 --- @return string text
 function XrayMerge.mainRowText(delta_mode, main_entry, features)
     if delta_mode then return _("Merge into main X-Ray") end
-    if not (main_entry and main_entry.result) then return _("Create main X-Ray from sections") end
+    if not (main_entry and main_entry.result) then return _("Build main X-Ray from sections") end
     -- Legacy/non-JSON main: its content can't be merged — this is a replace
     if require("koassistant.artifacts.action_cache").checkpointLimitFromFeatures(features) == 0 then
-        return _("Replace main X-Ray (version archiving is off)")
+        return _("Replace main X-Ray (it is not kept)")
     end
-    return _("Replace main X-Ray (old version is archived)")
+    return _("Replace main X-Ray (it is kept as an earlier version)")
 end
 
 local function pickTargetThenRun(opts)
@@ -2419,12 +2419,12 @@ local function pickTargetThenRun(opts)
             local reader_p = opts.reading_decimal
             if coverage_ratio and reader_p and coverage_ratio > reader_p + 0.01 then
                 warnings[#warnings + 1] = T(
-                    _("The selected sections cover text beyond your reading position (%1%). The merged X-Ray will contain later material."),
+                    _("The selected sections cover text beyond your position (%1%). The merged X-Ray will contain later material."),
                     math.floor(reader_p * 100 + 0.5))
             elseif coverage_ratio and main_p and not main_whole
                 and coverage_ratio > main_p + 0.01 then
                 warnings[#warnings + 1] = T(
-                    _("The selected sections extend beyond the X-Ray's current coverage (%1%). Its coverage claim will rise to %2%."),
+                    _("The selected sections go further than the X-Ray does now (%1%). It will count as reaching %2%."),
                     math.floor(main_p * 100 + 0.5), math.floor(coverage_ratio * 100 + 0.5))
             end
         end
@@ -2468,7 +2468,7 @@ local function pickTargetThenRun(opts)
     end
     if #sections >= 2 then
         table.insert(rows, {{
-            text = T(_("Create combined section X-Ray (\"%1\")"), scope_preview.label or "?"),
+            text = T(_("Build combined section X-Ray (\"%1\")"), scope_preview.label or "?"),
             callback = function()
                 UIManager:close(dialog)
                 opts.target = "section"
@@ -2477,7 +2477,7 @@ local function pickTargetThenRun(opts)
         }})
     else
         table.insert(rows, {{
-            text = _("Create combined section X-Ray: select at least two sections"),
+            text = _("Build combined section X-Ray: select at least two sections"),
             enabled = false,
         }})
     end
@@ -2532,7 +2532,7 @@ function XrayMerge.startFlow(opts)
     end
     if #sections == 0 then
         UIManager:show(InfoMessage:new{
-            text = _("No section X-Rays to merge. Generate some first (Generate Section X-Ray… in the X-Ray's menu)."),
+            text = _("No section X-Rays to merge. Build some first (Build Section X-Ray… in the X-Ray's menu)."),
             timeout = 3,
         })
         return
@@ -2906,7 +2906,7 @@ function XrayMerge.maybeOfferDedupScan(opts)
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     dialog = ButtonDialog:new{
-        title = T(_("The merge may have left %1 duplicate entit(y/ies), the same figure under two names. Review them?"), total),
+        title = T(_("The merge may have left duplicates (%1). Review them?"), total),
         buttons = {
             {{ text = _("Review duplicates…"), callback = function()
                 UIManager:close(dialog)
@@ -3214,7 +3214,7 @@ function XrayMerge.preCreateFoldAsk(opts, proceed)
             nearest_title)
     if #missing > 0 then
         ask_text = ask_text .. "\n"
-            .. T(_("Note: \"%1\" has not been merged with its own earlier book(s) yet (%2), so a merge with it alone would not bring their knowledge."),
+            .. T(_("Note: \"%1\" has not been merged with its own earlier book(s) yet (%2), so a merge with it alone would not bring what they say."),
                 nearest_title, table.concat(missing, ", "))
     end
     local ask
@@ -3362,7 +3362,7 @@ function XrayMerge.maybeNotePredecessorGap(opts)
         return
     end
     UIManager:show(require("ui/widget/infomessage"):new{
-        text = T(_("\"%1\" (the previous book in %2) has no X-Ray yet. Build one there to carry its knowledge forward."),
+        text = T(_("\"%1\" (the previous book in %2) has no X-Ray yet. Build one there, and this book's X-Ray gets what it says."),
             BookGroups.displayTitle(nearest, opts.ui), (group and groupName(group)) or _("this group")),
         timeout = 6,
     })
@@ -3391,17 +3391,17 @@ function XrayMerge.confirmUndoText(kind, features, stays)
     local kept = require("koassistant.artifacts.action_cache").checkpointLimitFromFeatures(features)
     if kind == "pair" then
         if kept == 0 then
-            return _("One request: the two X-Rays are sent, not the books. Recurring characters, places, and concepts gain that book's background. This brings in everything its X-Ray covers, including its later events. Version archiving is off, so this cannot be undone.")
+            return _("One request: the two X-Rays are sent, not the books. The entries both books have get what that book says of them. This brings in everything its X-Ray covers, including its later events. No earlier versions are kept, so this cannot be undone.")
         end
-        return _("One request: the two X-Rays are sent, not the books. Recurring characters, places, and concepts gain that book's background. This brings in everything its X-Ray covers, including its later events. The receiving X-Ray is archived first, so this can be undone from All versions.")
+        return _("One request: the two X-Rays are sent, not the books. The entries both books have get what that book says of them. This brings in everything its X-Ray covers, including its later events. This book's X-Ray is kept as an earlier version, so this can be undone from All versions.")
     elseif kind == "chain" then
         if kept == 0 then
-            return _("Every book ends up carrying what the books before it know, as labeled background. Version archiving is off, so no step can be undone.")
+            return _("Every book ends up with what the books before it say, each line under its book's name. No earlier versions are kept, so no merge can be undone.")
         end
-        return _("Every book ends up carrying what the books before it know, as labeled background. Each receiving X-Ray is archived first, so every step can be undone from that book's version list.")
+        return _("Every book ends up with what the books before it say, each line under its book's name. Each X-Ray is first kept as an earlier version, so every merge can be undone from that book's versions.")
     end
     if kept == 0 then
-        return _("Version archiving is off, so this run cannot be undone.")
+        return _("No earlier versions are kept, so this run cannot be undone.")
     end
     -- Undo is per-STEP here, and every step archives the SAME book: a long
     -- run, or a list full of versions that cover more of the book, can push the
@@ -3409,9 +3409,9 @@ function XrayMerge.confirmUndoText(kind, features, stays)
     -- the series chain does would be a lie (there each step archives a
     -- different book, and the version just archived always stays).
     if not stays then
-        return T(_("Note: each step archives this X-Ray, and only %1 versions are kept. After this run the version from before it may no longer be in the list."), kept)
+        return T(_("Note: each merge keeps this X-Ray as an earlier version, and only %1 of those are kept. After this run the version from before it may no longer be in the list."), kept)
     end
-    return _("Each step archives this X-Ray first, so the run can be undone from All versions.")
+    return _("Each merge first keeps this X-Ray as an earlier version, so the run can be undone from All versions.")
 end
 
 local function confirmFanIn(opts, mates, main_entry, tgt_group, back)
@@ -3430,13 +3430,13 @@ local function confirmFanIn(opts, mates, main_entry, tgt_group, back)
     local missing_n = math.max(0, (#tgt_group.books - 1) - #mates)
     local confirm_title = T(_("AI merge %1 other book(s) of \"%2\" into this book's X-Ray?"),
             #mates, groupName(tgt_group))
-        .. "\n" .. _("One request per book; the X-Rays are sent, not the books. Knowledge flows INTO this book only: the other books are not changed.")
+        .. "\n" .. _("One request per book; the X-Rays are sent, not the books. What they say goes INTO this book only: the other books are not changed.")
     local ActionCache = require("koassistant.artifacts.action_cache")
     confirm_title = confirm_title .. "\n" .. XrayMerge.confirmUndoText("project", features,
         ActionCache.staysArchived(opts.file, main_entry, ActionCache.checkpointLimitFromFeatures(features), #mates))
     if missing_n > 0 then
         confirm_title = confirm_title .. "\n"
-            .. T(_("Skipped: %1 group member(s) have no X-Ray yet."), missing_n)
+            .. T(_("Skipped: %1 book(s) of the group have no X-Ray yet."), missing_n)
     end
     if done_n > 0 then
         confirm_title = confirm_title .. "\n"
@@ -3810,7 +3810,7 @@ function XrayMerge.startCrossBookFlow(opts)
     end
     if #candidates == 0 then
         UIManager:show(InfoMessage:new{
-            text = _("No other book has an X-Ray yet. Create one in the other book first."),
+            text = _("No other book has an X-Ray yet. Build one in the other book first."),
             timeout = 4,
         })
         return
@@ -3877,7 +3877,7 @@ function XrayMerge.startCrossBookFlow(opts)
                     if direction == "later" then later_in = series end
                 end
                 if later_in then
-                    confirm_text = confirm_text .. "\n\n" .. T(_("Caution: \"%1\" comes LATER in %2. Its background includes events beyond this book."),
+                    confirm_text = confirm_text .. "\n\n" .. T(_("Caution: \"%1\" comes LATER in %2. What it says includes events beyond this book."),
                         captured.title, groupName(later_in))
                 end
                 local confirm

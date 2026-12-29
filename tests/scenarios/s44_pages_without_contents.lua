@@ -156,7 +156,7 @@ local function xrayPopup()
     S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
 end
-local NEW = "Generate Section X-Ray…"
+local NEW = "Build Section X-Ray…"
 local function newPart()
     xrayPopup()
     if not shows(NEW) then S.tap({ "^Section X%-Rays" }) end
@@ -196,7 +196,7 @@ S.tap(NEW)
 S.tap("Up to my page (1–24)")
 S.check(window() == nil and nameBox() ~= nil and nameBox():getInputText() == "Pages 1–24", "a row picks in one tap")
 sent = {}
-S.tap("Generate", nameBox())
+S.tap("Build", nameBox())
 S.settle(3)
 S.check(#sent == 1 and pagesIn(sent[1]) == "1-24 (24)", "one request with those pages: " .. (sent[1] and pagesIn(sent[1]) or "none"))
 S.check(sent[1] and sent[1]:find('Analyzing section "Pages 1–24" (pp 1–24) of the document.', 1, true) ~= nil,
@@ -228,7 +228,7 @@ do
     local rows = {}
     for _i, it in ipairs(menuOn().item_table) do rows[#rows + 1] = it.text .. (it.dim and " (dim)" or "") end
     local told = table.concat(rows, " | ")
-    S.check(told == "Entire section (pp 1–24) | Entire document (dim) | Pages 1–20 | Pages 21–24 | Pages 25–44 (dim) | Pages 45–60 (dim)",
+    S.check(told == "Whole section (pp 1–24) | Whole book (dim) | Pages 1–20 | Pages 21–24 | Pages 25–44 (dim) | Pages 45–60 (dim)",
         "Mentions: the parts of the section, and beside them the ones outside it: " .. told)
     S.check(menuOn().title == "Pages", "under a name that promises no contents: " .. tostring(menuOn().title))
     S.shot("parts")
@@ -383,7 +383,7 @@ S.check(nameBox():getInputText() == share and nameBox().description == "Pages 1�
     "a part is named by its share of the book, its pages above it: " .. nameBox():getInputText())
 S.shot("epub_name")
 sent = {}
-S.tap("Generate", nameBox())
+S.tap("Build", nameBox())
 S.settle(3)
 S.check(#sent == 1 and sent[1]:find('Analyzing section "' .. share .. '" (pp 1–' .. mine .. ')', 1, true) ~= nil,
     "and goes out under that name: " .. tostring(sent[1] and sent[1]:match("Analyzing section[^\n]*")))
@@ -408,7 +408,7 @@ total = S.ui.document.info.number_of_pages
 mine = math.floor(total / 4)
 goTo(mine)
 xrayPopup()
-S.tap("Create X-Ray…")
+S.tap("Build X-Ray…")
 S.check(shows("Up to a page…") and not list():find("section", 1, true), "the form asks for a page: " .. list())
 S.tap("Up to a page…")
 S.check(S.top().title_text == "Up to which page?" and numbers() == tostring(mine), "one number: " .. numbers())

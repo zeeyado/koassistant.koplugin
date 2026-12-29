@@ -256,11 +256,11 @@ do
     bookInfoOff()
     S.tap({ "^Show More Actions" })
     S.tap({ "^X%-Ray 📄" })
-    S.tap({ "^Create X%-Ray" })
-    S.tap("The whole book")
+    S.tap({ "^Build X%-Ray" })
+    S.tap("Whole book")
     S.tap("In one request now")
     sent, answer = {}, "I am sorry, that did not work out."
-    S.tap("Create")
+    S.tap("Build")
     if not sent[1] and S.find("Continue") then S.tap("Continue") end
     S.settle(4)
     S.check(#sent == 1 and sent[1].book == "not named",
@@ -279,10 +279,10 @@ local XRAY = '{"type":"fiction","characters":[{"name":"Mara","role":"lead","desc
     .. 'the story."}],"locations":[],"themes":[],"lexicon":[],"timeline":[{"event":"Start","chapter":"One",'
     .. '"significance":"It starts."}],"current_state":{"summary":"It goes on."}}'
 local function build()
-    S.tap({ "^Create X%-Ray" })
-    S.tap("The whole book")
-    S.tap({ "^In checkpoints, now" })
-    S.tap("Create")
+    S.tap({ "^Build X%-Ray" })
+    S.tap("Whole book")
+    S.tap({ "^In %d+ checkpoints?, now" })
+    S.tap("Build")
     S.tap("Build")
     S.settle(3)
 end

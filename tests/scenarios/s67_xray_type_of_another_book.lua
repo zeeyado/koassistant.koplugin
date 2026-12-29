@@ -75,13 +75,13 @@ pickType("Fiction$")
 S.check(not asked(), "1: a pick of the type it was built as asks nothing: " .. says():sub(1, 120))
 S.closeAll()
 
--- ── 2. Its form when it is extended ─────────────────────────────────────────
+-- ── 2. Its form when it is updated ──────────────────────────────────────────
 W.bookDS(first):saveSetting(BookSettings.KEY_TYPE, nil)
 local action = S.plugin.action_service:getAction("book", "xray")
 S.plugin:_showXrayCreationChooser(action, "xray", function() end)
 S.settle()
 S.shot("extend")
-S.check(S.find("Extend") ~= nil, "2: (the form extends it: " .. list():sub(1, 200) .. ")")
+S.check(S.find("Update") ~= nil, "2: (the form updates it: " .. list():sub(1, 200) .. ")")
 S.check(S.find("Type: Fiction ▾") ~= nil, "2: its greyed Type is what the X-Ray was built as: " .. list())
 S.closeAll()
 

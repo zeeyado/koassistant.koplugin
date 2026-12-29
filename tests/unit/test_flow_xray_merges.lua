@@ -378,7 +378,7 @@ test("a combined section X-Ray, or a merge begun in a list: the page the reader 
     answers = { { text = MERGED_SECTIONS } }
     start(SECTION_ROW)
     rec:tap("AI merge 2 selected…")
-    rec:tap("Create combined section X-Ray (\"Part 1 – Part 2\")")
+    rec:tap("Build combined section X-Ray (\"Part 1 – Part 2\")")
     if rec:has("AI merge anyway") then rec:tap("AI merge anyway") end
     UIManager:close(rec:top())
     onXray("a combined section")
@@ -485,8 +485,8 @@ end)
 print("")
 print("  [duplicates]")
 
-local DEDUP_ROW = "Find duplicate entities"
-local PAIR = "Elias Marsh ↔ Old Marsh (shared alias)"
+local DEDUP_ROW = "Find duplicates"
+local PAIR = "Elias Marsh ↔ Old Marsh (a name in common)"
 
 test("Close and every way back leave the X-Ray open", function()
     plant()
@@ -498,7 +498,7 @@ test("Close and every way back leave the X-Ray open", function()
     rec:tapOutside()
     onXray("a tap outside")
     start(DEDUP_ROW)
-    rec:tap("Merge two entities manually…")
+    rec:tap("Merge two entries manually…")
     rec:tap("Cancel")
     onXray("Cancel in the picker")
 end)
@@ -569,7 +569,7 @@ test("merged: the X-Ray opens, the surface it was started from closed first; fai
         if rec:has("AI merge anyway") then rec:tap("AI merge anyway") end
         return closed .. " closed, " .. #opened .. " opened, " .. changed .. " changed"
     end
-    local INTO_MAIN, COMBINED = "Merge into main X-Ray", "Create combined section X-Ray (\"Part 1 – Part 2\")"
+    local INTO_MAIN, COMBINED = "Merge into main X-Ray", "Build combined section X-Ray (\"Part 1 – Part 2\")"
     for _idx, into in ipairs({ INTO_MAIN, COMBINED }) do
         rec.stack = {}
         TestRunner:assertEqual(run(into), "0 closed, 0 opened, 0 changed", "refused: " .. into)

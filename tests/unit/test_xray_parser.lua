@@ -1721,20 +1721,19 @@ TestRunner:test("audit: no text reaches KOReader's utf8proc without its invalid 
 end)
 
 TestRunner:suite("formatItemDetail: who an event involves")
-TestRunner:test("a story's event lists its characters, an argument's step its references, each under its own word", function()
+TestRunner:test("a story's event lists its characters, an argument's step its references, both as its connections", function()
     local story = XrayParser.formatItemDetail(
         { event = "The bridge falls", chapter = "Chapter 4", significance = "The road north is cut.",
             characters = { "Sella Varn", "Old Brask" } }, "timeline")
-    TestRunner:ok(story:find("Characters: Sella Varn, Old Brask", 1, true), "a timeline event names its characters")
+    TestRunner:ok(story:find("Connections: Sella Varn, Old Brask", 1, true), "a timeline event names its characters")
     local step = XrayParser.formatItemDetail(
         { event = "The second objection", chapter = "Part II", significance = "The first reply no longer holds.",
             references = { "Deferred cost", "Halden" } }, "argument_development")
-    TestRunner:ok(step:find("References: Deferred cost, Halden", 1, true), "an argument's step names its references")
-    TestRunner:ok(not step:find("Characters:", 1, true), "and never calls concepts characters")
+    TestRunner:ok(step:find("Connections: Deferred cost, Halden", 1, true), "an argument's step names its references")
     -- an empty characters list does not hide the references
     local mixed = XrayParser.formatItemDetail(
         { event = "A turn", characters = {}, references = { "Deferred cost" } }, "argument_development")
-    TestRunner:ok(mixed:find("References: Deferred cost", 1, true), "an empty list is no list")
+    TestRunner:ok(mixed:find("Connections: Deferred cost", 1, true), "an empty list is no list")
 end)
 TestRunner:test("the browser's page leaves the line out: the names are its buttons and its list", function()
     for _idx, case in ipairs({
@@ -1743,7 +1742,7 @@ TestRunner:test("the browser's page leaves the line out: the names are its butto
             references = { "Deferred cost" } } },
     }) do
         local page = XrayParser.formatItemDetail(case.item, case.key, { omit_connections = true })
-        TestRunner:ok(not page:find("Characters:", 1, true) and not page:find("References:", 1, true),
+        TestRunner:ok(not page:find("Connections:", 1, true),
             case.key .. ": no names line on the page")
         TestRunner:ok(page:find(case.item.significance, 1, true), case.key .. ": the text stays")
         -- what a chat about the entry sends keeps them

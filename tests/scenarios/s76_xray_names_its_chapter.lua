@@ -126,7 +126,7 @@ local function popup(id)
 end
 local function goesOut()
     for _i = 1, 3 do
-        local yes = #sent == 0 and (row("^Send$") or row("^Continue$") or row("^Generate$"))
+        local yes = #sent == 0 and (row("^Send$") or row("^Continue$") or row("^Generate$") or row("^Build$"))
         if yes then S.tap(yes) S.settle(3) end
     end
 end
@@ -172,11 +172,11 @@ local function walk(what)
     local plain = extractor():getBookText({}).text
     S.check(not plain:find(MARK), "(the text itself has no such line)")
     popup("xray")
-    S.tap("Create X-Ray…")
-    S.tap({ "^Up to my current position" })
+    S.tap("Build X-Ray…")
+    S.tap({ "^Up to my position" })
     S.tap({ "^In one request now" })
     sent = {}
-    S.tap("Create")
+    S.tap("Build")
     S.settle(3)
     goesOut()
     S.check(#sent == 1, what .. ", a new X-Ray: one request")
@@ -214,7 +214,7 @@ local function walk(what)
     -- 3. A section
     popup("xray")
     S.tap({ "^Section X%-Rays" })
-    S.tap("Generate Section X-Ray…")
+    S.tap("Build Section X-Ray…")
     local menu
     local function find(w, depth)
         if type(w) ~= "table" or depth > 6 then return end
@@ -226,7 +226,7 @@ local function walk(what)
         if item.text == "Part Two" then menu:onMenuSelect(item) S.settle() break end
     end
     sent = {}
-    S.tap("Generate", nameBox())
+    S.tap("Build", nameBox())
     S.settle(3)
     goesOut()
     count, wrong = marks(sent[1] or "")

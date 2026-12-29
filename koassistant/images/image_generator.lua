@@ -3870,7 +3870,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
             if stamped[kind] then want(kind, opts.entry ~= nil) end
         end
         if opts.entry then
-            amounts.book_text = _("this entry's description from the book's X-Ray (made from its text)")
+            amounts.book_text = _("this entry's description from the book's X-Ray (built from its text)")
         else
             local names, carried = {}, false
             for _idx, e in ipairs(entries) do
@@ -3881,11 +3881,11 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
                 amounts.book_text = carried
                     and T(_("the X-Ray descriptions of %1 (made from the text of this book and of the books they are carried from)"),
                         table.concat(names, ", "))
-                    or T(_("the X-Ray descriptions of %1 (made from the book's text)"), table.concat(names, ", "))
+                    or T(_("the X-Ray descriptions of %1 (built from the book's text)"), table.concat(names, ", "))
             end
         end
-        amounts.highlights = _("X-Ray descriptions made with your highlights")
-        amounts.annotations = _("X-Ray descriptions made with your notes on highlights")
+        amounts.highlights = _("X-Ray descriptions built with your highlights")
+        amounts.annotations = _("X-Ray descriptions built with your notes on highlights")
     end
     if search then
         want("book_text", true)
@@ -3893,7 +3893,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         if fill then
             looked_up = PromptWriter.hasCarried(fill)
                 and _("the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text, or carried from other books)")
-                or _("the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text)")
+                or _("the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (built from its text)")
         end
         amounts.book_text = looked_up .. (amounts.book_text and ("\n\u{2022} " .. amounts.book_text) or "")
     end
@@ -4181,7 +4181,7 @@ function ImageGenerator._run(st)
             elseif k.required then
                 showNotice(opts.whole_page
                     and _("The text of this page can't be sent: your privacy settings keep it from these providers.")
-                    or _("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from these providers."))
+                    or _("This entry's description can't be sent: its X-Ray was built from data your privacy settings keep from these providers."))
                 return
             end
         end
@@ -4216,7 +4216,7 @@ function ImageGenerator._run(st)
         if not stored_ok then
             if opts.entry then
                 -- the subject itself cannot go (a refusal the question missed)
-                showNotice(_("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from these providers."))
+                showNotice(_("This entry's description can't be sent: its X-Ray was built from data your privacy settings keep from these providers."))
                 return
             end
             left_out[#left_out + 1] = _("the X-Ray descriptions")
@@ -5130,16 +5130,16 @@ function ImageGenerator.askLook(spec)
         if stamped[kind] then wanted[kind] = true end
     end
     local amounts = {
-        book_text = _("this entry's description from the book's X-Ray (made from its text)"),
-        highlights = _("X-Ray descriptions made with your highlights"),
-        annotations = _("X-Ray descriptions made with your notes on highlights"),
+        book_text = _("this entry's description from the book's X-Ray (built from its text)"),
+        highlights = _("X-Ray descriptions built with your highlights"),
+        annotations = _("X-Ray descriptions built with your notes on highlights"),
     }
     if from_picture then
         for _idx, kind in ipairs(type(spec.prompt_kinds) == "table" and spec.prompt_kinds or {}) do
             wanted[kind] = true
         end
         amounts = ImageGenerator.promptAmounts()
-        amounts.book_text = _("this picture's prompt and this entry's description from the book's X-Ray (made from the book's text)")
+        amounts.book_text = _("this picture's prompt and this entry's description from the book's X-Ray (built from the book's text)")
     end
     local kinds = {}
     for _idx, kind in ipairs({ "nearby_text", "book_text", "highlights", "annotations" }) do
@@ -5153,7 +5153,7 @@ function ImageGenerator.askLook(spec)
         for _idx, kind in ipairs(kinds) do
             if not Gates.allows(kind, { features = features, provider = provider, book = book_values,
                     once = Gates.onceFor(features, file) }) then
-                showNotice(_("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from this provider."))
+                showNotice(_("This entry's description can't be sent: its X-Ray was built from data your privacy settings keep from this provider."))
                 stopped()
                 return
             end

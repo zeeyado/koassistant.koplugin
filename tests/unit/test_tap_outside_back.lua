@@ -100,13 +100,13 @@ local SITES = {
     -- X-Ray popup and its checkpoint, section and version screens
     { "main.lua", "title = group_title", 1, "self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)" },
     -- (a section's long press asks over its list, which stays open: test_quiz_delete.lua)
-    { "main.lua", "They include your complete version (100%), which is not installed", 1, "self_ref:_showXrayCheckpointList(opts)" },
+    { "main.lua", "Your complete version (100%) is one of them, and it is not the X-Ray you have now", 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", 'title = T(_("Delete all %1 checkpoints?"), #ladder)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", "title = spoiler_confirm", 1, "self_ref:_showXrayLadderRungOptions(rung, opts)" },
     { "main.lua", "buttons = confirm_rows,", 1, "self_ref:_showXrayLadderRungOptions(rung, opts)" },
-    { "main.lua", 'title = T(_("Checkpoint: %1"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
+    { "main.lua", 'title = T(_("X-Ray version: %1"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", "title = protected and XrayRows.reachesPast(cp, place)", 1, "self_ref:_showXrayCheckpointList(opts)" },
-    { "main.lua", 'title = T(_("Delete the X-Ray version from %1?"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
+    { "main.lua", 'title = T(_("Delete this version (%1)?"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", 'title = T(_("X-Ray version: %1"), label)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", "-- A tap outside is Back (B360)\n    tap_close_callback = function()\n      if opts and opts.back", 1, "opts.back()" },
     { "main.lua", 'title = opts.title or _("Checkpoint spacing:")', 1, "opts.on_back()" },
@@ -126,7 +126,7 @@ local SITES = {
     -- Duplicates
     -- (back = the seeded pick for an entry's "Merge with another entry…", else the list)
     { "koassistant/xray/xray_dedup.lua", "title = T(_(\"%1: %2\"), pair.cat_label, reasonLabel(pair.reason))", 1, "back" },
-    { "koassistant/xray/xray_dedup.lua", 'title = _("Never-merge pairs: tap one to allow it again")', 1, "showList(false)" },
+    { "koassistant/xray/xray_dedup.lua", 'title = _("Pairs marked not the same: tap one to have it suggested again")', 1, "showList(false)" },
     -- Groups
     { "koassistant/books/book_groups_ui.lua", "tagged with the series \\\"%2\\\".\"),", 1, "done" },
     { "koassistant/books/book_groups_ui.lua", 'title_text = T(_("Move \\"%1\\" to position"), title)', 1, "GroupsUI.showMoveDialog(group_id, path, opts)" },

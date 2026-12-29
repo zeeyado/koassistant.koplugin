@@ -919,7 +919,7 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
     -- response-side caching (the write below is owned by commitEntityMerge)
     local action = {
         id = "xray_dedup_merge",
-        text = _("Merge X-Ray entities"),
+        text = _("Merge X-Ray entries"),
         context = "book",
         prompt = prompt_text,
         storage_key = "__SKIP__",
@@ -948,15 +948,15 @@ local function runAiMerge(opts, state, pair, keep_side, on_finished)
                 local ActionCache = require("koassistant.artifacts.action_cache")
                 local ConfirmBox = require("ui/widget/confirmbox")
                 UIManager:show(ConfirmBox:new{
-                    text = T(_("The AI thinks \"%1\" and \"%2\" are different entities and declined to merge them."),
+                    text = T(_("The AI thinks \"%1\" and \"%2\" are not the same, and did not merge them."),
                             pair.name_a, pair.name_b)
                         .. (reason and ("\n\n" .. reason) or "")
-                        .. "\n\n" .. _("Mark the pair as never-merge?"),
-                    ok_text = _("Never merge"),
+                        .. "\n\n" .. _("Remember that they are not the same?"),
+                    ok_text = _("Not the same"),
                     ok_callback = function()
                         ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b, true)
                         UIManager:show(Notification:new{
-                            text = T(_("\"%1\" and \"%2\" will stay separate"), pair.name_a, pair.name_b),
+                            text = _("Remembered: they are not the same"),
                         })
                         on_finished(true)
                     end,
@@ -986,7 +986,7 @@ end
 
 local function reasonLabel(reason)
     if reason == "exact" then return _("same name") end
-    if reason == "alias" then return _("shared alias") end
+    if reason == "alias" then return _("a name in common") end
     if reason == "manual" then return _("picked manually") end
     return _("contained name")
 end
@@ -1132,7 +1132,7 @@ function XrayDedup.startFlow(opts)
                         head = head .. " (" .. item.role .. ")"
                     end
                     if type(item.aliases) == "table" and #item.aliases > 0 then
-                        head = head .. "\n" .. T(_("Also known as: %1"), table.concat(item.aliases, ", "))
+                        head = head .. "\n" .. T(_("Other names: %1"), table.concat(item.aliases, ", "))
                     end
                     return head .. "\n\n" .. fullText(item)
                 end
@@ -1142,7 +1142,7 @@ function XrayDedup.startFlow(opts)
                     .. block(pair.name_b, pair.item_b)
                     -- Provenance is uniform by construction: the scan reads
                     -- only the installed X-Ray, never checkpoints/sections
-                    .. "\n\n" .. _("Both entries are from your installed X-Ray.")
+                    .. "\n\n" .. _("Both entries are from the X-Ray you have now.")
                 UIManager:show(TextViewer:new{
                     title = title,
                     text = text,
@@ -1226,7 +1226,7 @@ function XrayDedup.startFlow(opts)
             }}
         end
         rows[#rows + 1] = {{
-            text = _("Never suggest this pair"),
+            text = _("Not the same"),
             align = "left",
             callback = function()
                 UIManager:close(dialog)
@@ -1234,13 +1234,13 @@ function XrayDedup.startFlow(opts)
                 -- steers the section-merge prompts
                 local ConfirmBox = require("ui/widget/confirmbox")
                 UIManager:show(ConfirmBox:new{
-                    text = T(_("Never suggest merging \"%1\" and \"%2\"?\n\nThis is remembered for this book (you can undo it under \"Never-merge pairs\" in the duplicates list)."),
+                    text = T(_("\"%1\" and \"%2\" are not the same?\n\nThey are not suggested again in this book (you can undo it under \"Pairs marked not the same\" in the duplicates list)."),
                         pair.name_a, pair.name_b),
-                    ok_text = _("Never merge"),
+                    ok_text = _("Not the same"),
                     ok_callback = function()
                         ActionCache.addNeverMergePair(opts.file, pair.name_a, pair.name_b, true)
                         UIManager:show(Notification:new{
-                            text = T(_("\"%1\" and \"%2\" will stay separate"), pair.name_a, pair.name_b),
+                            text = _("Remembered: they are not the same"),
                         })
                         if not opts.manual_seed then showList(true) end
                     end,
@@ -1304,7 +1304,7 @@ function XrayDedup.startFlow(opts)
             end,
         }}
         dialog = ButtonDialog:new{
-            title = _("Never-merge pairs: tap one to allow it again"),
+            title = _("Pairs marked not the same: tap one to have it suggested again"),
             buttons = rows,
             tap_close_callback = function() showList(false) end,
         }
@@ -1420,7 +1420,7 @@ function XrayDedup.startFlow(opts)
         cat_rows[#cat_rows + 1] = {{ text = _("Cancel"),
             callback = function() UIManager:close(catdlg) end }}
         catdlg = ButtonDialog:new{
-            title = _("Merge entities manually: pick a category"),
+            title = _("Merge entries manually: pick a category"),
             buttons = cat_rows,
         }
         UIManager:show(catdlg)
@@ -1441,7 +1441,7 @@ function XrayDedup.startFlow(opts)
                 title = after_change and _("No more likely duplicates.")
                     or _("No likely duplicates found."),
                 buttons = {
-                    {{ text = _("Merge two entities manually…"),
+                    {{ text = _("Merge two entries manually…"),
                         callback = function()
                             UIManager:close(empty)
                             showManualPick()
@@ -1493,7 +1493,7 @@ function XrayDedup.startFlow(opts)
         end
         if #res.never > 0 then
             rows[#rows + 1] = {{
-                text = T(_("Never-merge pairs (%1)…"), #res.never),
+                text = T(_("Pairs marked not the same (%1)…"), #res.never),
                 align = "left",
                 callback = function()
                     UIManager:close(dialog)
@@ -1502,7 +1502,7 @@ function XrayDedup.startFlow(opts)
             }}
         end
         rows[#rows + 1] = {{
-            text = _("Merge two entities manually…"), align = "left",
+            text = _("Merge two entries manually…"), align = "left",
             callback = function()
                 UIManager:close(dialog)
                 showManualPick()
@@ -1513,7 +1513,7 @@ function XrayDedup.startFlow(opts)
             callback = function() UIManager:close(dialog) end,
         }}
         dialog = ButtonDialog:new{
-            title = T(state.only and _("New possible duplicates (%1)") or _("Possible duplicate entities (%1)"), res.count),
+            title = T(state.only and _("New possible duplicates (%1)") or _("Possible duplicates (%1)"), res.count),
             buttons = rows,
         }
         UIManager:show(dialog)

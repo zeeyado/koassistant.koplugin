@@ -440,7 +440,7 @@ function SeriesXray.entryBlocks(row, view)
     local blocks = { { kind = "name", text = row.name, line = row.name } }
     local names = SeriesXray.otherNames(row)
     if #names > 0 then
-        blocks[2] = { kind = "quiet", text = _("Also known as:") .. " " .. table.concat(names, ", ") }
+        blocks[2] = { kind = "quiet", text = _("Other names:") .. " " .. table.concat(names, ", ") }
     end
     for _idx, part in ipairs(row.parts) do
         blocks[#blocks + 1] = { kind = "heading",

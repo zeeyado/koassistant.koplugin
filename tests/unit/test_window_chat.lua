@@ -1102,7 +1102,7 @@ TestRunner:test("the X-Ray card says what it shows: an X-Ray entry, its whole te
     TestRunner:assertEqual(w.entry.category, "World")
     TestRunner:assertTrue(w.text:find("Travellers pay their toll there.", 1, true) ~= nil, "the WHOLE entry, not the card's sentence")
     TestRunner:assertTrue(w.text:find("Where the ledger was kept.", 1, true) ~= nil)
-    TestRunner:assertTrue(w.text:find("Tap for the full entry", 1, true) == nil, "none of the card's own hint")
+    TestRunner:assertTrue(w.text:find("Tap for the entry's page", 1, true) == nil, "none of the card's own hint")
     TestRunner:assertEqual(table.concat(w.kinds, ","), "book_text,highlights", "what its X-Ray was built from")
     -- so a chat about words selected on the card is an X-Ray chat, with the entry to pick as context
     local wc = WindowChat.describe(w, "stone house")

@@ -422,7 +422,7 @@ end
 
 --- Get ALL TOC entries hierarchically (all depths) with page ranges and spoiler gating.
 --- Returns every entry for use in the hierarchical chapter picker and the
---- Chapter Appearances tree (slice 4).
+--- tree of Mentions by Chapter (slice 4).
 --- @param ui table KOReader UI instance
 --- @param gate_page number|nil Spoiler gate (from _spoilerGate; nil = no gating)
 --- @return table|nil entries Array of {title, start_page, end_page, depth, is_current, unread}
@@ -616,7 +616,7 @@ end
 
 -- Emoji mappings for category keys (used when enable_emoji_icons is on)
 -- Short category labels for chapter analysis display
--- The Chapter Appearances tree renders denser than the rest of the browser
+-- The tree of Mentions by Chapter renders denser than the rest of the browser
 -- (round 10, maintainer: "way too much" line height): more rows per page,
 -- with the row font following KOReader's own perpage→font mapping — the
 -- stock-TOC pairing. Rides the nav-stack display protocol, so every other
@@ -730,8 +730,8 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
     -- Widgets to close when launching book text search (e.g., dictionary popup, cross-section results)
     self._cleanup_widgets = metadata._cleanup_widgets
 
-    -- Spoiler gating for text-matching features (Mentions, Chapter
-    -- Appearances, the pickers) is resolved per view by _spoilerGate()
+    -- Spoiler gating for text-matching features (Mentions, Mentions
+    -- by Chapter, the pickers) is resolved per view by _spoilerGate()
     -- (F2, slice 4): posture-routed (research/finished/book/global), and
     -- under protection strictly the READING POSITION — X-Ray coverage no
     -- longer reveals beyond what the reader has read.
@@ -789,7 +789,7 @@ function XrayBrowser:show(xray_data, metadata, ui, on_delete)
         local current_page = getCurrentPage(ui)
         if ui.document:getPageFlow(current_page) ~= 0 then
             UIManager:show(Notification:new{
-                text = _("Position is outside the active hidden flow"),
+                text = _("Your position is outside the active hidden flow"),
             })
         end
     end
@@ -1081,24 +1081,21 @@ local function carriedFrom(book_file)
     return series and (project and "other" or "earlier") or "group"
 end
 
---- @param n number|nil Count for the titled form; nil = bare row label
-local function dormantListTitle(book_file, n)
+--- What the carried entries of a book are called wherever they are listed: the
+--- list's row and title, the heading over them inside a category, in Mentions
+--- and in the search, the title of such an entry's page, the "Link and merge…"
+--- group (koassistant/xray/xray_rows.lua), the lookup's lists.
+--- @param n number|nil how many, in brackets behind the name
+function XrayBrowser.carriedListTitle(book_file, n)
     local from = carriedFrom(book_file)
     if n then
-        return T(from == "earlier" and _("Carried from earlier books (%1)")
-            or from == "other" and _("Carried from other books (%1)")
-            or _("Carried from group (%1)"), n)
+        return T(from == "earlier" and _("From earlier books (%1)")
+            or from == "other" and _("From other books (%1)")
+            or _("From the group (%1)"), n)
     end
-    return from == "earlier" and _("Carried from earlier books")
-        or from == "other" and _("Carried from other books")
-        or _("Carried from group")
-end
-
---- The carried list's title for a count the caller holds (the shared
---- "Link and merge…" rows, koassistant/xray/xray_rows.lua; the lookup's
---- lists), or without one.
-function XrayBrowser.carriedListTitle(book_file, n)
-    return dormantListTitle(book_file, n)
+    return from == "earlier" and _("From earlier books")
+        or from == "other" and _("From other books")
+        or _("From the group")
 end
 
 --- The carried list's title with its count, for a row outside the browser
@@ -1145,16 +1142,7 @@ function XrayBrowser.carriedListLabel(book_file, raw)
         end
     end
     if n == 0 then return nil end
-    return dormantListTitle(book_file, n)
-end
-
---- The header over the carried entries inside a category page and in
---- Mentions (#116, B393): same kind rule as the carried list's own title.
-local function carriedSectionTitle(book_file, n)
-    local from = carriedFrom(book_file)
-    return T(from == "earlier" and _("From earlier books (%1)")
-        or from == "other" and _("From other books (%1)")
-        or _("From the group (%1)"), n)
+    return XrayBrowser.carriedListTitle(book_file, n)
 end
 
 --- Whether this view lists carried entries at all: main live views only (a
@@ -1386,7 +1374,7 @@ function XrayBrowser:buildCategoryItems()
         table.insert(items, {
             -- 📥 not 📚 (2026-08-09): 📚 is Library Chat's icon; the ledger is
             -- an inbox of entities brought IN from other books
-            text = Constants.getEmojiText("📥", dormantListTitle(self.metadata.book_file), enable_emoji),
+            text = Constants.getEmojiText("📥", XrayBrowser.carriedListTitle(self.metadata.book_file), enable_emoji),
             mandatory = tostring(dormant_n),
             callback = function()
                 self_ref:showDormantList()
@@ -1695,7 +1683,7 @@ function XrayBrowser:showCarriedCategory(key, label)
         local by_key, other = XrayParser.ledgerByCategory(self_ref.xray_data)
         local rows = key and by_key[key] or (not key and other) or {}
         if #rows == 0 then return nil end
-        return T(_("%1 · %2"), label, carriedSectionTitle(self_ref.metadata.book_file, #rows)),
+        return T(_("%1 · %2"), label, XrayBrowser.carriedListTitle(self_ref.metadata.book_file, #rows)),
             self_ref:_carriedItems(rows, not key)
     end
     local title, items = build()
@@ -1719,14 +1707,14 @@ function XrayBrowser:showDormantList(opts)
     local function buildFlat()
         local items = self_ref:_buildDormantItems()
         if #items == 0 then return nil end
-        return dormantListTitle(file, #items), items
+        return XrayBrowser.carriedListTitle(file, #items), items
     end
     -- The list's own tools lead its top page (B401), whichever shape it has
     local function buildRoot()
         local items, total = self_ref:_buildCarriedRootItems()
         local title
         if items then
-            title = dormantListTitle(file, total)
+            title = XrayBrowser.carriedListTitle(file, total)
         else
             title, items = buildFlat()
             if not items then return nil end
@@ -1756,7 +1744,7 @@ local function carriedBlocks(stub, book_file)
     local names = XrayParser.namesLine(stub)
     if names then blocks[#blocks + 1] = { kind = "quiet", text = names } end
     if type(stub.source) == "string" and stub.source ~= "" then
-        blocks[#blocks + 1] = { kind = "quiet", text = T(_("Carried from: %1"), stub.source) }
+        blocks[#blocks + 1] = { kind = "quiet", text = T(_("From: %1"), stub.source) }
     end
     if type(stub.description) == "string" and stub.description ~= "" then
         blocks[#blocks + 1] = { kind = "text", text = stub.description }
@@ -1800,7 +1788,7 @@ function XrayBrowser:_carriedToolRows()
     local found = self:_carriedMatches()
     if #found > 0 then
         rows[#rows + 1] = {
-            text = _("Possible matches"),
+            text = _("Possibly the same"),
             mandatory = tostring(#found),
             callback = function() self_ref:showCarriedMatches() end,
         }
@@ -1847,7 +1835,7 @@ function XrayBrowser:showCarriedMatches()
                 if #items > 0 then items[#items].separator = true end
                 items[#items + 1] = {
                     text = pair.kind == "entry" and T(_("With this book's entries (%1)"), n_entry)
-                        or T(_("Between carried entries (%1)"), #found - n_entry),
+                        or T(_("Between entries from other books (%1)"), #found - n_entry),
                     bold = true,
                     callback = function() end,
                 }
@@ -1860,7 +1848,7 @@ function XrayBrowser:showCarriedMatches()
                 callback = function() self_ref:showCarriedMatch(captured) end,
             }
         end
-        return T(_("Possible matches (%1)"), #found), items
+        return T(_("Possibly the same (%1)"), #found), items
     end
     local title, items = build()
     if not items then return end
@@ -1895,7 +1883,7 @@ function XrayBrowser:showCarriedMatch(pair)
     end
     local function who(s)
         return type(s.source) == "string" and s.source ~= ""
-            and T(_("carried from %1"), s.source) or _("carried")
+            and T(_("from %1"), s.source) or _("from another book")
     end
     local dialog
     local rows = {}
@@ -1935,33 +1923,33 @@ function XrayBrowser:showCarriedMatch(pair)
                 return XrayParser.wakeStubInto(data, pair.stub_idx, stub.name, pair.cat_key, other_name,
                     XrayParser.whoIs(data, pair.cat_key, pair.item))
             end,
-            T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."), stub.name, other_name))
+            _("Linked. The entry now has what other books say."))
     else
         link(T(_("Link \"%1\" and \"%2\""), stub.name, other_name),
             function(data)
                 return XrayParser.linkStubs(data, pair.stub_idx, stub.name, pair.other_idx, other_name)
             end,
-            T(_("Linked \"%1\" and \"%2\". They are one carried entry now."), stub.name, other_name))
+            _("Linked. They are one entry now."))
     end
     rows[#rows + 1] = {{
-        text = _("Never suggest this pair"),
+        text = _("Not the same"),
         callback = function()
             -- Over the pair, which stays up: Cancel lands back on it
-            local text = T(_("Never suggest \"%1\" and \"%2\" as a match?\n\nThis is remembered for this book. To undo it, open \"%3\" and tap \"Never-merge pairs\"."),
+            local text = T(_("\"%1\" and \"%2\" are not the same?\n\nThey are not suggested again in this book. To undo it, open \"%3\" and tap \"Pairs marked not the same\"."),
                 stub.name, other_name, require("koassistant.xray.xray_rows").dedupLabel())
             if took then
-                text = text .. "\n\n" .. T(_("\"%1\" already has names or history from \"%2\". They are taken off again."),
+                text = text .. "\n\n" .. T(_("\"%1\" already has names or lines from \"%2\". They are taken off again."),
                     other_name, stub.name)
             end
             UIManager:show(require("ui/widget/confirmbox"):new{
                 text = text,
-                ok_text = _("Never suggest"),
+                ok_text = _("Not the same"),
                 ok_callback = function()
                     UIManager:close(dialog)
                     local ActionCache = require("koassistant.artifacts.action_cache")
                     local file = self_ref.metadata.book_file
                     ActionCache.addNeverMergePair(file, stub.name, other_name)
-                    local done_text = T(_("\"%1\" and \"%2\" will stay separate"), stub.name, other_name)
+                    local done_text = _("Remembered: they are not the same")
                     if not (took and self_ref:_commitDormantOp(function(data)
                             return XrayParser.giveBack(data, ActionCache.getNeverMergePairs(file)) > 0
                         end, done_text, true)) then
@@ -2114,7 +2102,7 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context, place)
                     -- back so it is not a one-way door
                     local ConfirmBox = require("ui/widget/confirmbox")
                     UIManager:show(ConfirmBox:new{
-                        text = T(_("Add \"%1\" to this book's X-Ray as a new entry?\nIt stops being listed as carried. Its entry page offers \"Move back to carried list\"."), stub.name),
+                        text = T(_("Add \"%1\" to this book's X-Ray as a new entry?\nIt leaves the entries from other books. Its page then offers \"Move back to entries from other books\"."), stub.name),
                         ok_text = _("Add"),
                         ok_callback = function()
                             if self_ref:_commitDormantOp(
@@ -2135,7 +2123,7 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context, place)
                 callback = afterClose(function()
                     if self_ref:_commitDormantOp(
                         function(data) return XrayParser.removeStub(data, stub_idx, stub.name) ~= nil end,
-                        T(_("\"%1\" removed from the carried list."), stub.name)) then
+                        T(_("\"%1\" removed from this book's X-Ray."), stub.name)) then
                         -- S4 tombstone: the automatic seed and checkpoint
                         -- installs must not bring it back
                         require("koassistant.artifacts.action_cache").addRemovedStub(
@@ -2175,7 +2163,8 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context, place)
     table.insert(buttons_rows, nav_row)
 
     self:_showPage{
-        title = XrayBrowser.pageTitle(_("Carried entries"), nav_context and nav_context.index, rows and #rows),
+        title = XrayBrowser.pageTitle(XrayBrowser.carriedListTitle(self.metadata.book_file),
+            nav_context and nav_context.index, rows and #rows),
         blocks = blocks,
         buttons = buttons_rows,
         prev = go_prev, next = go_next,
@@ -2281,8 +2270,7 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
                         return XrayParser.wakeStubInto(data, stub_idx, stub.name, cat_key, captured,
                             XrayParser.whoIs(data, cat_key, item))
                     end,
-                    T(_("Linked \"%1\" to \"%2\". Its carried history now shows there."),
-                        stub.name, captured)) then
+                    _("Linked. The entry now has what other books say.")) then
                     ActionCache.removeNeverMergePairs(file, kept_apart)
                     -- Pop the picker; the list underneath re-reads the ledger
                     self_ref:navigateBack()
@@ -2488,7 +2476,7 @@ function XrayBrowser:_commitDormantOp(apply_fn, success_text, nothing_ok)
         local msgs = {
             no_xray = _("No main X-Ray found on disk."),
             parse = _("The stored X-Ray could not be parsed."),
-            stale = _("The carried list changed on disk. Reopen it and try again."),
+            stale = _("The entries from other books changed on disk. Reopen the list and try again."),
             serialize = _("Failed to serialize the updated X-Ray."),
             commit = _("Could not save the X-Ray."),
         }
@@ -2714,7 +2702,7 @@ function XrayBrowser:navigateBack()
     end
 
     -- Reopen the entry's page when the page being left was opened from one
-    -- (Chapter Appearances, the list of an entry's connections)
+    -- (Mentions by Chapter, the list of an entry's connections)
     if prev.reopen_detail then
         local d = prev.reopen_detail
         local nav_ctx = d.nav_context
@@ -2846,7 +2834,7 @@ function XrayBrowser:_categoryPage(category)
         if carried and #carried > 0 then
             if #items > 0 then items[#items].separator = true end
             table.insert(items, XrayBrowser.headingRow(
-                carriedSectionTitle(self.metadata.book_file, #carried), described))
+                XrayBrowser.carriedListTitle(self.metadata.book_file, #carried), described))
             for _idx, row in ipairs(self:_carriedItems(carried)) do
                 table.insert(items, row)
             end
@@ -3246,7 +3234,7 @@ end
 --- Mentions clips at) or inside a section browser's own pages, read from the
 --- book's STORED name index. No model, no pass over the book and nothing new
 --- stored: nil while the index does not hold the entry's names (the marks
---- keep it up to date; Chapter Appearances and Mentions build it when asked).
+--- keep it up to date; Mentions and Mentions by Chapter build it when asked).
 --- @return string|nil
 function XrayBrowser:_firstLastLine(item, category_key, title)
     local ui = self.ui
@@ -3785,7 +3773,7 @@ end
 -- A step's heading: how far into the book the entry read so
 local function historyHead(step)
     if step.intro then return _("Introduction") end
-    if step.complete then return _("The whole book") end
+    if step.complete then return _("Whole book") end
     if step.chapter then
         return T(_("Up to %1, end of %2"), historyPercent(step.cov), step.chapter)
     end
@@ -3950,12 +3938,12 @@ function XrayBrowser.historyNews(steps, revealed, status)
                 if not known[name] then new[#new + 1] = name end
             end
             if #new > 0 then
-                tell(percent, _("Also known as:") .. " " .. XrayEntry.withStop(table.concat(new, ", ")))
+                tell(percent, _("Other names:") .. " " .. XrayEntry.withStop(table.concat(new, ", ")))
             end
         end
         if #places > 0 then
             if step.ahead and not later then
-                add("quiet", "\u{26A0} " .. _("Beyond your reading position, may contain spoilers."))
+                add("quiet", "\u{26A0} " .. _("Beyond your position, may contain spoilers."))
                 later = #blocks + 2 -- (after this line, and the one on top)
             end
             for _idx2, place in ipairs(places) do
@@ -3967,12 +3955,12 @@ function XrayBrowser.historyNews(steps, revealed, status)
         before, upto = step, step.cov
     end
     if #blocks == 0 then
-        add("text", _("Every version carrying this entry is beyond your reading position."))
+        add("text", _("Every version with this entry is beyond your position."))
         return { blocks = blocks, asks = asks }
     end
     table.insert(blocks, 1, { kind = "quiet", text = status
-        and _("Where things stood at each checkpoint, by its place in the book.")
-        or _("What each checkpoint added to this entry, by its place in the book.") })
+        and _("Where things stood in each version, by its place in the book.")
+        or _("What changed in this entry, by its place in the book.") })
     if news_at < upto - 0.001 then
         add("quiet", T(_("Nothing new since then, up to %1."), historyPercent(upto)))
     end
@@ -3992,7 +3980,7 @@ function XrayBrowser.historyPage(steps, index, revealed)
     if step then
         blocks[1] = { kind = "title", text = historyHead(step) }
         if step.ahead then
-            quiet("\u{26A0} " .. _("Beyond your reading position, may contain spoilers."))
+            quiet("\u{26A0} " .. _("Beyond your position, may contain spoilers."))
         elseif step.installed then
             quiet(_("Your X-Ray shows this now."))
         end
@@ -4006,7 +3994,7 @@ function XrayBrowser.historyPage(steps, index, revealed)
             blocks[#blocks + 1] = piece
         end
     else
-        blocks[1] = { kind = "text", text = _("Every version carrying this entry is beyond your reading position.") }
+        blocks[1] = { kind = "text", text = _("Every version with this entry is beyond your position.") }
     end
     local before, after = steps[index - 1], steps[index + 1]
     local page = { blocks = blocks }
@@ -4130,7 +4118,7 @@ function XrayBrowser:showEntityHistory(item, category_key, opts)
     local rows, live = self:_historyRows(item, category_key)
     if #rows == 0 then
         UIManager:show(InfoMessage:new{
-            text = _("No stored versions carry this entry."),
+            text = _("No version has this entry."),
         })
         return
     end
@@ -4167,7 +4155,7 @@ function XrayBrowser:showEntityHistory(item, category_key, opts)
     local function askFirst(on_yes)
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = _("The later versions are beyond your reading position and may contain spoilers.\n\nShow them?"),
+            text = _("The later versions are beyond your position and may contain spoilers.\n\nShow them?"),
             ok_text = _("Show them"),
             ok_callback = function()
                 revealed = true
@@ -4398,9 +4386,9 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- page's way back and its arrows; from a list it comes back to the list.
     if searchable and wanted("appearances") then
         table.insert(buttons, {{
-            text = _("Chapter Appearances"),
+            text = _("Mentions by Chapter"),
             entry_button = "appearances",
-            short = _("Appearances"),
+            short = _("Mentions"),
             callback = function()
                 close()
                 if self_ref.ui and self_ref.ui.document then
@@ -4472,7 +4460,7 @@ function XrayBrowser:_entryMenuRows(ctx)
         local vcount = ActionCache.getXrayLadderCount(self.metadata.book_file) or 0
         if vcount > 0 then
             table.insert(buttons, {{
-                text = _("History through checkpoints…"),
+                text = _("History…"),
                 entry_button = "history",
                 short = _("History"),
                 callback = function()
@@ -4689,7 +4677,7 @@ function XrayBrowser:_entryMenuRows(ctx)
         and self.metadata.plugin._inBookGroup
         and self.metadata.plugin:_inBookGroup(self.metadata.book_file) then
         table.insert(buttons, {{
-            text = _("Link with a group member's entry…"),
+            text = _("Link with an entry of another book…"),
             callback = function()
                 close()
                 self_ref:_linkEntityFlow(item, category_key, entry_name, viewer)
@@ -4708,12 +4696,12 @@ function XrayBrowser:_entryMenuRows(ctx)
         local demote_name = XrayParser.getItemName(item, category_key)
         if type(demote_name) == "string" and demote_name ~= "" then
             table.insert(buttons, {{
-                text = _("Move back to carried list"),
+                text = _("Move back to entries from other books"),
                 callback = function()
                     close()
                     local ConfirmBox = require("ui/widget/confirmbox")
                     UIManager:show(ConfirmBox:new{
-                        text = T(_("Move \"%1\" out of this book's X-Ray and back to the carried list?\nIts history from earlier books is kept, and its entry page can add it back."), demote_name),
+                        text = T(_("Move \"%1\" out of this book's X-Ray and back to the entries from other books?\nWhat other books say of it is kept, and its page there can add it again."), demote_name),
                         ok_text = _("Move"),
                         ok_callback = function()
                             self_ref:_dismissDetail(viewer)
@@ -4722,7 +4710,7 @@ function XrayBrowser:_entryMenuRows(ctx)
                                     return XrayParser.demoteToStub(data, category_key, demote_name,
                                         XrayParser.whoIs(data, category_key, item))
                                 end,
-                                T(_("\"%1\" moved back to the carried list."), demote_name)) then
+                                T(_("\"%1\" moved back."), demote_name)) then
                                 -- B400: the way back out of "Add as a new
                                 -- entry" forgets that it was added by hand
                                 for _idx, kept_as in ipairs(by_hand) do
@@ -4762,7 +4750,7 @@ end
 --- "Not the same as in another book…" (B1026): the carry, an AI merge or a
 --- link took the entry for somebody of another book, and the reader knows
 --- better. One of them there: the question at once; several: which one first.
---- Kept apart as by "Never suggest this pair": what came with that one goes
+--- Kept apart as by "Not the same" in the review: what came with that one goes
 --- off the entry and onto the carried list, and a link by hand takes the word
 --- back. Free, nothing is sent.
 function XrayBrowser:_partFlow(item, category_key, entry_name)
@@ -4775,16 +4763,16 @@ function XrayBrowser:_partFlow(item, category_key, entry_name)
     end)
     local function ask(row)
         UIManager:show(require("ui/widget/confirmbox"):new{
-            text = T(_("Keep \"%1\" apart from \"%2\" in %3?\n\nWhat %3 says is taken off this entry, with the names that came with it, and goes back to the carried list. The two stay separate until you link them there."),
+            text = T(_("\"%1\" is not the same as \"%2\" in %3?\n\nWhat %3 says is taken off this entry, with the names that came with it, and goes back to the entries from other books. The two stay apart until you link them there."),
                 entry_name, row.name, row.source),
-            ok_text = _("Keep apart"),
+            ok_text = _("Not the same"),
             ok_callback = function()
                 ActionCache.addNeverMergePair(file, row.name, entry_name)
                 -- (one the reader took off the list before is wanted there now)
                 ActionCache.clearRemovedStub(file, row.name)
                 if self_ref:_commitDormantOp(function(data)
                         return XrayParser.partFrom(data, row, ActionCache.getNeverMergePairs(file))
-                    end, T(_("\"%1\" and \"%2\" will stay separate"), entry_name, row.name)) then
+                    end, _("Remembered: they are not the same")) then
                     local shown = self_ref:_shownDetail()
                     if shown then self_ref:_dismissDetail(shown) end
                     self_ref:_rebuildToDetail(category_key, entry_name, XrayEntry.idOf(item))
@@ -5018,7 +5006,7 @@ function XrayBrowser:_confirmLink(member_file, member_title, entry, parsed,
     local ConfirmBox = require("ui/widget/confirmbox")
     local self_ref = self
     UIManager:show(ConfirmBox:new{
-        text = T(_("Link \"%1\" (this book) with \"%2\" (%3)?\nEach book's entry gains the other's names as aliases, so group navigation and future AI merges treat them as the same. No content is copied."),
+        text = T(_("Link \"%1\" (this book) with \"%2\" (%3)?\nEach entry gets the other's names too, so the group's pages and later AI merges take them for one. No text is copied."),
             link_name, r_name, member_title),
         ok_text = _("Link"),
         ok_callback = function()
@@ -5050,7 +5038,7 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     local okj, member_json = pcall(json.encode, parsed, { pretty = true, indent = true })
     if not okj or type(member_json) ~= "string" then
         UIManager:show(InfoMessage:new{
-            text = _("Failed to serialize the member's X-Ray."), timeout = 3 })
+            text = _("Failed to serialize the other book's X-Ray."), timeout = 3 })
         return
     end
     -- Continuity meta, the dedup commit's convention: the fresh timestamp
@@ -5069,7 +5057,7 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
         })
     if not ok_remote then
         UIManager:show(InfoMessage:new{
-            text = _("Could not write the member book's X-Ray. Nothing was linked."),
+            text = _("Could not write the other book's X-Ray. Nothing was linked."),
             timeout = 4 })
         return
     end
@@ -5090,7 +5078,7 @@ function XrayBrowser:_commitLink(member_file, member_title, entry, parsed,
     else
         -- The remote write landed; only this book's side is missing
         UIManager:show(InfoMessage:new{
-            text = _("The member book was linked, but this book's write failed. Run the link again to finish this side."),
+            text = _("The other book's entry was linked, but this book's X-Ray could not be written. Link them again to finish it here."),
             timeout = 5 })
     end
 end
@@ -5144,7 +5132,7 @@ function XrayBrowser:_renameEntity(item, category_key, viewer)
         input = old_name,
         description = XrayParser.kindOf(category_key) == "event"
             and _("The old title is kept with it, so you can go back to it.")
-            or _("The old name is kept as an alias, so the AI still knows who this is in updates and merges."),
+            or _("The old name is kept as another name, so the AI still knows who this is in updates and merges."),
         buttons = {{
             { text = _("Cancel"), id = "close", callback = function()
                 UIManager:close(input)
@@ -5338,7 +5326,7 @@ end
 function XrayBrowser.automaticLine(book_file, data, item, category_key, name)
     local p, l = require("koassistant.artifacts.action_cache").capsCounts(book_file, name, data, item)
     if p then
-        return T(_("Automatic decides from how the book writes the name: its capitals in %1 of %2 counted uses."), p, p + l)
+        return T(_("Automatic decides from how the book writes the name: its capitals in %1 of %2 counted mentions."), p, p + l)
     end
     return _("Automatic decides from how the book writes the name, once the book's names are indexed.")
 end
@@ -5915,7 +5903,7 @@ function XrayBrowser:_addSearchTermInput(item, category_key, item_title, source,
     input_dialog = InputDialog:new{
         title = T(_("Add a name for \"%1\""), item_name),
         input = "",
-        input_hint = _("Enter alternate name or spelling"),
+        input_hint = _("Another name or spelling"),
         buttons = {
             {
                 {
@@ -6319,7 +6307,7 @@ function XrayBrowser:showWikiViewer(item, category_key, cached, title, source, n
     if cached.not_saved and not again then
         UIManager:show(Notification:new{
             text = cached.cut and T(_("Nothing was saved: %1."), cached.cut)
-                or _("Not saved: made from a version ahead of your place."),
+                or _("Not saved: made from a version beyond your position."),
             timeout = 4,
         })
     end
@@ -6454,14 +6442,14 @@ function XrayBrowser:showChapterPicker(current_chapter)
 
     -- Prepend scope/document options
     if self.scope then
-        -- Section X-Ray: "Entire section" is the primary scope, plus "Entire document" reveal
+        -- Section X-Ray: "Whole section" is the primary scope, plus the "Whole book" reveal
         table.insert(collapsed_toc, 1, {
-            text = T(_("Entire section (%1)"), self.scope.page_summary or ""),
+            text = T(_("Whole section (%1)"), self.scope.page_summary or ""),
             bold = current_chapter == "all",
             _is_all_chapters = true,
         })
         table.insert(collapsed_toc, 2, {
-            text = _("Entire document"),
+            text = _("Whole book"),
             bold = current_chapter == "all_reveal",
             dim = not self._scope_reveal_warned,
             separator = true,
@@ -6470,7 +6458,7 @@ function XrayBrowser:showChapterPicker(current_chapter)
     elseif not picker_gate then
         -- No spoiler gate (protection off, incl. finished/research) — one option
         table.insert(collapsed_toc, 1, {
-            text = _("Entire document"),
+            text = _("Whole book"),
             bold = current_chapter == "all" or current_chapter == "all_reveal",
             separator = true,
             _is_all_chapters = true,
@@ -6478,12 +6466,12 @@ function XrayBrowser:showChapterPicker(current_chapter)
     else
         -- Two options: scoped (spoiler-safe, to reading position) and reveal-all
         table.insert(collapsed_toc, 1, {
-            text = T(_("Entire document (to p. %1)"), picker_gate),
+            text = T(_("Whole book (up to p. %1)"), picker_gate),
             bold = current_chapter == "all",
             _is_all_chapters = true,
         })
         table.insert(collapsed_toc, 2, {
-            text = _("Entire document"),
+            text = _("Whole book"),
             bold = current_chapter == "all_reveal",
             dim = not self._mentions_spoiler_warned,
             separator = true,
@@ -6730,8 +6718,8 @@ function XrayBrowser:showChapterPicker(current_chapter)
             local warned = self_ref.scope and self_ref._scope_reveal_warned or self_ref._mentions_spoiler_warned
             if not warned then
                 local warn_text = self_ref.scope
-                    and _("This will scan beyond this Section X-Ray's scope.\n\nReveal all mentions?")
-                    or _("This will scan beyond your X-Ray coverage.\n\nReveal all mentions?")
+                    and _("This will scan beyond this X-Ray's section.\n\nReveal all mentions?")
+                    or _("This will scan beyond your position.\n\nReveal all mentions?")
                 self_ref._spoiler_dialog = ButtonDialog:new{
                     text = warn_text,
                     buttons = {
@@ -6762,7 +6750,7 @@ function XrayBrowser:showChapterPicker(current_chapter)
         elseif item.out_of_scope then
             if not self_ref._scope_reveal_warned then
                 self_ref._spoiler_dialog = ButtonDialog:new{
-                    text = _("This chapter is outside this Section X-Ray's scope.\n\nReveal mentions?"),
+                    text = _("This chapter is outside this X-Ray's section.\n\nReveal mentions?"),
                     buttons = {
                         {{
                             text = _("Cancel"),
@@ -6797,7 +6785,7 @@ function XrayBrowser:showChapterPicker(current_chapter)
         elseif item.unread then
             if not self_ref._mentions_spoiler_warned then
                 self_ref._spoiler_dialog = ButtonDialog:new{
-                    text = _("This chapter is beyond your X-Ray coverage.\n\nReveal mentions?"),
+                    text = _("This chapter is beyond your position.\n\nReveal mentions?"),
                     buttons = {
                         {{
                             text = _("Cancel"),
@@ -6873,15 +6861,15 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
     local self_ref = self
     local items = {}
 
-    -- "Entire document/section" at top
+    -- "Whole book" or "Whole section" at top
     if self.scope then
         table.insert(items, {
-            text = T(_("Entire section (%1)"), self.scope.page_summary or ""),
+            text = T(_("Whole section (%1)"), self.scope.page_summary or ""),
             bold = current_chapter == "all",
             _is_all_chapters = true,
         })
         table.insert(items, {
-            text = _("Entire document"),
+            text = _("Whole book"),
             bold = current_chapter == "all_reveal",
             dim = not self._scope_reveal_warned,
             separator = true,
@@ -6892,19 +6880,19 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
         if not flat_gate then
             -- No spoiler gate (protection off, incl. finished/research)
             table.insert(items, {
-                text = _("Entire document"),
+                text = _("Whole book"),
                 bold = current_chapter == "all" or current_chapter == "all_reveal",
                 separator = true,
                 _is_all_chapters = true,
             })
         else
             table.insert(items, {
-                text = T(_("Entire document (to p. %1)"), flat_gate),
+                text = T(_("Whole book (up to p. %1)"), flat_gate),
                 bold = current_chapter == "all",
                 _is_all_chapters = true,
             })
             table.insert(items, {
-                text = _("Entire document"),
+                text = _("Whole book"),
                 bold = current_chapter == "all_reveal",
                 dim = not self._mentions_spoiler_warned,
                 separator = true,
@@ -6962,8 +6950,8 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
             local warned = self_ref.scope and self_ref._scope_reveal_warned or self_ref._mentions_spoiler_warned
             if not warned then
                 local warn_text = self_ref.scope
-                    and _("This will scan beyond this Section X-Ray's scope.\n\nReveal all mentions?")
-                    or _("This will scan beyond your X-Ray coverage.\n\nReveal all mentions?")
+                    and _("This will scan beyond this X-Ray's section.\n\nReveal all mentions?")
+                    or _("This will scan beyond your position.\n\nReveal all mentions?")
                 self_ref._spoiler_dialog = ButtonDialog:new{
                     text = warn_text,
                     buttons = {
@@ -7000,7 +6988,7 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
             if ch.out_of_scope then
                 if not self_ref._scope_reveal_warned then
                     self_ref._spoiler_dialog = ButtonDialog:new{
-                        text = _("This chapter is outside this Section X-Ray's scope.\n\nReveal mentions?"),
+                        text = _("This chapter is outside this X-Ray's section.\n\nReveal mentions?"),
                         buttons = {
                             {{
                                 text = _("Cancel"),
@@ -7029,7 +7017,7 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
             elseif ch.unread then
                 if not self_ref._mentions_spoiler_warned then
                     self_ref._spoiler_dialog = ButtonDialog:new{
-                        text = _("This chapter is beyond your X-Ray coverage.\n\nReveal mentions?"),
+                        text = _("This chapter is beyond your position.\n\nReveal mentions?"),
                         buttons = {
                             {{
                                 text = _("Cancel"),
@@ -7199,8 +7187,8 @@ function XrayBrowser:showMentions(chapter)
             end
         end
 
-        -- Counts from the per-book name index: the same numbers as Chapter
-        -- Appearances, whole book or section read once and stored (the
+        -- Counts from the per-book name index: the same numbers as Mentions
+        -- by Chapter, whole book or section read once and stored (the
         -- whole-book text used to be cut at 5 MB, a quarter of a very large
         -- book). A single chapter uses it when it is ready and reads its own
         -- text otherwise (a chapter is quick either way); a PDF's by the
@@ -7263,11 +7251,11 @@ function XrayBrowser:showMentions(chapter)
         local chapter_depth = type(chapter) == "table" and chapter.depth or nil
         if is_all then
             if self_ref.scope and chapter ~= "all_reveal" then
-                picker_label = T(_("Entire section (%1) ▾"), self_ref.scope.page_summary or "")
+                picker_label = T(_("Whole section (%1) ▾"), self_ref.scope.page_summary or "")
             elseif chapter == "all_reveal" or not mentions_gate then
-                picker_label = _("Entire document ▾")
+                picker_label = _("Whole book ▾")
             else
-                picker_label = T(_("To p. %1 ▾"), mentions_gate)
+                picker_label = T(_("Whole book (up to p. %1) ▾"), mentions_gate)
             end
         elseif chapter_title and chapter_title ~= "" then
             picker_label = clipped_to
@@ -7300,7 +7288,7 @@ function XrayBrowser:showMentions(chapter)
                 mandatory_dim = true,
                 callback = function()
                     self_ref._spoiler_dialog = ButtonDialog:new{
-                        text = _("The rest of this chapter is beyond your reading position.\n\nReveal mentions?"),
+                        text = _("The rest of this chapter is beyond your position.\n\nReveal mentions?"),
                         buttons = {
                             {{
                                 text = _("Cancel"),
@@ -7328,7 +7316,7 @@ function XrayBrowser:showMentions(chapter)
         if #found == 0 and carried_n == 0 then
             -- No results: show picker with empty-state message so user can try other chapters
             table.insert(items, {
-                text = _("No X-Ray items found in this text."),
+                text = _("No X-Ray entries found in this text."),
                 dim = true,
             })
         end
@@ -7375,7 +7363,7 @@ function XrayBrowser:showMentions(chapter)
         if carried_n > 0 then
             if #items > 0 then items[#items].separator = true end
             table.insert(items, {
-                text = carriedSectionTitle(self_ref.metadata.book_file, carried_n),
+                text = XrayBrowser.carriedListTitle(self_ref.metadata.book_file, carried_n),
                 bold = true,
                 callback = function() end,
             })
@@ -7414,7 +7402,7 @@ end
 
 --- Per-entry counts over [first, last] from a name-index layout (the Mentions
 --- view's rows), sorted by count: the one matcher, with cross-entity
---- containment, exactly as Chapter Appearances counts.
+--- containment, exactly as Mentions by Chapter counts.
 function XrayBrowser:_mentionsFromIndex(layout, first, last)
     local XrayIndex = require("koassistant.xray.xray_index")
     -- Pages in hidden flows stay out, as the text path's flow-aware read did
@@ -7562,8 +7550,8 @@ function XrayBrowser:showChapterItemsAt(chapter)
 
         if #found == 0 then
             local msg = chapter.title and chapter.title ~= ""
-                and T(_("No X-Ray items found in \"%1\"."), chapter.title)
-                or _("No X-Ray items found in this chapter.")
+                and T(_("No X-Ray entries found in \"%1\"."), chapter.title)
+                or _("No X-Ray entries found in this chapter.")
             UIManager:show(InfoMessage:new{
                 text = msg,
                 timeout = 4,
@@ -7605,7 +7593,7 @@ function XrayBrowser:showChapterItemsAt(chapter)
     end) end)
 end
 
---- Build the Chapter Appearances tree and display it (slice 4 + TOC-mimic
+--- Build the tree of Mentions by Chapter and display it (slice 4 + TOC-mimic
 --- round, ref #78): the full TOC hierarchy in KOReader's OWN TOC shape —
 --- expand/collapse arrows on parent rows (left-zone tap toggles, readertoc
 --- idiom via the shared menu's onMenuSelect wrap), no arrows on terminal
@@ -7665,15 +7653,15 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
 
     local items = {}
 
-    -- "All appearances" (rounds 4–5): door to the whole-book mention list —
+    -- "All mentions" (rounds 4–5): door to the whole-book mention list —
     -- count on the right, the spoiler clip in parentheses. Complete (no
     -- gate, or everything revealed) → unclipped. Not on section browsers
     -- (their scope is the boundary; the rows already cover it).
     if not self.scope then
         local fully = (not gate) or not concealed
         table.insert(items, {
-            text = fully and _("All appearances")
-                or T(_("All appearances (up to p. %1)"), gate),
+            text = fully and _("All mentions")
+                or T(_("All mentions (up to p. %1)"), gate),
             bold = true,
             mandatory = tostring((fully and data.total_full or data.total_gated) or 0),
             mandatory_dim = true,
@@ -7688,8 +7676,8 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
     -- memory — this is a display flip, not a scan)
     if concealed then
         table.insert(items, {
-            text = self.scope and _("Reveal beyond scope") or _("Reveal all chapters"),
-            mandatory = self.scope and _("outside section scope") or _("may contain spoilers"),
+            text = _("Reveal all chapters"),
+            mandatory = self.scope and _("outside this section") or _("may contain spoilers"),
             mandatory_dim = true,
             bold = true,
             callback = function()
@@ -7861,8 +7849,8 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
                     end
                     if not data.spoiler_warned then
                         local warn_text = self_ref.scope
-                            and _("This chapter is outside this Section X-Ray's scope.\n\nReveal mentions?")
-                            or _("This chapter is beyond your reading position and may contain spoilers.\n\nReveal mentions?")
+                            and _("This chapter is outside this X-Ray's section.\n\nReveal mentions?")
+                            or _("This chapter is beyond your position and may contain spoilers.\n\nReveal mentions?")
                         local confirm_dialog
                         confirm_dialog = ButtonDialog:new{
                             text = warn_text,
@@ -7907,8 +7895,7 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
                             { dist = data, no_clip = data.revealed[captured_i] or nil })
                     else
                         UIManager:show(Notification:new{
-                            text = T(_("No X-Ray items in \"%1\"."),
-                                n.title or _("this chapter")),
+                            text = _("No mentions in this chapter."),
                         })
                     end
                 end,
@@ -8005,7 +7992,7 @@ function XrayBrowser:_mentionReturnInfo(category_key, item_title)
 end
 
 --- Every form this browser's X-Ray matches (all text-matched entries): what
---- the per-book name index must hold for Chapter Appearances and Mentions.
+--- the per-book name index must hold for Mentions and Mentions by Chapter.
 function XrayBrowser:_indexForms()
     local forms, seen = {}, {}
     for _idx, cat in ipairs(XrayParser.getCategories(self.xray_data) or {}) do
@@ -8273,7 +8260,7 @@ end
 --- occurrence — page + bold-match context snippet (the exact PTF shape
 --- KOReader's own search all-results list renders, ellipsized), readable IN
 --- PLACE without touching the book position. Lives IN the browser stack:
---- lower-left up-arrow returns to Chapter Appearances, the hamburger stays
+--- lower-left up-arrow returns to Mentions by Chapter, the hamburger stays
 --- the browser's own. Tap = jump to THAT hit and enter the native search
 --- session there (built-in highlighting + prev/next — no custom overlay,
 --- maintainer verdict). chapter = nil → whole book. Spans are clipped by
@@ -8351,7 +8338,7 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
         end
         if #mentions == 0 then
             table.insert(list_items, {
-                text = _("No exact text matches in this scope."),
+                text = _("No exact text matches here."),
                 dim = true,
                 callback = function() end,
             })
@@ -8370,7 +8357,7 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
         })
 
         -- In the browser stack (round 4): lower-left up-arrow returns to
-        -- Chapter Appearances, the hamburger stays the browser's own; the
+        -- Mentions by Chapter, the hamburger stays the browser's own; the
         -- menu flips to multiline for the PTF bold-match snippets and flips
         -- back on navigate-back
         self_ref:navigateForward(item_title, list_items, nil, {
@@ -8472,14 +8459,14 @@ function XrayBrowser:_gotoMentionAndSearch(category_key, item_title, mention, te
     end
 end
 
---- Show where a single entity appears across the book (Chapter Appearances,
+--- Show where a single entity appears across the book (Mentions by Chapter,
 --- slice 4 shape): the full TOC hierarchy with a count at EVERY level. The
 --- counts come from the per-book name index (koassistant_xray_index: stored,
 --- or one pass now with a tap-to-cancel message; a section browser reads its
 --- own span first and completes the rest on the first reveal beyond it) and
 --- the mention lists read the pages it points at, so counts and lists agree.
 --- Spoiler gating is display-only (see _buildDistributionView).
---- Entry point: "Chapter Appearances" button in item detail view
+--- Entry point: the "Mentions" button of the entry's page
 --- @param item table The X-Ray item
 --- @param category_key string Category key
 --- @param item_title string Display name for the item
@@ -8797,7 +8784,7 @@ function XrayBrowser:_showCrossXrayResults(query)
                 local item_name = XrayParser.getItemName(result.item, result.category_key)
                 local match_label = result.category_label
                 if result.match_field == "alias" then
-                    match_label = match_label .. " (" .. _("alias") .. ")"
+                    match_label = match_label .. " (" .. _("other name") .. ")"
                 elseif result.match_field == "description" then
                     match_label = match_label .. " (" .. _("desc.") .. ")"
                 end
@@ -8847,7 +8834,7 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
     if self.metadata and self.metadata.book_file and #q_trim > 2 and #q_trim <= 120 then
         local captured_query = query
         table.insert(items, {
-            text = T(_("Add \"%1\" as an alias…"), query),
+            text = T(_("Add \"%1\" as another name…"), query),
             bold = true,
             separator = true,
             callback = function()
@@ -8916,7 +8903,7 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
             local nav_entry = nav_entries[_idx]
             local match_label = result.category_label
             if result.match_field == "alias" then
-                match_label = match_label .. " (" .. _("alias") .. ")"
+                match_label = match_label .. " (" .. _("other name") .. ")"
             elseif result.match_field == "description" then
                 match_label = match_label .. " (" .. _("desc.") .. ")"
             end
@@ -8939,14 +8926,14 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
     local stub_hits = XrayParser.searchLedger(self.xray_data, query)
     if #stub_hits > 0 then
         -- The kind's own wording: only a series has "earlier" books
-        table.insert(items, XrayBrowser.headingRow(dormantListTitle(self.metadata.book_file), described))
+        table.insert(items, XrayBrowser.headingRow(XrayBrowser.carriedListTitle(self.metadata.book_file), described))
         local dormant_rows = self:_dormantRows()
         -- With a line of description the row's end names the source as the
         -- carried lists do ("Book 2" in a series, the title otherwise)
         local src_label = described and self:_carriedSourceLabeler() or nil
         for _idx, sh in ipairs(stub_hits) do
             local captured = sh
-            local alias_tag = captured.match_field == "alias" and ("(" .. _("alias") .. ")") or ""
+            local alias_tag = captured.match_field == "alias" and ("(" .. _("other name") .. ")") or ""
             local label, mand
             if described then
                 label = (src_label(captured.stub)) or ""
@@ -9016,7 +9003,7 @@ function XrayBrowser:_searchResultsPage(query, skip_cross_search)
                 local captured = ghit
                 local match_label = captured.category_label or ""
                 if captured.match_field == "alias" then
-                    match_label = match_label .. " (" .. _("alias") .. ")"
+                    match_label = match_label .. " (" .. _("other name") .. ")"
                 end
                 local row = XrayBrowser.resultRow({
                     name = captured.name, item = captured.item, category_key = captured.category_key,
@@ -9447,7 +9434,7 @@ function XrayBrowser:showOptions()
     if self.on_update and not br.building then
         -- The authoring form (extend / rebuild-from-scratch / checkpoints /
         -- background delivery) — mirrors the popup's entry for this state.
-        -- Spacing slice: extend-mode books get the SPLIT row ([Extend…]
+        -- Spacing slice: extend-mode books get the SPLIT row ([Update to…]
         -- [Rebuild…], build-shapes decision) — before it, a mid-book
         -- incremental book had no whole-book from-scratch path at all
         -- (whole-book in extend mode is an update)
@@ -9459,7 +9446,7 @@ function XrayBrowser:showOptions()
             end
             if a_mode == "extend" and (a_base or 0) < 0.995 then
                 table.insert(buttons, {
-                    { text = _("Extend…"), align = "left",
+                    { text = _("Update to…"), align = "left",
                         callback = function()
                             closeOptions()
                             if self_ref.menu then UIManager:close(self_ref.menu) end
@@ -9477,7 +9464,7 @@ function XrayBrowser:showOptions()
                 if a_mode == "rebuild" or a_mode == "extend" then
                     er_label = _("Rebuild X-Ray…")
                 else
-                    er_label = _("Create X-Ray…")
+                    er_label = _("Build X-Ray…")
                 end
                 table.insert(buttons, {{
                     text = er_label, align = "left",
@@ -9635,7 +9622,7 @@ function XrayBrowser:showOptions()
             book_title = self.metadata.title,
             book_author = self.metadata.book_author,
             -- Round 27 device follow-up: installing from an OPEN version view
-            -- ("View" then the hamburger's Install) left the reader on nothing
+            -- ("View" then the hamburger's Switch) left the reader on nothing
             -- — this view is retired by the install, so land on the live X-Ray
             -- exactly as the direct install from the list does
             reopen_live = true,
@@ -9648,9 +9635,9 @@ function XrayBrowser:showOptions()
             self.metadata.checkpoint_data, self.metadata.book_file)
         table.insert(buttons, {{
             text = viewed_is_rung and (self.metadata.checkpoint_data.intro
-                    and _("Delete this checkpoint…")
-                    or _("Install or delete this checkpoint…"))
-                or _("Install or delete this version…"), align = "left",
+                    and _("Delete this version…")
+                    or _("Switch to or delete this version…"))
+                or _("Switch to or delete this version…"), align = "left",
             callback = function()
                 closeOptions()
                 -- Restore/delete replace or remove what this view renders —
@@ -9689,7 +9676,7 @@ function XrayBrowser:showOptions()
         if #self:_dormantRows() > 0 then
             local BookSettings = require("koassistant.books.book_settings")
             table.insert(page_rows, {{
-                text = T(_("Carried entries: %1…"), BookSettings.xrayCarriedLabel(
+                text = T(_("Entries from other books: %1…"), BookSettings.xrayCarriedLabel(
                     self:_carriedInCategories() and "categories" or "list")),
                 align = "left",
                 callback = function()
@@ -9766,7 +9753,7 @@ function XrayBrowser:showOptions()
     local prov_ledger = require("koassistant.xray.xray_merge").ledgerOf(self.metadata)
     if #prov_ledger > 0 then
         local ProvActionCache = require("koassistant.artifacts.action_cache")
-        table.insert(info_parts, _("Includes background from:"))
+        table.insert(info_parts, _("AI merged with:"))
         for _idx, rec in ipairs(prov_ledger) do
             local line = "  • " .. rec.title
             if rec.file and rec.source_ts then
@@ -9795,8 +9782,8 @@ function XrayBrowser:showOptions()
                     and math.abs((tonumber(rung.progress_decimal) or -1)
                         - (tonumber(self.metadata.progress_decimal) or -2)) < 1e-6 then
                     table.insert(info_parts, rung.chapter_label
-                        and T(_("Installed from checkpoint (end of %1)"), rung.chapter_label)
-                        or _("Installed from checkpoint"))
+                        and T(_("From the checkpoint at the end of %1"), rung.chapter_label)
+                        or _("From a checkpoint"))
                     break
                 end
             end

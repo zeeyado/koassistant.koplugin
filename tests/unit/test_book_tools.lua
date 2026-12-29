@@ -1455,7 +1455,7 @@ TestRunner:test("xrayOutlineBlock (B337b): the contents of an X-Ray create's tex
     ui.document.info.has_pages = true
     -- No end page: the reader's page (28)
     TestRunner:assertTrue(BookTools.xrayOutlineBlock(ui):find("Part Two", 1, true), "to the reader's page")
-    -- The whole book
+    -- Whole book
     block = BookTools.xrayOutlineBlock(ui, nil, true)
     TestRunner:assertTrue(block:find("(the whole book)", 1, true) and block:find("Part Two", 1, true), "whole book")
     TestRunner:assertTrue(not block:find("ends inside", 1, true), "nothing continues past the end")

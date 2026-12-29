@@ -360,8 +360,8 @@ TestRunner:test("each row says its name and its value; as shipped it says what t
         shipped[#shipped + 1] = SettingsManager:createMenuItem(plugin(), row, Schema).text_func()
     end
     eq(table.concat(shipped, " | "), table.concat({
-        "Auto-save Chats: All chats", "Exact Hits Open: Footnote panel", "Passive Marking: After 10 unseen pages",
-        "Recap Reminder: Off", "Show Highlighted Text: Only when short", "Upcoming Entities: Name only, tap to show",
+        "Auto-save Chats: All chats", "Open Entries As: Footnote panel", "Underline Names: After 10 unseen pages",
+        "Recap Reminder: Off", "Show Highlighted Text: Only when short", "Names from Later Pages: Name only, tap to show",
     }, " | "))
     local p = plugin({ enable_recap_reminder = true, recap_reminder_days = 1 })
     eq(SettingsManager:createMenuItem(p, Schema:getItemById("recap_reminder"), Schema).text_func(), "Recap Reminder: After 1 day")

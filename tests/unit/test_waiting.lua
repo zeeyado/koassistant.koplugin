@@ -327,7 +327,7 @@ end)
 
 TestRunner:test("no child process: the message is closed (KOReader leaves it up) and the reader is told", function()
     withTrapper(function() return false end, function()
-        local completed, _rows, how = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
+        local completed, _rows, how = Waiting.runInSubprocess("Finding the X-Ray's names in the book… (tap to cancel)", function() return {} end)
         TestRunner:assertTrue(completed == false, "not completed")
         TestRunner:assertEqual(how, "none", "nobody stopped it")
         TestRunner:assertTrue(closed[1] == shown[1], "the message does not stay on screen")

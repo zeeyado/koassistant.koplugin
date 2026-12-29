@@ -160,7 +160,7 @@ SettingsOrder.SETTINGS = {
         page("xray_building", { text = _("Building & Updates") }, {
             "xray_ladder_chapter_snap", "xray_versions_kept", "xray_auto_notify", "xray_auto_cooldown",
         }),
-        page("xray_marks_and_cards", { text = _("Marks & Cards") }, {
+        page("xray_marks_and_cards", { text = _("Underlined Names & Cards") }, {
             "passive_marking", "xray_marking_families", "xray_marking_tap", "xray_selection_intercept",
             "upcoming_entities", "exact_hits", "xray_card_length", "xray_card_connections", "xray_card_names",
         }),

@@ -92,7 +92,7 @@ function BookPart.asked(pick, ui, features)
     elseif pick.kind == "to_position" then
         local place = placeOf(ui, features)
         amount = place and T(_("text from this book, up to your position (%1)"), place)
-            or _("text from this book, up to your reading position")
+            or _("text from this book, up to your position")
     elseif (pick.kind == "section" or pick.kind == "range") and (pick.title or "") ~= "" then
         amount = T(_("the text of \"%1\" from this book"), pick.title)
     elseif pick.kind == "from_section" and (pick.title or "") ~= "" then

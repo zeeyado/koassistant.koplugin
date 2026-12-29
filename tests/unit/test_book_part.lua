@@ -74,7 +74,7 @@ TestRunner:test("each pick by what it is", function()
     TestRunner:assertEqual(words({ kind = "from_section", title = "Two" }), 'book_text: the text of "Two" from this book, up to your position')
     TestRunner:assertEqual(words({ kind = "section" }), "book_text: text from this book, the scope you picked", "a heading without words")
     progress = nil
-    TestRunner:assertEqual(words({ kind = "to_position" }), "book_text: text from this book, up to your reading position")
+    TestRunner:assertEqual(words({ kind = "to_position" }), "book_text: text from this book, up to your position")
 end)
 
 print("\n  [What is read, and what the model is told it is]")

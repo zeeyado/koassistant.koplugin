@@ -83,7 +83,7 @@ TestRunner:test("a PDF's words name the two ways its text can be missing, and wh
     has(none, "No readable text was found in these pages."); has(none, "scans"); has(none, "damaged even though its pages look fine")
     has(none, "What works: an EPUB of the book, or a file with good text."); has(none, TOOL)
     local nothing = XrayRows.noTextWords("nothing_built", PDF)
-    has(nothing, "The AI found nothing in this text to make an X-Ray from."); has(nothing, "too little of it"); has(nothing, TOOL)
+    has(nothing, "The AI found nothing in this text to build an X-Ray from."); has(nothing, "too little of it"); has(nothing, TOOL)
     hasNot(nothing, "scan")
 end)
 
@@ -95,7 +95,7 @@ TestRunner:test("a flowing book has no such text: its words say no more than is 
         end
         hasNot(XrayRows.noTextWords(kind, nil), "damaged")
     end
-    has(XrayRows.noTextWords("no_text", BOOK), "There is no text in this part of the book.")
+    has(XrayRows.noTextWords("no_text", BOOK), "There is no text in this section of the book.")
     has(XrayRows.noTextWords("nothing_built", BOOK), "too little of it (a title page, a table of contents).")
 end)
 
@@ -103,12 +103,12 @@ TestRunner:test("the AI's refusal is said in our words, its own come along where
     local standard = '"error": "' .. Actions.XRAY_REFUSAL .. ', so no X-Ray can be built from it."'
     has(Actions.book.xray.prompt, standard, "the sentence the prompt gives it")
     local words = XrayRows.refusedWords(Actions.XRAY_REFUSAL .. ", so no X-Ray can be built from it.", PDF)
-    TestRunner:assertEqual(words, "No X-Ray was made.\n\n" .. XrayRows.noTextWords("nothing_built", PDF))
+    TestRunner:assertEqual(words, "No X-Ray was built.\n\n" .. XrayRows.noTextWords("nothing_built", PDF))
     words = XrayRows.refusedWords("  I do not know this work.\n", BOOK, true)
     TestRunner:assertEqual(words, "The X-Ray was not updated.\n\n" .. XrayRows.noTextWords("nothing_built", BOOK)
         .. "\n\nIn the AI's own words: I do not know this work.")
     for _i, said in ipairs({ "", " ", true, { "x" } }) do
-        TestRunner:assertEqual(XrayRows.refusedWords(said, BOOK), "No X-Ray was made.\n\n" .. XrayRows.noTextWords("nothing_built", BOOK))
+        TestRunner:assertEqual(XrayRows.refusedWords(said, BOOK), "No X-Ray was built.\n\n" .. XrayRows.noTextWords("nothing_built", BOOK))
     end
     TestRunner:assertEqual(XrayRows.refusedWords(nil, BOOK), XrayRows.refusedWords("", BOOK))
 end)
@@ -158,7 +158,7 @@ TestRunner:test("a stop says why, and what works, under its one line", function(
     local p = plugin(PDF)
     local function said(kind, err, single) return p:_xrayStopText({ single_step = single, idx = 2, total = 7 }, kind, err) end
     TestRunner:assertEqual(said("no_text"), "Checkpoint build stopped at 2 of 7.\n\n" .. XrayRows.noTextWords("no_text", PDF))
-    TestRunner:assertEqual(said("nothing_built", nil, true), "The X-Ray was not generated.\n\n" .. XrayRows.noTextWords("nothing_built", PDF))
+    TestRunner:assertEqual(said("nothing_built", nil, true), "The X-Ray was not built.\n\n" .. XrayRows.noTextWords("nothing_built", PDF))
     TestRunner:assertEqual(said("over_limit", PREFIX .. CUT), "Checkpoint build stopped at 2 of 7.\n\n" .. CUT)
     TestRunner:assertEqual(said("timeout"), "Checkpoint build stopped at 2 of 7 (request timed out).", "every other stop as it was")
     TestRunner:assertEqual(said("other", "odd"), "Checkpoint build stopped at 2 of 7.")

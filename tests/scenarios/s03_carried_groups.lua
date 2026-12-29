@@ -92,7 +92,7 @@ for _idx, it in ipairs(S.top().item_table or {}) do
     end
 end
 S.note("book 2's \"the Warden\":", tostring(verdict))
-S.check(verdict and verdict:find("Already on this book's carried list", 1, true) ~= nil
+S.check(verdict and verdict:find("Already among this book's entries from other books", 1, true) ~= nil
     and not verdict:find("Already in this book's X-Ray", 1, true),
     "book 2's character \"the Warden\" is on the carried list, not this book's term \"Warden\"")
 S.closeAll()

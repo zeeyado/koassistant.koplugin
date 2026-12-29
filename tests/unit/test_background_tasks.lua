@@ -1551,7 +1551,7 @@ end)
 TestRunner:test("an X-Ray sent away from its stream window has the X-Ray's own words for a failure and a second sleep", function()
     fresh()
     TestRunner:assertEqual(BackgroundTasks.failureText("xray", "A Quiet Shore", "The answer was cut off."),
-        "The X-Ray made in the background (A Quiet Shore) could not be finished.\n\nThe answer was cut off.", "a failure")
+        "The X-Ray built in the background (A Quiet Shore) could not be finished.\n\nThe answer was cut off.", "a failure")
     local _x, xray = offered({ kind = "xray", name = false, key = BOOK, book = BOOK, ends_with_book = true })
     local task = xray:send(window().controls)
     TestRunner:assertEqual(last("toast").text, "You will be told when the X-Ray is ready.", "the line at the tap")
@@ -1561,7 +1561,7 @@ TestRunner:test("an X-Ray sent away from its stream window has the X-Ray's own w
     BackgroundTasks.onNetworkConnected()
     table.remove(queue, 1).fn()
     TestRunner:assertEqual(BackgroundTasks.rows()[1].state, "paused", "stopped twice by a sleep, it waits for Resume")
-    TestRunner:assertTrue(last("message").text:find("The X-Ray made in the background (A Quiet Shore) was stopped by the device's sleep more than once.", 1, true) == 1,
+    TestRunner:assertTrue(last("message").text:find("The X-Ray built in the background (A Quiet Shore) was stopped by the device's sleep more than once.", 1, true) == 1,
         "and the reader is told so")
 end)
 
@@ -1817,7 +1817,7 @@ TestRunner:test("the hand-off runs: sent away, then failed, cut off, saved nothi
     r.temp_config._not_saved = "the answer had no entries"
     r.completion(ANSWER, r.temp_config)
     TestRunner:assertEqual(last("message").text,
-        "The X-Ray made in the background (A Quiet Shore) could not be finished.\n\nNothing was saved: the answer had no entries.",
+        "The X-Ray built in the background (A Quiet Shore) could not be finished.\n\nNothing was saved: the answer had no entries.",
         "the X-Ray's reason")
     -- an X-Ray the model declined to write: its own words, shortened
     r = away({ id = "xray", text = "X-Ray", cache_as_xray = true })

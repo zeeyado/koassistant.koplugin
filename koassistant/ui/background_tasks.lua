@@ -122,17 +122,17 @@ local KINDS = {
         -- (a single request sent away from its stream window: the list sends
         -- it again after a sleep, and it stops when its book is closed)
         failed = function(title, message)
-            return T(_("The X-Ray made in the background (%1) could not be finished.\n\n%2"), title, message)
+            return T(_("The X-Ray built in the background (%1) could not be finished.\n\n%2"), title, message)
         end,
         stop = function(title)
             return T(_("Stop building this X-Ray?\n\n%1\n\nWhat is already built is kept. The provider may still charge for the request on its way."), title)
         end,
         paused = function(title)
-            return T(_("The X-Ray made in the background (%1) was stopped by the device's sleep more than once.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."), title)
+            return T(_("The X-Ray built in the background (%1) was stopped by the device's sleep more than once.\n\nIt was not sent again, since a provider may charge for every send. Resume it from Background tasks."), title)
         end,
         book_closed = function() return _("X-Ray stopped: its book was closed.") end,
         already = function()
-            return _("This book's X-Ray is already being made in the background. It is listed under Background tasks.")
+            return _("This book's X-Ray is already being built in the background. It is listed under Background tasks.")
         end,
         ways = function() return _("When an X-Ray is ready") end,
         dial = function(value) return T(_("X-Ray when ready: %1 ▾"), value) end,

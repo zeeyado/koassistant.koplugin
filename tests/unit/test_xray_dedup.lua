@@ -1004,7 +1004,7 @@ end)
 
 TestRunner:test("the reasons read the same in both reviews", function()
     TestRunner:assertEqual(XrayDedup.reasonLabel("name"), "contained name")
-    TestRunner:assertEqual(XrayDedup.reasonLabel("alias"), "shared alias")
+    TestRunner:assertEqual(XrayDedup.reasonLabel("alias"), "a name in common")
     TestRunner:assertEqual(XrayDedup.reasonLabel("exact"), "same name")
     TestRunner:assertEqual(XrayDedup.snippet({ description = "a  b\nc" }), "a b c")
 end)

@@ -1971,8 +1971,8 @@ Do not use emojis. {hallucination_nudge}]],
         enable_web_search = false,
         doi_web_override = true,  -- When DOI: follow global setting instead of forcing off
         text = _("X-Ray"),
-        about = _("The book's people, places and ideas, up to your page."),
-        description = _("A guide to the book's people, places and ideas up to your page, made from its text."),
+        about = _("The book's people, places and ideas, up to your position."),
+        description = _("A guide to the book's people, places and ideas up to your position, built from its text."),
         settings = "xray_settings_menu",
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off

@@ -871,9 +871,9 @@ function ActionCache.getAvailableArtifacts(document_path, exclude_key, doc)
             + ActionCache.getXrayLadderCount(document_path)
         if cp_count > 0 then
             table.insert(available, xray_idx and (xray_idx + 1) or 1, {
-                name = xray_idx and T(_("Previous X-Ray Versions (%1)"), cp_count)
+                name = xray_idx and T(_("X-Ray Versions (%1)"), cp_count)
                     or T(_("Archived X-Ray Versions (%1)"), cp_count),
-                type_name = xray_idx and _("Previous X-Ray Versions") or _("Archived X-Ray Versions"),
+                type_name = xray_idx and _("X-Ray Versions") or _("Archived X-Ray Versions"),
                 key = "_xray_versions",
                 is_xray_versions_group = true,
                 is_orphan = not xray_idx or nil,
@@ -3632,7 +3632,7 @@ function ActionCache.matchAnyXrayExact(document_path, query, opts)
         return false
     end
     -- P5: opts.include_ahead == false stands the ahead peek down (the
-    -- Upcoming Entities setting; default on — callers read it per call).
+    -- Names from Later Pages setting; default on — callers read it per call).
     -- B269: the peek needs opts.position (0..1); without it there is none.
     local include_ahead = not (opts and opts.include_ahead == false)
         and type(opts and opts.position) == "number"
@@ -3707,7 +3707,7 @@ function ActionCache.matchAnyXrayExact(document_path, query, opts)
                 XrayParser.foldExactHandles(data, set)
                 -- Carried tier (S1, ref #90): the ledger's stub handles join
                 -- the route UNCONDITIONALLY — earlier books are already-read
-                -- content, so the Upcoming Entities flag never gates them (Q8).
+                -- content, so Names from Later Pages never gates them (Q8).
                 -- The ledger lives inside the cache file, so the existing
                 -- stamp key already invalidates on every ledger edit.
                 XrayParser.foldLedgerHandles(data, set)

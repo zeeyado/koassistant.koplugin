@@ -134,12 +134,12 @@ S.shot("xray_popup")
 walk("1: the X-Ray's popup", run("xray", true), {
     { "^View X%-Ray", "opens", xrayShown },
     { "^Resume building checkpoints", "refused" },
-    { "Extend…", "refused" },
+    { "Update to…", "refused" },
     { "Rebuild…", "refused" },
     { "^Section X%-Rays > ^View \"The flood\"", "opens", xrayShown },
     { "^Section X%-Rays > ^View Section X%-Rays", "opens" },
-    { "^Section X%-Rays > Generate Section X-Ray…", "refused" },
-    { "^Section X%-Rays > Generate for a section range…", "refused" },
+    { "^Section X%-Rays > Build Section X-Ray…", "refused" },
+    { "^Section X%-Rays > Build for several sections…", "refused" },
     { "^Versions > ^All versions", "opens" },
     { "X-Ray Settings…", "opens" },
 })
@@ -195,9 +195,9 @@ S.closeAll()
 run("xray")()
 S.note("3: a book with a section's X-Ray and a checkpoint: " .. rows())
 walk("3: no X-Ray yet", run("xray"), {
-    { "Create X-Ray…", "refused" },
+    { "Build X-Ray…", "refused" },
     { "^Section X%-Rays > ^View \"The flood\"", "opens", xrayShown },
-    { "^Section X%-Rays > Generate Section X-Ray…", "refused" },
+    { "^Section X%-Rays > Build Section X-Ray…", "refused" },
     { "^All versions", "opens" },
 })
 

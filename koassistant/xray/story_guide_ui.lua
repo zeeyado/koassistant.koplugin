@@ -471,11 +471,11 @@ function UI.rows(ctx)
     if to then
         local text
         if to < 1 then
-            text = _("Show it only up to my page (nothing yet)")
+            text = _("Show it only up to my position (nothing yet)")
         elseif type(record.shown) == "number" and to < record.shown then
-            text = T(_("Show it only up to my page (through %1)"), chapterName(record, to))
+            text = T(_("Show it only up to my position (through %1)"), chapterName(record, to))
         else
-            text = T(_("Show it up to my page (through %1)"), chapterName(record, to))
+            text = T(_("Show it up to my position (through %1)"), chapterName(record, to))
         end
         rows.follow = {{
             text = text, align = ctx.align,

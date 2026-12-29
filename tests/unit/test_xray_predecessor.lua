@@ -186,7 +186,7 @@ TestRunner:test("live > predecessor > ahead; transitive stubs keep the original 
     TestRunner:eq(hit and hit.source, "ahead", "rung-only entity keeps the peek")
 end)
 
-TestRunner:test("Upcoming Entities off: pred tier stays, hint and peek stand down", function()
+TestRunner:test("Names from Later Pages off: pred tier stays, hint and peek stand down", function()
     local hit = XrayCard.resolve(VOL3, "Petra Lund", { include_ahead = false, position = 0.5 })
     TestRunner:eq(hit and hit.source, "predecessor", "pred is already-read content, not a peek")
     TestRunner:eq(hit.also_ahead, nil, "hint respects the toggle")
@@ -213,7 +213,7 @@ TestRunner:test("a name that several entries of the earlier book hold: the card 
     TestRunner:eq(hit.choices[2].pred_file .. " " .. hit.choices[2].source, VOL2 .. " predecessor", "each opens as that book's")
     hit = XrayCard.resolve(VOL3, "the lamplighter", { position = 0.5 })
     TestRunner:eq(hit and hit.pred_stub, true)
-    TestRunner:eq(told(hit), "Wick, Dell / Carried from Volume One")
+    TestRunner:eq(told(hit), "Wick, Dell / From Volume One")
     TestRunner:eq(XrayCard.resolve(VOL3, "salt road", { position = 0.5 }).choices, nil, "a name of one alone")
     assert(ActionCache.setXrayCache(VOL2, VOL2_JSON, 1.0, { model = "m", used_book_text = true }))
 end)

@@ -219,22 +219,22 @@ S.settle()
 S.note("the X-Ray's popup: " .. table.concat(S.texts(), " | "))
 S.tap("Rebuild…")
 S.note("the form: " .. table.concat(S.texts(), " | "))
-S.tap({ "^Up to my current position .*from scratch$" })
+S.tap({ "^Up to my position .*rebuilt$" })
 S.shot("form")
 do
     local words = table.concat(wordsIn(S.top()), " ")
-    S.check(words:find("You can update it later as you read on, by hand or automatically. The current X-Ray is kept", 1, true) ~= nil,
+    S.check(words:find("You can update it later as you read on, by hand or automatically. The X-Ray you have stays until the new one is there.", 1, true) ~= nil,
         "the form says that it can be updated later, by hand or by itself")
 end
 S.tap("Rebuild")
 S.settle()
 local confirm = title()
-S.check(confirm:find("Generate the X-Ray?", 1, true) == 1 and confirm:find("One background request.", 1, true) ~= nil,
+S.check(confirm:find("Build the X-Ray?", 1, true) == 1 and confirm:find("One background request.", 1, true) ~= nil,
     "the confirm of one request behind the page: " .. confirm:gsub("\n", " / "))
 S.shot("confirm")
-if has("^Generate$") then
+if has("^Build$") then
     sent = {}
-    S.tap("Generate")
+    S.tap("Build")
     S.settle(3)
     S.check(#sent == 1 and pagesIn(sent[1]) == "1 2 3 4 5 6 7 8 9",
         "one request with the pages up to the reader's place: " .. (sent[1] and pagesIn(sent[1]) or "none"))
@@ -259,21 +259,21 @@ goTo(11)
 S.plugin:executeBookLevelAction("xray", nil, nil, true)
 S.settle()
 S.tap("Rebuild…")
-S.tap({ "^Up to my current position .*from scratch$" })
+S.tap({ "^Up to my position .*rebuilt$" })
 S.tap("Rebuild")
 S.settle()
-if has("^Generate$") then
-    S.tap("Generate")
+if has("^Build$") then
+    S.tap("Build")
     S.settle(3)
     waiting(false, nil, "Your credit balance is too low to access the API.")
     S.settle(4)
-    S.check(title() == "The X-Ray was not generated (account credits or billing).", "a request that fails: " .. title())
+    S.check(title() == "The X-Ray was not built (account credits or billing).", "a request that fails: " .. title())
     S.shot("failed")
     local live = ActionCache.get(pdf, "xray")
     S.check(live and live.result:find("New Keeper", 1, true) ~= nil, "the X-Ray that is there is untouched")
     S.tap("Resume")
     S.settle()
-    S.check(title():find("Generate the X-Ray?", 1, true) == 1, "Resume asks for the one request again: " .. title():match("[^\n]*"))
+    S.check(title():find("Build the X-Ray?", 1, true) == 1, "Resume asks for the one request again: " .. title():match("[^\n]*"))
 end
 S.closeAll()
 
@@ -287,12 +287,12 @@ Constants.LARGE_EXTRACTION_THRESHOLD = 300
 S.plugin:executeBookLevelAction("xray", nil, nil, true)
 S.settle()
 S.tap("Rebuild…")
-S.tap({ "^Up to my current position .*from scratch$" })
+S.tap({ "^Up to my position .*rebuilt$" })
 S.tap("Rebuild")
 S.settle()
-if has("^Generate$") then
+if has("^Build$") then
     sent = {}
-    S.tap("Generate")
+    S.tap("Build")
     S.settle(3)
     local asked = wordsOf()
     S.check(#sent == 0 and asked:find("Large text extraction", 1, true) ~= nil and asked:find(CHECKPOINTS, 1, true) ~= nil,
@@ -307,7 +307,7 @@ sent = {}
 S.plugin:executeBookLevelAction("xray", nil, nil, true)
 S.settle()
 S.tap("Rebuild…")
-S.tap("The whole book")
+S.tap("Whole book")
 S.tap("Rebuild")
 S.settle()
 if has("^Rebuild$") then S.tap("Rebuild") S.settle(3) end
@@ -331,14 +331,14 @@ W.features({ max_pdf_pages = 2000, max_book_text_chars = 2000 })
 goTo(math.floor(S.ui.document.info.number_of_pages * 0.6))
 S.plugin:executeBookLevelAction("xray", nil, nil, true)
 S.settle()
-S.tap("Create X-Ray…")
-S.tap("The whole book")
+S.tap("Build X-Ray…")
+S.tap("Whole book")
 if has("^In one request now") then S.tap({ "^In one request now" }) end
-S.tap("Create")
+S.tap("Build")
 S.settle(3)
 do
     local asked = wordsOf()
-    S.check(asked:find("Max Text Characters", 1, true) ~= nil and asked:find("Build in checkpoints", 1, true) ~= nil,
+    S.check(asked:find("Max Text Characters", 1, true) ~= nil and asked:find("An X-Ray built in checkpoints reads the text bit by bit", 1, true) ~= nil,
         "a control: an EPUB's cut text is asked about in the same way: " .. asked)
 end
 S.closeAll()

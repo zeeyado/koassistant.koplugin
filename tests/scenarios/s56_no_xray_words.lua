@@ -132,7 +132,7 @@ local function popup(id)
 end
 local function form()
     popup()
-    S.tap("Create X-Ray…")
+    S.tap("Build X-Ray…")
 end
 local function spacing(share)
     local ds = S.plugin:_openBookDS()
@@ -156,9 +156,9 @@ end
 -- a run in the window it is waited for in: from the form to its request or to what comes before it
 local function inTheWindow()
     form()
-    S.tap({ "^Up to my current position" })
+    S.tap({ "^Up to my position" })
     S.tap({ "^In one request now" })
-    S.tap("Create")
+    S.tap("Build")
     S.settle(3)
 end
 
@@ -195,8 +195,8 @@ end
 open(lost)
 goTo(14)
 form()
-S.tap({ "^In checkpoints, now" })
-S.tap("Create")
+S.tap({ "^In %d+ checkpoints?, now" })
+S.tap("Build")
 if row("^Build$") then S.tap("Build") S.settle(4) end
 S.check(#sent == 0 and XrayAuto.ladderBuild() == nil, "a build of it sends nothing, and is over")
 S.check(title():find("^Checkpoint build stopped at 1 of %d+%.\n\nNo readable text was found") ~= nil and says(WORKS),
@@ -208,8 +208,8 @@ open(front)
 goTo(4)
 spacing(0.20) -- steps to pages 4 (here), 8, 16, 24, 32 and 40, the last three without a letter
 form()
-S.tap({ "^In checkpoints, now" })
-S.tap("Create")
+S.tap({ "^In %d+ checkpoints?, now" })
+S.tap("Build")
 S.tap("Build")
 S.settle(3)
 S.check(#sent == 1 and pagesIn(sent[1]) == "1-4", "one whose letters end at page 16: pages " .. pagesIn(sent[1]))
@@ -236,7 +236,7 @@ answer(REFUSED)
 do
     local w = S.top()
     local shown = tostring(w.text)
-    S.check(shown:find("No X-Ray was made.", 1, true) ~= nil and shown:find("The AI found nothing in this text", 1, true) ~= nil
+    S.check(shown:find("No X-Ray was built.", 1, true) ~= nil and shown:find("The AI found nothing in this text", 1, true) ~= nil
         and shown:find("If it is damaged, an EPUB of the book", 1, true) ~= nil, "refused: our words are the answer")
     S.check(shown:find("empty or unusable", 1, true) == nil, "the sentence the prompt gave it is not shown")
 end
@@ -245,11 +245,11 @@ S.shot("refused")
 S.closeAll()
 form()
 S.tap({ "^In one request, in background" })
-S.tap("Create")
-S.tap("Generate")
+S.tap("Build")
+S.tap("Build")
 S.settle(3)
 answer('{"error": "I cannot read these pages, the scan is too poor."}')
-S.check(title():find("^The X%-Ray was not generated%.\n\nThe AI found nothing in this text") ~= nil and buttons() == "Close",
+S.check(title():find("^The X%-Ray was not built%.\n\nThe AI found nothing in this text") ~= nil and buttons() == "Close",
     "behind the page the notice says it: " .. title():gsub("\n", " / "))
 S.shot("refused_behind")
 S.closeAll()
@@ -275,8 +275,8 @@ clean()
 spacing(0.20) -- steps to pages 4 (here), 8, 16, 24 (none of its pages has letters), 32 and 40
 W.features({ max_pdf_pages = 6 })
 form()
-S.tap({ "^In checkpoints, now" })
-S.tap("Create")
+S.tap({ "^In %d+ checkpoints?, now" })
+S.tap("Build")
 S.tap("Build")
 S.settle(3)
 S.check(#sent == 1 and pagesIn(sent[1]) == "1-4", "the first step is small enough: pages " .. pagesIn(sent[1]))
@@ -383,9 +383,9 @@ local function section(name)
     sent, waiting = {}, nil
     popup()
     S.tap({ "^Section X%-Rays" })
-    S.tap("Generate Section X-Ray…")
+    S.tap("Build Section X-Ray…")
     pick(name)
-    S.tap("Generate")
+    S.tap("Build")
     S.settle(3)
     -- (one is there already: whether to make it again)
     for _i, yes in ipairs({ "^Regenerate", "^Replace", "^Generate again" }) do
@@ -406,7 +406,7 @@ S.check(sections() == KEY .. " = Keeper Two", "saved: " .. sections())
 section("The Ledger")
 S.check(#sent == 1, "made again")
 answer(REFUSED)
-S.check(tostring(S.top().text):find("No X-Ray was made.", 1, true) ~= nil, "refused: our words are the answer")
+S.check(tostring(S.top().text):find("No X-Ray was built.", 1, true) ~= nil, "refused: our words are the answer")
 S.closeAll()
 S.check(sections() == KEY .. " = Keeper Two", "and the one that is there stays: " .. sections())
 section("The Ledger")

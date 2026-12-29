@@ -182,7 +182,7 @@ if S.check(p ~= nil, "a tap on the name opens the card as a popup") then
     -- (the page engine may break the hyphenated word over two lines)
     S.check(shown:find("has come inland to mind the sea", 1, true) ~= nil
         and shown:find("distrusts", 1, true) == nil, "the entry's first sentence, and no more")
-    S.check(shown:find(tr("Tap for the full entry"), 1, true) == nil, "no line about the tap: the popup's own way to more is the tap")
+    S.check(shown:find(tr("Tap for the entry's page"), 1, true) == nil, "no line about the tap: the popup's own way to more is the tap")
     -- where else the entry is: small and grey, as the footnote panel's card has it
     local also = shown:find("Mock Series", 1, true) ~= nil
     if S.check(also, "the other books that hold the entry are named") then
@@ -404,7 +404,7 @@ if S.check(p ~= nil, "the card of a name from far ahead opens") then
     S.check(shown:find("Hester Lune", 1, true) ~= nil and shown:find("100%", 1, true) ~= nil
         and shown:find("Surveyor", 1, true) == nil and shown:find("brass", 1, true) == nil,
         "the name and how far ahead it is from, and nothing of the entry")
-    S.check(shown:find(tr("Tap for the full entry"), 1, true) ~= nil, "with what a tap does")
+    S.check(shown:find(tr("Tap for the entry's page"), 1, true) ~= nil, "with what a tap does")
     S.shot("card_upcoming_far")
     tapInside(p)
     S.check(card() == nil and asked == 1, "the first tap goes to its caller, which asks before the full entry")
@@ -502,7 +502,7 @@ for i, line in ipairs(lines) do panel_says[i] = table.concat(line.words, " ") en
 panel_says = table.concat(panel_says, " | ")
 S.check(panel_says:find("Hester Lune", 1, true) ~= nil and panel_says:find("100%", 1, true) ~= nil
     and panel_says:find("Surveyor", 1, true) == nil and panel_says:find("brass", 1, true) == nil
-    and panel_says:find(tr("Tap for the full entry"), 1, true) ~= nil,
+    and panel_says:find(tr("Tap for the entry's page"), 1, true) ~= nil,
     "a name from far ahead in the panel: the same (" .. panel_says .. ")")
 S.shot("panel_upcoming_far")
 away()
@@ -657,7 +657,7 @@ do
             and listed:find(" | Mira Dunmere$") ~= nil and n == 6,
             style .. ": the names in his role and text, then who he is connected with (" .. listed .. ")")
         S.check(said():find("Connections: Edric Fenn (father), Hollis (rival), ", 1, true) ~= nil,
-            style .. ": each with what ties the two (" .. said() .. ")")
+            style .. ": each with what connects the two (" .. said() .. ")")
         for _i, l in ipairs(S.nameLinks(cardBox())) do
             local dots, at, darkest = S.dottedLine(l)
             S.check(darkest < 40 and dots >= 0.6 * l.w / pitch and dots <= l.w / pitch + 1,

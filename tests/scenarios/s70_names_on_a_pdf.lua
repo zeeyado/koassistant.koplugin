@@ -1,13 +1,13 @@
 --[[
 An X-Ray's names found on the pages of a PDF (B956, its seventh step).
 
-Until then a PDF had no name index: Chapter Appearances searched the whole book anew for every entry,
+Until then a PDF had no name index: Mentions by Chapter searched the whole book anew for every entry,
 and an entry never said where it first appears. The book here is invented. Its left pages print a name
 over the text, its right ones the chapter, as books do, and the names stand in the text at places that
 are known, some broken by a line's end, some cut at a typeset apostrophe. Its engine is slowed to an
 e-reader's pace.
 
-  1. Chapter Appearances: the book is read once, by a process of its own, behind a message that moves.
+  1. Mentions by Chapter: the book is read once, by a process of its own, behind a message that moves.
      The counts are the names as they were written, what is printed over the pages left out. The entry
      says where it first appears, and the next entry's chapters are there at once.
   2. A mention tapped: its page, KOReader's own search standing on that very name, the way back.
@@ -197,7 +197,7 @@ local function loopUntil(cond, seconds, each)
 end
 local function message()
     local w = S.top()
-    return type(w) == "table" and type(w.text) == "string" and w.text:match("^(Finding the X%-Ray names[^\n]*)") or nil
+    return type(w) == "table" and type(w.text) == "string" and w.text:match("^(Finding the X%-Ray's names[^\n]*)") or nil
 end
 -- where KOReader's search has marked the page: the printed words, and one of their boxes
 local function marked(page)
@@ -228,12 +228,12 @@ for _i, kind in ipairs({ "an older X-Ray", "an X-Ray updated entry by entry" }) 
     slow(S.ui.document)
     goTo(50)
 
-    -- ── 1. Chapter Appearances ──────────────────────────────────────────────
+    -- ── 1. Mentions by Chapter ──────────────────────────────────────────────
     openXray()
     S.check(entryPage("Mara Quill"), "the entry's page is open: " .. tostring(S.pageName()))
     S.check(not pageSays():find("First appears", 1, true), "nothing is known yet of where it appears")
     read_by_app, longest = 0, 0
-    timed(function() press("Appearances") end)
+    timed(function() press("Mentions") end)
     local seen
     local there = loopUntil(function()
         seen = seen or message()
@@ -256,20 +256,20 @@ for _i, kind in ipairs({ "an older X-Ray", "an X-Ray updated entry by entry" }) 
         "every entry's page says now where it first appears, and last: pages " .. first .. " and " .. last)
     S.shot(_i == 1 and "first_appears" or "first_appears_new_kind")
     read_by_app, longest = 0, 0
-    press("Appearances")
+    press("Mentions")
     S.check(loopUntil(function() return row("The Storm") ~= nil end, 5) and message() == nil and read_by_app == 0,
         "the next entry's chapters are there at once")
     S.check(numberIn(row("The Storm")) == countIn("Tobias Venn", 2), "a name that runs over a line's end is counted: " .. tostring(row("The Storm")))
     for _j, name in ipairs({ "Hannah Vey", "Ann Holt", "Theodora Lint" }) do
         openXray()
         entryPage(name)
-        press("Appearances")
+        press("Mentions")
         loopUntil(function() return row("The Storm") ~= nil end, 5)
         S.check(numberIn(row("The Storm")) == countIn(name, 2), name .. ": " .. tostring(row("The Storm")) .. ", written " .. countIn(name, 2) .. " times")
     end
     openXray()
     entryPage("Ulmen Harbour", "World")
-    press("Appearances")
+    press("Mentions")
     loopUntil(function() return row("The Storm") ~= nil end, 5)
     S.check(numberIn(row("Ulmen Harbour")) == 2, "a place whose name stands over every page of its chapter: " .. tostring(row("Ulmen Harbour")))
 
@@ -279,7 +279,7 @@ for _i, kind in ipairs({ "an older X-Ray", "an X-Ray updated entry by entry" }) 
         goTo(50)
         openXray()
         entryPage(name, list)
-        press("Appearances")
+        press("Mentions")
         loopUntil(function() return row(chapter) ~= nil end, 5)
         S.tap({ "^" .. chapter })
         S.check(loopUntil(function() return row(chapter .. ": ") ~= nil end, 10), "the mentions of a chapter: " .. tostring(rows()[1]))
@@ -335,7 +335,7 @@ local automatic = drowned()
 S.check(automatic == true, "\"the Drowned\" stands " .. countIn("The Drowned") .. " times with its capital and 6 times without: capitals alone from now on")
 openXray()
 entryPage("The Drowned")
-press("Appearances")
+press("Mentions")
 loopUntil(function() return row("The Storm") ~= nil end, 5)
 S.check(numberIn(row("The Storm")) == countIn("The Drowned", 2), "and it is counted so: " .. tostring(row("The Storm")))
 
@@ -392,9 +392,9 @@ S.check(loopUntil(function() return log("this file is not read in the background
     "a file that cannot be opened a second time is left alone while the reader turns pages")
 openXray()
 entryPage("Mara Quill")
-press("Appearances")
+press("Mentions")
 S.check(loopUntil(function() return row("The Storm") ~= nil end, 40) and numberIn(row("The Storm")) == countIn("Mara Quill", 2),
-    "and read when Chapter Appearances asks for it: " .. tostring(row("The Storm")))
+    "and read when Mentions by Chapter asks for it: " .. tostring(row("The Storm")))
 FixedPage.ownFile = own
 logger.dbg = dbg
 
@@ -407,11 +407,11 @@ local function small(file)
     forget()
     openXray()
     entryPage("Mara Quill")
-    press("Appearances")
+    press("Mentions")
 end
 small(PagedBooks.djvu(S.BOOKS .. "/ferry_sheet.djvu", { "At dusk Mara Quill came aboard", "and Hannah counted; Quill had", "the rope." }))
-S.check(loopUntil(function() return row("All appearances") ~= nil or row("Pages") ~= nil end, 20), "a DjVu: " .. table.concat(rows(), " | "))
-S.check(numberIn(row("All appearances")) == 2 or tostring(row("Pages")):find("2%s*$") ~= nil, "two mentions on its one page")
+S.check(loopUntil(function() return row("All mentions") ~= nil or row("Pages") ~= nil end, 20), "a DjVu: " .. table.concat(rows(), " | "))
+S.check(numberIn(row("All mentions")) == 2 or tostring(row("Pages")):find("2%s*$") ~= nil, "two mentions on its one page")
 
 -- (the notice goes by itself, so it is noted as it is shown)
 local show, notice = UIManager.show, nil

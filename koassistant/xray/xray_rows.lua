@@ -98,14 +98,14 @@ end
 --- @return string
 function XrayRows.noTextWords(kind, ui)
     if not require("koassistant.books.book_settings").isPageBased(ui) then
-        return kind == "no_text" and _("There is no text in this part of the book.")
-            or _("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents).")
+        return kind == "no_text" and _("There is no text in this section of the book.")
+            or _("The AI found nothing in this text to build an X-Ray from. There may be too little of it (a title page, a table of contents).")
     end
     local tool = require("koassistant.ui.page_picker").NAME
     if kind == "no_text" then
         return T(_("No readable text was found in these pages. They may be scans, or the file's text is damaged even though its pages look fine.\n\nWhat works: an EPUB of the book, or a file with good text. For one page, %1 sends its image instead."), tool)
     end
-    return T(_("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents), or it is damaged even though the pages look fine.\n\nIf it is damaged, an EPUB of the book or a file with good text works. For one page, %1 sends its image instead."), tool)
+    return T(_("The AI found nothing in this text to build an X-Ray from. There may be too little of it (a title page, a table of contents), or it is damaged even though the pages look fine.\n\nIf it is damaged, an EPUB of the book or a file with good text works. For one page, %1 sends its image instead."), tool)
 end
 
 --- Why an answer cannot be the X-Ray, for "X-Ray not saved: …".
@@ -126,7 +126,7 @@ end
 --- @param updating boolean|nil an X-Ray was to be updated (it stays as it was)
 --- @return string
 function XrayRows.refusedWords(said, ui, updating)
-    local words = (updating and _("The X-Ray was not updated.") or _("No X-Ray was made."))
+    local words = (updating and _("The X-Ray was not updated.") or _("No X-Ray was built."))
         .. "\n\n" .. XrayRows.noTextWords("nothing_built", ui)
     said = type(said) == "string" and said:match("^%s*(.-)%s*$") or ""
     if said ~= "" and not said:find(require("koassistant.prompts.actions").XRAY_REFUSAL, 1, true) then
@@ -140,7 +140,7 @@ end
 --- checkpoint's card and an archived version's say it alike.
 --- @return string
 function XrayRows.olderInstallNote()
-    return _("From then on the X-Ray follows your reading position in this book, until you build a new version or install the newest one.")
+    return _("From then on the X-Ray follows your position in this book, until you build a new version or switch to the newest one.")
 end
 
 --- Version-row bundle for a live main X-Ray surface.
@@ -256,7 +256,7 @@ function XrayRows.versionRows(ctx)
                 local rungs_now = ActionCache.getXrayLadder(file)
                 if (ActionCache.highestXrayLadderProgress(rungs_now) or 0) > cached_dec + 0.005 then
                     confirm_text = confirm_text .. "\n"
-                        .. _("Checkpoints are not touched: they still swap in for free as you read past them.")
+                        .. _("Checkpoints are not touched: the X-Ray still switches to them for free as you read past them.")
                     local c_next, c_avail
                     for _idx, r in ipairs(rungs_now) do
                         local p = tonumber(r.progress_decimal)
@@ -269,7 +269,7 @@ function XrayRows.versionRows(ctx)
                         end
                     end
                     if c_avail then
-                        confirm_text = confirm_text .. "\n" .. T(_("A free checkpoint at %1% is available right now (\"Update to %1%, instant\")."),
+                        confirm_text = confirm_text .. "\n" .. T(_("The checkpoint at %1% is built already, and free to switch to (\"Switch to version at %1%, instant\")."),
                             math.floor(c_avail * 100 + 0.5))
                     elseif c_next then
                         confirm_text = confirm_text .. "\n" .. T(_("The next free checkpoint arrives at %1%."),
@@ -305,7 +305,7 @@ function XrayRows.versionRows(ctx)
 
     -- Free local install from a prepared version (§6 slice 1)
     if promotable then
-        out.instant = row(T(_("Update to %1%, instant"),
+        out.instant = row(T(_("Switch to version at %1%, instant"),
             math.floor((tonumber(promotable.progress_decimal) or 0) * 100 + 0.5)),
             function()
                 pre()
@@ -316,7 +316,7 @@ function XrayRows.versionRows(ctx)
                 else
                     -- Disk moved between drawing the row and tapping it
                     UIManager:show(require("ui/widget/infomessage"):new{
-                        text = _("Nothing to update from checkpoints: the X-Ray moved in the meantime."),
+                        text = _("Nothing to switch to: the X-Ray has changed in the meantime."),
                         timeout = 3,
                     })
                 end
@@ -400,7 +400,7 @@ function XrayRows.versionRows(ctx)
         and not ladder_building and not in_flight_here
         and plugin._installAheadXrayRung
         and entry.source_mode ~= "ai_knowledge" then
-        out.install_ahead = row(T(_("Install checkpoint to %1% (ahead), instant"),
+        out.install_ahead = row(T(_("Switch to version at %1% (ahead), instant"),
             math.floor(next_ahead * 100 + 0.5)),
             function()
                 pre()
@@ -443,7 +443,7 @@ function XrayRows.stateLines(ctx)
         local function pct(place) return math.floor((tonumber(place) or 0) * 100 + 0.5) end
         local line
         if rows.promotable then
-            line = T(_("You're at %1. A checkpoint at %2% is ready to install now, free."),
+            line = T(_("You're at %1. The checkpoint at %2% is built: you can switch to it now, free."),
                 cur.formatted, pct(rows.promotable.progress_decimal))
         elseif rows.next_ahead then
             -- With no following an uninstalled checkpoint ahead is on its way
@@ -451,10 +451,10 @@ function XrayRows.stateLines(ctx)
             -- the reader
             -- With nothing protected the reader is told why it waits (B1078)
             line = T(not rows.follows
-                    and _("You're at %1. The next checkpoint (%2%) is built and installs on the next page turn.")
+                    and _("You're at %1. The next checkpoint (%2%) is built. The X-Ray switches to it on the next page turn.")
                 or rows.held
-                    and _("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it: this X-Ray follows your position.")
-                or _("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it."),
+                    and _("You're at %1. The next checkpoint (%2%) is built. The X-Ray switches to it when you reach it, because it follows your position.")
+                or _("You're at %1. The next checkpoint (%2%) is built. The X-Ray switches to it when you reach it."),
                 cur.formatted, pct(rows.next_ahead))
         else
             local build = XrayAuto.ladderBuild()
@@ -465,7 +465,7 @@ function XrayRows.stateLines(ctx)
                 and waits and XrayAuto.currentLadderStep()
             local target = step and not step.intro and tonumber(step.target)
             line = (target and target > (cur.decimal or 0) + 0.005 and target > covered + 0.005)
-                and T(_("You're at %1. The next checkpoint (%2%) is being built and installs when you reach it."),
+                and T(_("You're at %1. The next checkpoint (%2%) is being built. The X-Ray switches to it when you reach it."),
                     cur.formatted, pct(target))
                 or T(_("You're at %1."), cur.formatted)
         end
@@ -476,8 +476,8 @@ function XrayRows.stateLines(ctx)
     local failed = XrayAuto.lastFailure(ctx.file)
     if failed then
         local why = plugin:_xrayStopReasonLabel(XrayAuto.classifyStopReason(failed))
-        lines[#lines + 1] = why and T(_("Last auto-update failed (%1)"), why)
-            or _("Last auto-update failed")
+        lines[#lines + 1] = why and T(_("The last automatic update failed (%1)"), why)
+            or _("The last automatic update failed")
     end
     return lines
 end
@@ -566,7 +566,7 @@ function XrayRows.sectionRows(ctx)
             return act and plugin._checkRequirements
                 and plugin:_checkRequirements(act, file, rv and rv.provider or nil)
         end
-        add(_("Generate Section X-Ray…"), function()
+        add(_("Build Section X-Ray…"), function()
             if refused() then return end
             retire()
             plugin:_showSectionPicker(action(), {
@@ -574,7 +574,7 @@ function XrayRows.sectionRows(ctx)
             })
         end)
         if #require("koassistant.request.context_extractor").contents(plugin.ui) > 0 then
-            add(_("Generate for a section range…"), function()
+            add(_("Build for several sections…"), function()
                 if refused() then return end
                 retire()
                 plugin:_showSectionRangePicker(action(), opts.run_variant, ctx.back, opts.from_window)
@@ -641,8 +641,8 @@ function XrayRows.buildRows(ctx)
             -- Parked by a sleep (onSuspend): nothing runs until Wi-Fi is back
             text = _("Waiting for Wi-Fi to continue the X-Ray build… (tap to cancel)")
         elseif build.single_step then
-            text = target and T(_("Generating X-Ray to %1% in the background… (tap to cancel)"), target)
-                or _("Generating X-Ray in the background… (tap to cancel)")
+            text = target and T(_("Building X-Ray to %1% in the background… (tap to cancel)"), target)
+                or _("Building X-Ray in the background… (tap to cancel)")
         elseif target then
             text = T(_("Building checkpoints: %1 of %2, to %3%… (tap to cancel)"), at, build.total, target)
         else
@@ -754,11 +754,11 @@ function XrayRows.deleteChoice(file)
         -- name it that. The entry row stays "Delete X-Ray" (it is still the
         -- delete entry); the choice inside offers Archive vs full delete.
         local title = counted(n_arch,
-            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its saved version reachable under \"Archived X-Ray Versions\" in View Artifacts."),
-            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its %1 saved versions reachable under \"Archived X-Ray Versions\" in View Artifacts."))
+            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its earlier version reachable under \"Archived X-Ray Versions\" in View Artifacts."),
+            _("Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its %1 earlier versions reachable under \"Archived X-Ray Versions\" in View Artifacts."))
         if n_prep > 0 then
-            title = title .. "\n" .. counted(n_prep, _("Its prepared checkpoint is deleted either way."),
-                _("Its %1 prepared checkpoints are deleted either way."))
+            title = title .. "\n" .. counted(n_prep, _("Its checkpoint is deleted either way."),
+                _("Its %1 checkpoints are deleted either way."))
         end
         return { two_way = true, title = title, n_arch = n_arch, n_prep = n_prep,
             keep_text = counted(n_arch, _("Archive X-Ray (keep 1 version)"), _("Archive X-Ray (keep %1 versions)")),
@@ -776,7 +776,7 @@ end
 function XrayRows.linkMergeLabel() return _("Link and merge…") end
 function XrayRows.linkMergeTitle() return _("Link and merge") end
 --- The duplicate review's row, for a text that sends the reader to it.
-function XrayRows.dedupLabel() return _("Find duplicate entities…") end
+function XrayRows.dedupLabel() return _("Find duplicates…") end
 
 --- The "Link and merge…" group of a live main X-Ray (B401), for the X-Ray
 --- action popup AND the X-Ray browser's menu: ONE copy of the rows, their

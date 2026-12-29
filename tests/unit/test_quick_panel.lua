@@ -135,12 +135,12 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
         return {
             { top = true, { text = "Automatic X-Ray: Off", callback = function() end } },
             { top = true, { text = "Spoiler protection: On", callback = function() end } },
-            { { text = "Marking & lookup…", callback = function() end } },
+            { { text = "Underlined names & cards…", callback = function() end } },
         }
     end })
     TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
         "Automatic X-Ray: Off / Spoiler protection: On / == / X-Ray Button Opens: The X-Ray ▾ / Entry Lists: Roomy ▾"
-            .. " / Chapter Appearances Rows: Compact ▾ / == / Marking & lookup… / == / All Settings… + Close")
+            .. " / Mentions by Chapter Rows: Compact ▾ / == / Underlined names & cards… / == / All Settings… + Close")
     -- a panel with no top row starts with its first group, as before
     TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1],
         "X-Ray Button Opens: The X-Ray ▾")
@@ -161,7 +161,7 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
     local main = read("main.lua")
     local _a, doors = main:gsub('self_ref:showFeaturePanel%("xray_settings_menu", { file = sx_file', "")
     TestRunner:assertEqual(doors, 2, "both forms of the popup open the panel")
-    local _b, marks = main:gsub('_%("Marking & lookup…"%)', "")
+    local _b, marks = main:gsub('_%("Underlined names & cards…"%)', "")
     TestRunner:assertEqual(marks, 1, "the marks' row is the panel's alone")
     local _c, autos = main:gsub('T%(_%("Automatic X%-Ray: %%1"%)', "")
     TestRunner:assertEqual(autos, 1, "and so is this book's Automatic X-Ray")
@@ -217,7 +217,7 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
         local rows, top, rest, counts = panel({ file = "/b/open.epub", info = {} }, nil)
         TestRunner:assertEqual(top, "Automatic X-Ray: Off / Spoiler protection: Follow global (On)"
             .. " / X-Ray updates: Follow my position (protected)")
-        TestRunner:assertEqual(rest, "Marking & lookup… / This Book's X-Ray…")
+        TestRunner:assertEqual(rest, "Underlined names & cards… / This Book's X-Ray…")
         -- X-Ray updates: the panel closes, the book's picker opens, and every exit of it draws the panel again
         rows[3][1].callback()
         local last = opened[#opened]

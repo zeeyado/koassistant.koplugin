@@ -290,9 +290,9 @@ TestRunner:test("the list: the page's buttons ticked and numbered, then the othe
     TestRunner:assertEqual(#menu.item_table, #Constants.XRAY_ENTRY_BUTTON_IDS + 2, "a line of help, the buttons, a closing line")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].button_id == nil, "the help line is no button")
     TestRunner:assertEqual(menu.item_table[#menu.item_table].text, "What is not ticked is under More… on the page")
-    TestRunner:assertEqual(buttonRows(pm), "✓ [1] Connections / ✓ [2] Appearances / ✓ [3] History / ✓ [4] Chat about this"
+    TestRunner:assertEqual(buttonRows(pm), "✓ [1] Connections / ✓ [2] Mentions / ✓ [3] History / ✓ [4] Chat about this"
         .. " /   AI Wiki /   Illustrate /   Pictures /   Your highlights /   → Group")
-    TestRunner:assertEqual(buttonRow(pm, "history").mandatory, "the entry at each checkpoint")
+    TestRunner:assertEqual(buttonRow(pm, "history").mandatory, "what changed in the entry")
     TestRunner:assertEqual(menu.close_callback ~= nil, true, "closing it tells whoever opened it")
 end)
 
@@ -306,7 +306,7 @@ TestRunner:test("a tap puts a button on the page, as its last, and takes it off 
     TestRunner:assertEqual(flushed(), 1)
     buttonRow(pm, "connections").callback()
     TestRunner:assertEqual(table.concat(data.features.xray_entry_buttons, " "), "appearances history chat wiki")
-    TestRunner:assertTrue(buttonRows(pm):find("✓ [1] Appearances", 1, true) ~= nil, buttonRows(pm))
+    TestRunner:assertTrue(buttonRows(pm):find("✓ [1] Mentions", 1, true) ~= nil, buttonRows(pm))
     for _i, id in ipairs({ "appearances", "history", "chat", "wiki" }) do buttonRow(pm, id).callback() end
     TestRunner:assertEqual(#data.features.xray_entry_buttons, 0, "an empty list is stored: no button on the page")
     TestRunner:assertEqual(pm.entry_buttons_menu.title, "Entry Page Buttons (0 on the page)")

@@ -260,9 +260,9 @@ local hit = rowOf(menu, "Tamsin Vael")
 S.check(words(hit) == "Tamsin Vael|  ·  |Orchard warden|Cast|… has come inland to mind the sea-orchard. She distrusts the quiet.",
     "a result's row: the name, its role, its kind at the row's end, its line underneath (" .. words(hit) .. ")")
 S.check(bothLines(hit), "both lines painted inside the row")
-local add = rowOf(menu, { "^Add \"Tamsin\" as an alias" })
+local add = rowOf(menu, { "^Add \"Tamsin\" as another name" })
 S.check(add and not add.entry.list_row and drawn(add)[1].bold == true,
-    "the page's own row (Add as an alias…) is KOReader's, bold as it was")
+    "the page's own row (Add as another name…) is KOReader's, bold as it was")
 local from2 = rowOf(menu, "From Mock Series 2 - The Ferry")
 is_heading, heading_said = isHeading(from2)
 S.check(is_heading, "another book's results stand under a heading: its words in regular weight, low on the line "
@@ -301,7 +301,7 @@ hit = rowOf(menu, "Elias Penrose")
 S.check(words(hit) == "Elias Penrose|  ·  |Deckhand|Book 2|The passengers call him the ferryman, though the title is Orrin's.",
     "a carried entry found by its text: its book at the row's end, the sentence that holds the word underneath ("
     .. words(hit) .. ")")
-is_heading, heading_said = isHeading(rowOf(menu, { "^Carried from" }))
+is_heading, heading_said = isHeading(rowOf(menu, { "^From earlier books" }))
 S.check(is_heading, "under the carried entries' heading (" .. heading_said .. ")")
 back()
 S.check(menu.perpage == cast_perpage and words(menu.item_group[1]):find("has come inland", 1, true) ~= nil,
@@ -311,7 +311,7 @@ S.check(#XrayBrowser.nav_stack == 0 and menu.perpage == plain_perpage and menu.i
     "and the first page has the list's own rows")
 
 -- ── 4. The carried list, and the picker from a carried entry's page ─────────
-S.tap({ "^Carried from earlier books" })
+S.tap({ "^From earlier books" })
 UIManager:forceRePaint()
 S.check(menu.perpage == plain_perpage and not menu.item_group[1].entry.list_row,
     "the carried list's first page is plain rows")

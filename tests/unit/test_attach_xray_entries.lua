@@ -378,7 +378,7 @@ TestRunner:test("an entry carried over is told as one, with no book named, and f
 end)
 
 TestRunner:test("what another book added to an entry of this one goes along, unless that book is on Never", function()
-    local from_ferry, from_lantern = "Background (Mock Series 2 - The Ferry): Oswin Tarr kept", "Background (Mock Series 1 - The Lantern): Kept the harbor lantern"
+    local from_ferry, from_lantern = "From Mock Series 2 - The Ferry: Oswin Tarr kept", "From Mock Series 1 - The Lantern: Kept the harbor lantern"
     reset(ALLOW)
     local picker = openPicker()
     pick(picker, "Oswin Tarr", "Tamsin Vael")

@@ -231,7 +231,7 @@ do
             and table.concat(S.texts(), " | "):find(tile.name .. ": Off (book)", 1, true) ~= nil, "the " .. tile.name .. " tile: a tap turns over this book's own value, and the tile says so")
         local now, line = (S.plugin.settings:readSetting("features") or {})[tile.field], noticed()
         -- (with protection off the X-Ray's newest checkpoint is shown at once, and that is said)
-        S.check(now == value and (line == "" or line:find("^X%-Ray updated to ") ~= nil),
+        S.check(now == value and (line == "" or line:find("^X%-Ray switched to ") ~= nil),
             "the one for all books is left alone, with no line about it: " .. tostring(value) .. ", " .. tostring(now) .. " " .. line)
         ds:saveSetting(tile.key, before)
     end

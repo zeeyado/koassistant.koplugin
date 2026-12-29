@@ -22,19 +22,19 @@ A new group asks **What kind of group?** right after you name it; a tap outside 
 
 | Way | What it does | Cost |
 |---|---|---|
-| **Carried entries** | What the group's other books know waits on this book's carried list and joins its X-Ray on its own when the book introduces it. An entry this book already has gets the other book's description attached. | Free and automatic; nothing is sent |
-| **Link** | You say two names are one thing: a carried entry and an entry of this book, two carried entries, or entries of two books. | Free; nothing is sent |
+| **Entries from other books** | What the group's other books know waits on a list of its own in this book's X-Ray, and joins the X-Ray on its own when the book introduces it. An entry this book already has gets the other book's description attached. | Free and automatic; nothing is sent |
+| **Link** | You say two names are one thing: an entry from another book and one of this book, two entries from other books, or entries in two books' own X-Rays. | Free; nothing is sent |
 | **AI merge** | The model reads two X-Rays, links names that differ between the books, and writes what the other book adds to the entries they share. Experimental for now. | One request per book; the X-Rays are sent, never the books |
-| **Merge duplicates** | Two entries of one X-Ray become one (**Find duplicate entities…**, see [Using X-Ray](Using-X-Ray)). | Free; its AI merge option, a combined description, sends a request |
+| **Merge duplicates** | Two entries of one X-Ray become one (**Find duplicates…**, see [Using X-Ray](Using-X-Ray)). | Free; its AI merge option, a combined description, sends a request |
 
-Each is described below: [Carried entries](#carried-entries), [Link](#link-joining-two-names-free), [AI merge](#ai-merge-paid).
+Each is described below: [Entries from other books](#entries-from-other-books), [Link](#link-joining-two-names-free), [AI merge](#ai-merge-paid).
 
 ### A book in several groups
 
 A book can be in as many groups as you like. What it gets from them:
 
 - **From projects: from every one.** The X-Rays of the other books of every project it is in answer in it, and its own answers in all of them. A series beside them changes nothing: a volume of a series that is also in a project with a companion book has the earlier volumes' entries and the companion's.
-- **From series: from one.** Two series can put the same books in two orders, by date of print and by the story for example. So what is carried into a book, and which of two books is the later one, goes by the series that stands higher in the Groups list. The other one's hub says so in a row, **X-Rays go by the order of "*name*"…**. Tap it to see how many books that is about; **Go by this order instead** puts this series above the other, and the carried lists follow.
+- **From series: from one.** Two series can put the same books in two orders, by date of print and by the story for example. So what is carried into a book, and which of two books is the later one, goes by the series that stands higher in the Groups list. The other one's hub says so in a row, **X-Rays go by the order of "*name*"…**. Tap it to see how many books that is about; **Go by this order instead** puts this series above the other, and what the books take from each other follows.
 - **From plain groups: nothing**, wherever they stand.
 
 A later book of a series you are reading waits in a project as well. While you read the first volume, a project that also holds the third shows nothing of the third's X-Ray, and nothing it gave to the project's other books, until the volumes before it are read or you open it yourself ([The series reveal](#the-series-reveal)). In a book that is in the project but not in the series, such as that companion, nothing waits.
@@ -128,7 +128,7 @@ A group can hold values for many of the settings a book can, so a series is set 
 - **Send with every request**: the part of a book's text that goes along by itself with each chat about it and each action on selected text ([Contexts and Chat](Contexts-and-Chat#send-with-every-request));
 - **Source for each action ▸**: what a tap on Explain in Context, Analyze in Context or Thematic Connection takes of the text ([Contexts and Chat](Contexts-and-Chat#always-run-like-this));
 - **Read pages as images**: for scans, a long-press on a page of these books picks from its image ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page));
-- under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Carried entries**;
+- under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Entries from other books**;
 - under **Privacy & Data ▸**: **Book text**, **Highlights**, **Notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values)). Once this device syncs, also **Sync between devices**: whether the chats and saved results of its books go to your cloud folder ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs));
 - under **Language ▸**: the AI response language, translation language, dictionary language and book text language.
 
@@ -140,128 +140,128 @@ Books added to a group that sets values are asked once per batch whether to take
 
 How a book resolves each setting (its own value, its group, its folder, or global) is on [Book Settings and Book Hub](Book-Settings-and-Book-Hub).
 
-## Carried entries
+## Entries from other books
 
-Carried entries are what the other books of a group know that this book has not met yet: in a series, the people, places, ideas and terms of the earlier books; in a project, those of every other book. They wait on this book's carried list and join its X-Ray on their own the moment an update brings an entry under that name, unless you keep the two apart ([Never suggest this pair](#possible-matches), [Not the same as in another book…](#taking-two-apart)).
+These are what the other books of a group know that this book has not met yet: in a series, the people, places, ideas and terms of the earlier books; in a project, those of every other book. They wait on a list of their own in this book's X-Ray, **From earlier books**, and join the X-Ray on their own the moment an update brings an entry under that name, unless you set the two to [Not the same](#possibly-the-same) or used [Not the same as in another book…](#taking-two-apart).
 
-### How the carried list fills
+### How the list fills
 
-- On its own, at no cost: nothing is sent. Building or updating any X-Ray of the group, and any change to the group (books added, removed or moved, the kind changed), refreshes the books' carried lists in the background.
-- The carried list follows the group as it is now. When a book leaves the group, the group is deleted, the books are put in another order or the kind changes, each book drops the carried entries, and the "From" lines on its own entries, of the books it no longer takes from: a book that left, every book of a deleted group, in a series a book that now comes after it, everything in a plain group. What an AI merge added stays, and so do an entry you carried by hand (**Add to this book's carried list**), an entry you added from the carried list, and the ones you removed. What came from a book whose file is no longer on the device stays as well, in the group or out of it, so deleting a volume you have read costs the later ones nothing. Putting a book back brings its entries back.
-- In a series, a book's list comes from the nearest earlier book with an X-Ray, and that book's own carried list comes along with it, so one book passes on everything before it. In a project it comes from every other book with an X-Ray. A book that is in both takes from both ([A book in several groups](#a-book-in-several-groups)).
-- A book holds a carried list once it has its own main X-Ray. A book whose text is set to Never contributes nothing; a book on Ask is carried too, since carrying sends nothing (see [Privacy and Data](Privacy-and-Data)).
-- An entry this book already has is not on its carried list: it gets what the other book says about it attached as a line naming that book, also at no cost. "Already has" means an entry of the same kind (a person as a person, a place as a place): the earlier book's character "the Warden" is carried even when this book has the term "Warden". It also takes a main name: the one's main name is a name of the other. A nickname the two merely share ("the Captain" there and "the Captain" here) joins nobody, and neither does a name that fits two entries equally well. Whom that leaves on the carried list, [Possible matches](#possible-matches) offers you.
+- On its own, at no cost: nothing is sent. Building or updating any X-Ray of the group, and any change to the group (books added, removed or moved, the kind changed), refreshes the books' lists in the background.
+- The list follows the group as it is now. When a book leaves the group, the group is deleted, the books are put in another order or the kind changes, each book drops the entries, and the "From" lines on its own entries, of the books it no longer takes from: a book that left, every book of a deleted group, in a series a book that now comes after it, everything in a plain group. What an AI merge added stays, and so do an entry you put on the list by hand (**Add to this book's entries from other books**), one you made an entry of this book, and the ones you removed. What came from a book whose file is no longer on the device stays as well, in the group or out of it, so deleting a volume you have read costs the later ones nothing. Putting a book back brings its entries back.
+- In a series, a book's list comes from the nearest earlier book with an X-Ray, and that book's own list comes along with it, so one book passes on everything before it. In a project it comes from every other book with an X-Ray. A book that is in both takes from both ([A book in several groups](#a-book-in-several-groups)).
+- A book has this list once it has its own main X-Ray. A book whose text is set to Never contributes nothing; a book on Ask does, since nothing is sent (see [Privacy and Data](Privacy-and-Data)).
+- An entry this book already has is not on the list: it gets what the other book says about it attached as a line naming that book, also at no cost. "Already has" means an entry of the same kind (a person as a person, a place as a place): the earlier book's character "the Warden" is carried even when this book has the term "Warden". It also takes a main name: the one's main name is a name of the other. A nickname the two merely share ("the Captain" there and "the Captain" here) joins nobody, and neither does a name that fits two entries equally well. Whom that leaves on the list, [Possibly the same](#possibly-the-same) offers you.
 - A book's timeline (or key developments) and its Current State are never carried: they belong to that book.
-- When the earlier books name one character differently (a short name in one volume, the full name in the next), the list still shows one row, with the other volume's description as a "From earlier books" line. When two books carry the same entry, each book's text is kept as that book's line.
+- When the earlier books name one character differently (a short name in one volume, the full name in the next), the list still shows one row, with the other volume's description as a "From earlier books" line. When two books have the same entry, each book's text is kept as that book's line.
 - Japanese names that a model wrote with "_" or "-" in place of "・" are read as one name, so one character does not become two entries.
-- An update request lists only the carried names its new text mentions, and an AI merge request only those the other X-Ray mentions, so a long carried list does not make every request bigger.
+- An update request lists only the names from other books that its new text mentions, and an AI merge request only those the other X-Ray mentions, so a long list does not make every request bigger.
 
-### Where carried entries appear
+### Where they appear
 
-- **The carried list.** The X-Ray browser's **Carried from earlier books** row, with its count, opens it. In a project the row is called **Carried from group**, for a book that is in a series and a project **Carried from other books**. A list of several kinds opens on one row per category (Cast, World, Ideas and Lexicon in a novel's X-Ray) with its count, **All** for the whole list, and **Other** for entries this X-Ray's type has no category for (a nonfiction concept in a novel's X-Ray, say); a list of one kind opens as one page. On a category's page each row shows the entry's role and the book it comes from (in a series, the book's number: "Book 3"); on **All** and **Other**, its category and book. A long title is shortened so the name stays whole.
-- **Inside the categories.** With **Carried entries** at **In their categories too** (the default), each category lists this book's entries first, then a **From earlier books** header (**From the group** in a project, **From other books** for a book in both) and the carried ones in name order. A category row counts both ("85 + 900"), and a category this book has not filled yet still shows when other books carry entries for it. They stay carried entries: their page still says they have not appeared in this book yet. Hundreds of carried rows do not slow a category down: a row's details are worked out when it comes on screen.
-- **Mentions.** With the same setting, the carried names a chapter mentions are listed under the same header.
-- **Search X-Ray.** Matching carried entries are listed under their own header.
-- **The text.** Marks cover carried names too (see [Looking things up across a group](#looking-things-up-across-a-group)).
+- **The list.** The X-Ray browser's **From earlier books** row, with its count, opens it. In a project the row is called **From the group**, for a book that is in a series and a project **From other books**. A list of several kinds opens on one row per category (Cast, World, Ideas and Lexicon in a novel's X-Ray) with its count, **All** for the whole list, and **Other** for entries this X-Ray's type has no category for (a nonfiction concept in a novel's X-Ray, say); a list of one kind opens as one page. On a category's page each row shows the entry's role and the book it comes from (in a series, the book's number: "Book 3"); on **All** and **Other**, its category and book. A long title is shortened so the name stays whole.
+- **Inside the categories.** With **Entries from other books** at **In their categories too** (the default), each category lists this book's entries first, then those from other books in name order, under a header with the list's name. A category row counts both ("85 + 900"), and a category this book has not filled yet still shows when other books have entries for it. They stay entries from other books: their page still says they have not appeared in this book yet. Hundreds of them do not slow a category down: a row's details are worked out when it comes on screen.
+- **Mentions.** With the same setting, the names from other books that a chapter mentions are listed under the same header.
+- **Search X-Ray.** Those that match are listed under the same header.
+- **The text.** Their names are underlined too (see [Looking things up across a group](#looking-things-up-across-a-group)).
 
-The **Carried entries** setting is **In their categories too** (the default) or **Separate list only**: for all books in Settings → X-Ray → Lists & Entry Pages → Carried Entries, for a group in Group Settings → X-Ray → Carried entries, for one book in Book Settings → X-Ray → Carried entries, and in the X-Ray browser's ☰ menu when the book has carried entries. The carried list is there either way. Changing the setting sends nothing and rebuilds nothing.
+The setting **Entries from other books** is **In their categories too** (the default) or **Separate list only**: for all books in Settings → X-Ray → Lists & Entry Pages → Entries from Other Books, for a group in Group Settings → X-Ray → Entries from other books, for one book in Book Settings → X-Ray → Entries from other books, and in the X-Ray browser's ☰ menu when the book has any. The list is there either way. Changing the setting sends nothing and rebuilds nothing.
 
-Carried entries belong to the book's main X-Ray: a section X-Ray or an archived version does not list them.
+They belong to the book's main X-Ray: a section X-Ray or an earlier version does not list them.
 
-### A carried entry's page
+### The page of an entry from another book
 
-Tap a carried entry for its page: its name and role, its other names, the book it comes from and its description there, the lines other books left on it (one block for each book, under **From earlier books** in a series and **In other books** otherwise), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. The names in its text [lead to their entries](Using-X-Ray#entry-pages), this book's and other carried ones. Its buttons:
+Tap such an entry for its page: its name and role, its other names, the book it comes from and its description there, the lines other books left on it (one block for each book, under **From earlier books** in a series and **In other books** otherwise), and a closing note that it has not been seen in this book yet and is linked on its own when an update names it. The names in its text [lead to their entries](Using-X-Ray#entry-pages), this book's and other books'. Its buttons:
 
 - **Open in *Title*'s X-Ray**: the entry in the book it comes from, when that book's X-Ray still has it.
-- **Link to an entry of this book…**: for a name that changed between books (a short name here, the full name carried). Pick the entry (from the same category; a long category has a name filter): each is listed with its role, a line of its description and its first other name at the end of the row, which tells two similar entries apart. The entry you pick takes the carried entry's names and its history, and the row leaves the carried list. Free: nothing is sent.
-- **Add as a new entry**: after a confirm, it becomes an entry of this book's X-Ray. It stays an entry across checkpoint installs and rebuilds until you move it back with **Move back to carried list** in the entry's **More…** popup.
-- **Remove**: takes it off this book's carried list for good. Neither the automatic carry nor a checkpoint install brings it back; adding it again by hand from the other book's entry does.
+- **Link to an entry of this book…**: for a name that changed between books (a short name here, the full name there). Pick the entry (from the same category; a long category has a name filter): each is listed with its role, a line of its description and its first other name at the end of the row, which tells two similar entries apart. The entry you pick takes the other's names and what the other books say about it, and the row leaves the list. Free: nothing is sent.
+- **Add as a new entry**: after a confirm, it becomes an entry of this book's X-Ray. It stays an entry when the X-Ray switches to another version or is rebuilt, until you move it back with **Move back to entries from other books** in the entry's **More…** popup.
+- **Remove**: takes it off the list for good. Neither an update in the group nor a switch to another version brings it back; adding it again by hand from the other book's entry does.
 - **←** goes back to the list the page was opened from, or to the page whose text named it; **◀** and **▶** step through that list.
 
-Rebuilding an X-Ray, or installing a checkpoint, carries the carried list forward instead of destroying it, and a row that comes back after a rebuild still names its book.
+Rebuilding an X-Ray, or switching to another version, keeps the list, and a row that comes back after a rebuild still names its book.
 
 ## Link: joining two names (free)
 
 Link tells KOAssistant that two names are one thing. It never sends a request.
 
-### Possible matches
+### Possibly the same
 
-The carried list finds likely pairs for you. When a carried name looks like an entry of this book or like another carried name, the list opens with a **Possible matches** row and the count. A pair is proposed for the same name with other capitals or spacing, a shared name or alias, or, for people and places, one name inside the other, such as a first name here and the full name carried. A word more than three entries share, such as a title or a family name, proposes nothing.
+The list of entries from other books finds likely pairs for you. When a name on it looks like an entry of this book, or like another name on it, the list opens with a **Possibly the same** row and the count. A pair is proposed for the same name with other capitals or spacing, for a name in common, or, for people and places, for one name inside the other, such as a first name here and the full name there. A word more than three entries share, such as a title or a family name, proposes nothing.
 
-The review lists the pairs **With this book's entries** first, then **Between carried entries**, each with its reason: "same name", "shared alias" or "contained name". A pair opens with both descriptions and the book each comes from (**Full descriptions…** shows them whole):
+The review lists the pairs **With this book's entries** first, then **Between entries from other books**, each with its reason: "same name", "a name in common" or "contained name". A pair opens with both descriptions and the book each comes from (**Full descriptions…** shows them whole):
 
-- **Link**: joins them. A carried entry linked to an entry of this book gives it its names and history; two carried entries become one.
-- **Never suggest this pair**: keeps them apart, at every later update, checkpoint and rebuild too, whatever name an update gives one of them. When the entry already has names or history of the other, it gives them back (the question says so). The pair goes on this book's never-merge list, which you undo under **Never-merge pairs** in **Find duplicate entities…**. AI merges into this book are told to keep those pairs apart too.
+- **Link**: joins them. An entry from another book gives the entry of this book its names and what the other books say about it; two entries from other books become one.
+- **Not the same**: they stay two, at every later update, checkpoint and rebuild too, whatever name an update gives one of them. When the entry already has names or lines of the other, it gives them back (the question says so). You undo it under **Pairs marked not the same (N)…** in **Find duplicates…**. AI merges into this book are told about these pairs too.
 
-Below **Possible matches**, the **AI merge…** row offers the [AI merges between books](#ai-merge-paid) for the names no rule can match.
+Below **Possibly the same**, the **AI merge…** row offers the [AI merges between books](#ai-merge-paid) for the names no rule can match.
 
 ### Taking two apart
 
-A name can still join the wrong two: two books each have a Thomas, and they are not the same man. When an entry's page tells you, under **In other books of the group**, something that is about somebody else, tap **More… → Not the same as in another book…** (with lines from several books, first pick which one is wrong). **Keep apart** takes what that book says off the entry, with the names that came with it, and puts the other one on the carried list, where you can still link the two or add them as a new entry. Like a pair set to **Never suggest this pair**, the two stay apart at every later update, checkpoint and rebuild, and **Never-merge pairs** in **Find duplicate entities…** undoes it. Free: nothing is sent.
+A name can still join the wrong two: two books each have a Thomas, and they are not the same man. When an entry's page tells you, under **In other books of the group**, something that is about somebody else, tap **More… → Not the same as in another book…** (with lines from several books, first pick which one is wrong). **Not the same** takes what that book says off the entry, with the names that came with it, and puts the other one back on the list of entries from other books, where you can still link the two or add it as a new entry. Like a pair set to **Not the same**, the two stay two at every later update, checkpoint and rebuild, and **Pairs marked not the same (N)…** in **Find duplicates…** undoes it. Free: nothing is sent.
 
 ### Linking an entry with another book's entry
 
-In an entry's **More…** popup, **Link with a group member's entry…** asks for a book of the group, then for its entry. A later book the series holds back asks before its entries are listed (see [The series reveal](#the-series-reveal)). Each book's entry gains the other's names as aliases, so the jumps between the books' X-Rays and future AI merges treat them as one. No content is copied.
+In an entry's **More…** popup, **Link with an entry of another book…** asks for a book of the group, then for its entry. A later book the series holds back asks before its entries are listed (see [The series reveal](#the-series-reveal)). Each entry gets the other's names too, so the jumps between the books' X-Rays and later AI merges take them for one. No text is copied.
 
 ### Adding another book's entry to this book
 
-An entry found in another book of the group (by a lookup, a card or the search) opens read-only with **Open in *Title*'s X-Ray** and **Add to this book's carried list**: it then waits on this book's carried list like any carried entry, at no cost. The row reads **Already in this book's X-Ray** or **Already on this book's carried list** when that is so, by the same rule as [the carried list](#how-the-carried-list-fills): an entry of the same kind, and more than a shared nickname. Adding is refused only when the other book's text is set to Never.
+An entry found in another book of the group (by a lookup, a card or the search) opens read-only with **Open in *Title*'s X-Ray** and **Add to this book's entries from other books**: it then waits on that list like the others, at no cost. The row reads **Already in this book's X-Ray** or **Already among this book's entries from other books** when that is so, by the same rule as [the list itself](#how-the-list-fills): an entry of the same kind, and more than a shared nickname. Adding is refused only when the other book's text is set to Never.
 
 ## AI merge (paid)
 
-**Experimental: not recommended for now.** How well an AI merge links names that differ between two books has not been measured, and a wrong link puts a name on the wrong entry. In a series, the free carry and **Possible matches** already do most of the work. If you use it: the X-Ray from before the merge is under **All versions**, a name it put on the wrong entry can be set to **Not matched** in that entry's **Names and matching…**, and two it took for one can be [taken apart](#taking-two-apart). KOAssistant never starts an AI merge or offers one by itself: you start it from the rows below.
+**Experimental: not recommended for now.** How well an AI merge links names that differ between two books has not been measured, and a wrong link puts a name on the wrong entry. In a series, what is carried for free and **Possibly the same** already do most of the work. If you use it: the X-Ray from before the merge is under **All versions**, a name it put on the wrong entry can be set to **Not matched** in that entry's **Names and matching…**, and two it took for one can be [taken apart](#taking-two-apart). KOAssistant never starts an AI merge or offers one by itself: you start it from the rows below.
 
-An AI merge asks the model to combine two X-Rays. It matches entries by name, alias and description (a role in one book can be a name in the other), links the names that differ, and writes what the other book adds to the entries the two share. Every row, confirm, progress line and result of a paid merge says **AI merge**, and every row ends with its request count.
+An AI merge asks the model to combine two X-Rays. It matches entries by their names and descriptions (a role in one book can be a name in the other), links the names that differ, and writes what the other book adds to the entries the two share. Every row, confirm, progress line and result of a paid merge says **AI merge**, and every row ends with its request count.
 
 ### What is sent and what changes
 
 - One request per book: the two X-Rays are sent, never the books.
-- This book's entries are kept exactly as they are. What the other book knew is attached to each shared entry as a background line naming that book. Entities of the other book that matter for this one can arrive as new entries, and the rest go on this book's carried list. This book's timeline and Current State are never touched.
-- It brings in everything the other X-Ray covers, later events included. A book that comes later in the series can be merged in; the confirm cautions that its background includes events beyond this book.
-- The receiving X-Ray is archived first, so an AI merge can be undone from **All versions**. With Settings → Reading & Library → X-Ray → X-Ray Versions to Keep at 0 nothing is archived, and there is no undo.
+- This book's entries are kept exactly as they are. What the other book says is attached to each shared entry as a line naming that book. What else in the other book matters for this one can arrive as new entries, and the rest goes on this book's list of entries from other books. This book's timeline and Current State are never touched.
+- It brings in everything the other X-Ray covers, later events included. A book that comes later in the series can be merged in; the confirm cautions that what it says includes events beyond this book.
+- This book's X-Ray is first kept as an earlier version, so an AI merge can be undone from **All versions**. With Settings → X-Ray → Building & Updates → X-Ray Versions to Keep at 0 it is not kept, and there is no undo.
 - Every confirm says how many requests it will send, and whether a book was merged in before. Merging one book again sends both X-Rays again, which is worth it only when one of them has changed. The series and project merges skip the books already merged and up to date (**AI merge new only**), run again the ones whose X-Ray changed, and can run everything again (**Re-run all**, **AI merge all**).
 - After the confirm it asks once for what the X-Rays were built from, where that is still on Ask; a book whose text is set to Never is refused, with a button to its settings.
 - When the two books share nothing, it says so and changes nothing. A request that fails, or an answer that was cut off before its end, changes nothing either: the message names the reason and stays until you tap it. A merge of several books stops there and keeps what the books before it brought. The X-Ray you started from stays open all the while, and then shows what came. When the merge may have left one figure under two names, it offers **Review duplicates…**.
-- The X-Ray browser's ☰ menu → **Info** lists the books AI merges brought in under **Includes background from:**, each marked (up to date) or (changed since the AI merge).
+- The X-Ray browser's ☰ menu → **Info** lists the books AI merges brought in under **AI merged with:**, each marked (up to date) or (changed since the AI merge).
 
 ### The AI merge rows
 
 | Row | Where | What it does | Requests |
 |---|---|---|---|
-| **AI merge with another book (1 request)…** | **Link and merge…**, the carried list's **AI merge…**, **AI merge X-Rays…** in the member list | Merges one book you pick into this one. The group's books come first (the earlier ones nearest first), then every other book with an X-Ray, under **Other books with an X-Ray (N)…**. | 1 |
-| **AI merge the series (1 request per book)…** | **Link and merge…** (a book with two or more earlier books) | Merges each book's X-Ray into the next one's, oldest first (1 into 2, 2 into 3, and so on) up to this book, so every book ends up carrying what the books before it know. It changes the X-Ray of every book after the first; each is archived first. To cover the whole series, start it from its last book. | 1 per merge: one fewer than the books it covers |
+| **AI merge with another book (1 request)…** | **Link and merge…**, **AI merge…** on the list of entries from other books, **AI merge X-Rays…** in the member list | Merges one book you pick into this one. The group's books come first (the earlier ones nearest first), then every other book with an X-Ray, under **Other books with an X-Ray (N)…**. | 1 |
+| **AI merge the series (1 request per book)…** | **Link and merge…** (a book with two or more earlier books) | Merges each book's X-Ray into the next one's, oldest first (1 into 2, 2 into 3, and so on) up to this book, so every book ends up with what the books before it say. It changes the X-Ray of every book after the first; each is first kept as an earlier version. To cover the whole series, start it from its last book. | 1 per merge: one fewer than the books it covers |
 | **AI merge the group into this book (1 request per book)…** | **Link and merge…** (a project) | Merges every other book's X-Ray into this one. The other books are not changed. | 1 per other book with an X-Ray |
 
-Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge archives this X-Ray at every step, and only as many versions are kept as Settings → X-Ray → Building & Updates → X-Ray Versions to Keep: with many steps, or when the list is full of versions that cover more of the book, the version from before the run may drop out of it, and the confirm says so.
+Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge keeps this X-Ray as an earlier version at every merge, and only as many of those are kept as Settings → X-Ray → Building & Updates → X-Ray Versions to Keep says: with many merges, or when the list is full of versions that cover more of the book, the version from before the run may drop out of it, and the confirm says so.
 
 ### A new X-Ray in a series
 
 A new X-Ray of a later book in a series is built like any other: no question comes first and no extra request is sent. What the earlier books know is carried in for free: their names stay linked, and what they say about a person, place or term is attached when this book has that entry.
 
-The new X-Ray's request lists the earlier book's names, so a recurring character, place or term can be linked to its earlier name even when this book calls it something else. Every new X-Ray of a later book in a series gets this list, built in one request or in checkpoints, and so does a rebuild. It rides in the X-Ray's own request, so it adds no request of its own. When the previous book has no X-Ray at all, a note after the create says to build one there to carry its knowledge forward. An AI merge is never part of a new X-Ray: to run one afterwards, use the rows above.
+The new X-Ray's request lists the earlier book's names, so a recurring character, place or term can be linked to its earlier name even when this book calls it something else. Every new X-Ray of a later book in a series gets this list, built in one request or in checkpoints, and so does a rebuild. It rides in the X-Ray's own request, so it adds no request of its own. When the previous book has no X-Ray at all, a note after the build says so: build one there, and this book's X-Ray gets what it says. An AI merge is never part of a new X-Ray: to run one afterwards, use the rows above.
 
 ## The Link and merge group
 
 The X-Ray popup and the X-Ray browser's ☰ menu show the same **Link and merge…** group, in this order:
 
-1. **Carried from earlier books (N)…** (**Carried from group (N)…** in a project, **Carried from other books (N)…** for a book in both): opens the carried list, where names are linked by hand for free.
+1. **From earlier books (N)…** (**From the group (N)…** in a project, **From other books (N)…** for a book in both): opens the list of entries from other books, where names are linked by hand for free.
 2. **AI merge with another book (1 request)…**
 3. **AI merge the series (1 request per book)…**, or in a project **AI merge the group into this book (1 request per book)…**
 4. **AI merge section X-Rays (N)…**: the book's own section X-Rays (see [Using X-Ray](Using-X-Ray)).
-5. **Find duplicate entities…**: Merge duplicates (see [Using X-Ray](Using-X-Ray)).
+5. **Find duplicates…**: Merge duplicates (see [Using X-Ray](Using-X-Ray)).
 
-A row that does not apply is left out. The X-Ray popup shows the group when the book is in a group or has section X-Rays; the browser's ☰ menu has it on every main X-Ray. The carried list's **AI merge…** row opens the two AI merges between books. The Group Hub has no AI merge row: a paid merge starts from the X-Ray it changes.
+A row that does not apply is left out. The X-Ray popup shows the group when the book is in a group or has section X-Rays; the browser's ☰ menu has it on every main X-Ray. The **AI merge…** row on the list of entries from other books opens the two AI merges between books. The Group Hub has no AI merge row: a paid merge starts from the X-Ray it changes.
 
 ## Looking things up across a group
 
-Looking a name up in a later book answers from the whole group, not only the open book. Tapping a marked word, an exact dictionary or highlight match, an entity card and the X-Ray browser's search all fall back to this book's carried list first, then to the group's other X-Rays, nearest book first. Later books count only as far as [the series reveal](#the-series-reveal) allows.
+Looking a name up in a later book answers from the whole group, not only the open book. Tapping an underlined name, an exact dictionary or highlight match, a card and the X-Ray browser's search all fall back to this book's entries from other books first, then to the group's other X-Rays, nearest book first. Later books count only as far as [the series reveal](#the-series-reveal) allows.
 
-- Cards and result rows name their source: **Carried from *Title***, **From *Title*'s X-Ray**. A card for an entry that other books of the group also know adds **Also in *Title*'s X-Ray**.
-- The browser's search lists the other books' hits in the same results, under a **From *Title*** header per book. A hit from another book opens read-only, with **Open in *Title*'s X-Ray** and **Add to this book's carried list**.
-- An entry's page ends with what the other books of the group have on it, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. An entry you keep apart from this one is left out, and so is one that only shares a nickname with it. It is for reading only: **Chat about this** still sends this book's entry (with the line that came along, unless that book's text is set to Never), and for words you select on the page another book's own entry goes along only while that book's text is on Allow.
+- Cards and result rows name their source: **From *Title*** for an entry on this book's list, **From *Title*'s X-Ray** for one found in that book's own. A card for an entry that other books of the group also know adds **Also in *Title*'s X-Ray**.
+- The browser's search lists the other books' hits in the same results, under a **From *Title*** header per book. A hit from another book opens read-only, with **Open in *Title*'s X-Ray** and **Add to this book's entries from other books**.
+- An entry's page ends with what the other books of the group have on it, one block for each book under **In other books of the group**: the line that came along from that book or, where there is none, the start of that book's own entry. An entry you set to **Not the same** as this one is left out, and so is one that only shares a nickname with it. It is for reading only: **Chat about this** still sends this book's entry (with the line that came along, unless that book's text is set to Never), and for words you select on the page another book's own entry goes along only while that book's text is on Allow.
 - A lookup that finds nothing says that the earlier books have nothing either.
-- Marks in the text also cover the names on this book's carried list and in the group's other X-Rays, drawn the same dotted way as this book's own (in a series, that content is already behind you). A character known under two names across the series is marked under both. A book needs no X-Ray of its own for this: the next volume of a series is marked from the earlier volumes' X-Rays.
-- **Marking & lookup…** (under **X-Ray Settings…** in the X-Ray popup and the X-Ray browser's menu) says what the marks and lookups read (this book's X-Ray, its section X-Rays, the other books in its group), also for a book whose only X-Rays are those of other books in its group.
+- In the text, the names of this book's entries from other books, and those in the group's other X-Rays, are underlined too, with the same dotted line as this book's own (in a series, that content is already behind you). A character known under two names across the series is underlined under both. A book needs no X-Ray of its own for this: in the next volume of a series, the names come from the earlier volumes' X-Rays.
+- **Underlined names & cards…** (under **X-Ray Settings…** in the X-Ray popup and the X-Ray browser's menu) says where the underlined names and the lookups come from (this book's X-Ray, its section X-Rays, the other books in its group), also for a book whose only X-Rays are those of other books in its group.
 
 ## The series reveal
 
@@ -270,7 +270,7 @@ In a series, lookups look past a book only once it is read (marked **Finished** 
 - When a later book with an X-Ray is held back, the search results and the no-results message carry a row naming it: **Search *Title* too (may contain spoilers)…**. The row shows whether or not that book has a hit, so it gives nothing away.
 - Each confirm (**Search this book**) opens exactly one more book, on its own page (**Results for "…" in *Title***), stacked over the page you confirmed from, so going back steps to the previous book. That page carries the row for the next one. A reveal does not stick: the next search starts at the chain again.
 - In the member list (**→ Group**), a held-back book is listed as "(later in the series)" without checking whether the entry appears in it, and opens only after a confirm (**Open it**). The Group Hub's book rows say and ask the same before that book's Book Hub opens, judged from the book the hub was opened for (its Group button, Book Hub or X-Ray), or from the open book when you come from the Groups list; with no book open nothing is held back. A later book of any series this book is in waits, wherever that series stands in the Groups list; where two series put two books in opposite orders, the higher one decides.
-- Marks, entity cards and matching selections never reach past the chain.
+- Underlined names, cards and a name you select never reach past the chain.
 - A project shares between all its books in both directions. Only a later book of a series you are reading waits there too, and what it gave to the project's other books waits with it. A plain group shares nothing.
 
 ## The X-Ray of the whole group
@@ -287,7 +287,7 @@ In a series, lookups look past a book only once it is read (marked **Finished** 
 
 **What a series holds back.** The page shows what a lookup may show ([The series reveal](#the-series-reveal)): the books up to the one you are reading, and later ones only once the books before them are read. The next book it holds back has a row of its own, **Include Book 3: *Title*…**, marked "may contain spoilers". It asks first, and then that one book is in until you close the page. With no book open, the page starts from the last book of the series you have begun, or from the first one on the device. A project holds back only the later books of a series you are reading, with the same row for the next one.
 
-**One person with two names.** Entries of different books are joined as [the carried list](#how-the-carried-list-fills) joins them: by a main name, and only within one kind. Somebody the books call by different names is listed twice, until you [link](#link-joining-two-names-free) the two names in a book's X-Ray. Two you keep apart stay apart.
+**One person with two names.** Entries of different books are joined by the same rule as [the entries from other books](#how-the-list-fills): by a main name, and only within one kind. Somebody the books call by different names is listed twice, until you [link](#link-joining-two-names-free) the two names in a book's X-Ray. Two you set to **Not the same** stay two.
 
 A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. One whose file is no longer on the device is named as **Missing: *Title***: its X-Ray went with the file. What it gave to the other books is still in their X-Rays, so a volume you read and deleted stays on the page with that: the people, places and terms, each with its text, under the book's title and "(kept by the other books)". Its events and its Current State are not kept.
 
@@ -299,13 +299,13 @@ The Chat/Action window of a grouped book has a **Group** button that lists the g
 
 ## Where groups are kept
 
-Groups are stored in KOAssistant's settings folder, not inside the books, and are part of a backup (see [Backups and Updates](Backups-and-Updates)). They survive a book, or a folder of books, moved or renamed in KOReader's file browser, and so do the links the group's X-Rays keep to them (what was AI merged from them, their carried entries), updated a few seconds after the move. A move made outside KOReader (on a computer, say) is not followed by itself; a group that keeps in sync with a folder can be [led to its new place](#keeping-a-group-in-sync). A copy of a book file joins no group, unless it lies in a folder a group keeps in sync with. Deleting a book never silently edits a group: the missing book stays listed as "(missing)", so a book on a removed SD card keeps its place in the series, and removing it is up to you.
+Groups are stored in KOAssistant's settings folder, not inside the books, and are part of a backup (see [Backups and Updates](Backups-and-Updates)). They survive a book, or a folder of books, moved or renamed in KOReader's file browser, and so do the links the group's X-Rays keep to them (what was AI merged from them, the entries they gave), updated a few seconds after the move. A move made outside KOReader (on a computer, say) is not followed by itself; a group that keeps in sync with a folder can be [led to its new place](#keeping-a-group-in-sync). A copy of a book file joins no group, unless it lies in a folder a group keeps in sync with. Deleting a book never silently edits a group: the missing book stays listed as "(missing)", so a book on a removed SD card keeps its place in the series, and removing it is up to you.
 
 ## Related
 
-- [Using X-Ray](Using-X-Ray): one book's X-Ray, its browser, marks and cards, checkpoints, versions and Merge duplicates.
+- [Using X-Ray](Using-X-Ray): one book's X-Ray, its browser, underlined names and cards, checkpoints, versions and Merge duplicates.
 - [Spoiler Protection](Spoiler-Protection): what "read" and "protected" mean for the series reveal.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): a book's own settings, following a group, and the Book Hub.
 - [Contexts and Chat](Contexts-and-Chat): the library chat that a group's Chat/Action row opens.
-- [Privacy and Data](Privacy-and-Data): text extraction and trusted providers, which the carry and every AI merge need.
+- [Privacy and Data](Privacy-and-Data): text extraction and trusted providers, which decide what is carried and what an AI merge may send.
 - [Backups and Updates](Backups-and-Updates): groups are part of a backup.

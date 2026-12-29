@@ -128,8 +128,8 @@ local function test(name, fn)
         if not ok then error(err, 0) end
     end)
 end
-local QUESTION = "The updated X-Ray has %d new possible duplicates (one entity under two names).\n\nReview them?"
-local FOOT = "Merge two entities manually… | Close"
+local QUESTION = "The updated X-Ray has %d new possible duplicates (two entries that are one).\n\nReview them?"
+local FOOT = "Merge two entries manually… | Close"
 
 test("the question counts the new ones and the review opens on those, with a row for all", function()
     local h = book(twins(5))
@@ -142,7 +142,7 @@ test("the question counts the new ones and the review opens on those, with a row
     TestRunner:assertEqual(h.review(), "New possible duplicates (2): 2 rows, All possible duplicates (7)… | " .. FOOT)
     TestRunner:assertTrue(ui:has("Name11 ↔ Name11 Long11 (contained name)"), table.concat(ui:texts(), " | "))
     ui:tap("All possible duplicates (7)…")
-    TestRunner:assertEqual(h.list(), "Possible duplicate entities (7): 7 rows, " .. FOOT)
+    TestRunner:assertEqual(h.list(), "Possible duplicates (7): 7 rows, " .. FOOT)
 end)
 
 test("a pair past the thirtieth is asked about too, and the numbers are the whole ones", function()
@@ -150,10 +150,10 @@ test("a pair past the thirtieth is asked about too, and the numbers are the whol
     TestRunner:assertEqual(h:ask(), QUESTION:format(35))
     TestRunner:assertEqual(h.review(), "New possible duplicates (35): 30 rows, Showing the first 30: resolve some to see more | " .. FOOT)
     h:write(join(twins(35), twins(1, 41)))
-    TestRunner:assertEqual(h:ask(), "The updated X-Ray may list the same entity twice: \"Name41\" and \"Name41 Long41\".\n\nReview the suggestion?")
+    TestRunner:assertEqual(h:ask(), "The updated X-Ray may have duplicates: \"Name41\" and \"Name41 Long41\".\n\nReview them?")
     TestRunner:assertEqual(h.review(), "New possible duplicates (1): 1 rows, All possible duplicates (36)… | " .. FOOT)
     ui:tap("All possible duplicates (36)…")
-    TestRunner:assertEqual(h.list(), "Possible duplicate entities (36): 30 rows, Showing the first 30: resolve some to see more | " .. FOOT)
+    TestRunner:assertEqual(h.list(), "Possible duplicates (36): 30 rows, Showing the first 30: resolve some to see more | " .. FOOT)
 end)
 
 test("once the new ones are dealt with the review goes on with all of them", function()
@@ -163,9 +163,9 @@ test("once the new ones are dealt with the review goes on with all of them", fun
     h:ask()
     h.review()
     ui:tap("Name11 ↔ Name11 Long11 (contained name)")
-    ui:tap("Never suggest this pair")
-    ui:tap("Never merge")
-    TestRunner:assertEqual(h.list(), "Possible duplicate entities (3): 3 rows, Never-merge pairs (1)… | " .. FOOT)
+    ui:tap("Not the same")
+    ui:tap("Not the same")
+    TestRunner:assertEqual(h.list(), "Possible duplicates (3): 3 rows, Pairs marked not the same (1)… | " .. FOOT)
 end)
 
 -- ---------------------------------------------------------------- put back

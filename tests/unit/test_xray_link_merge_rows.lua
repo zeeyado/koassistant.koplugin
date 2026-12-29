@@ -34,11 +34,11 @@ local TestRunner = require("test_runner"):new()
 local saved_browser = package.loaded["koassistant.xray.xray_browser"]
 local disk_reads = {}
 package.loaded["koassistant.xray.xray_browser"] = {
-    carriedListTitle = function(_file, n) return "Carried from earlier books (" .. n .. ")" end,
+    carriedListTitle = function(_file, n) return "From earlier books (" .. n .. ")" end,
     carriedListLabel = function(file, raw)
         disk_reads[#disk_reads + 1] = { file = file, raw = raw }
         if raw == "none" then return nil end
-        return "Carried from earlier books (7)"
+        return "From earlier books (7)"
     end,
 }
 local XrayRows = require("koassistant.xray.xray_rows")
@@ -71,33 +71,33 @@ print("  [" .. "the rows, their order and labels" .. "]")
 TestRunner:test("a series with carried entries and a section X-Ray: five rows, the carried list first", function()
     local rows = XrayRows.linkMergeRows(ctx("series", { carried_count = 9, section_count = 1 }))
     TestRunner:assertEqual(labels(rows), table.concat({
-        "Carried from earlier books (9)…",
+        "From earlier books (9)…",
         "AI merge with another book (1 request)…",
         "AI merge the series (1 request per book)…",
         "AI merge section X-Rays (1)…",
-        "Find duplicate entities…",
+        "Find duplicates…",
     }, " | "))
 end)
 
 TestRunner:test("a project names its own merge", function()
     local rows = XrayRows.linkMergeRows(ctx("project", { carried_count = 2 }))
     TestRunner:assertEqual(labels(rows), table.concat({
-        "Carried from earlier books (2)…",
+        "From earlier books (2)…",
         "AI merge with another book (1 request)…",
         "AI merge the group into this book (1 request per book)…",
-        "Find duplicate entities…",
+        "Find duplicates…",
     }, " | "))
 end)
 
 TestRunner:test("no group merge, nothing carried, no sections: the two rows every X-Ray has", function()
     local rows = XrayRows.linkMergeRows(ctx(nil, { carried_count = 0, section_count = 0 }))
-    TestRunner:assertEqual(labels(rows), "AI merge with another book (1 request)… | Find duplicate entities…")
+    TestRunner:assertEqual(labels(rows), "AI merge with another book (1 request)… | Find duplicates…")
 end)
 
 TestRunner:test("a surface without the count hands over the X-Ray's text and the count is read for it", function()
     disk_reads = {}
     local rows = XrayRows.linkMergeRows(ctx("series", { raw = "{json}" }))
-    TestRunner:assertEqual(rows[1][1].text, "Carried from earlier books (7)…")
+    TestRunner:assertEqual(rows[1][1].text, "From earlier books (7)…")
     TestRunner:assertEqual(#disk_reads, 1)
     TestRunner:assertEqual(disk_reads[1].raw, "{json}", "the text goes along, so one without a carried list is not parsed")
     rows = XrayRows.linkMergeRows(ctx("series", { raw = "none" }))
@@ -133,7 +133,7 @@ TestRunner:test("a row the surface cannot start is left out; no plugin or book m
     local c = ctx("series", { carried_count = 5, section_count = 1 })
     c.on_carried, c.on_sections = nil, nil
     TestRunner:assertEqual(labels(XrayRows.linkMergeRows(c)),
-        "AI merge with another book (1 request)… | AI merge the series (1 request per book)… | Find duplicate entities…")
+        "AI merge with another book (1 request)… | AI merge the series (1 request per book)… | Find duplicates…")
     TestRunner:assertEqual(#XrayRows.linkMergeRows({ file = "/b/vol3.epub" }), 0)
     TestRunner:assertEqual(#XrayRows.linkMergeRows({ plugin = plugin("series") }), 0)
 end)
@@ -170,7 +170,7 @@ TestRunner:test("the X-Ray popup and the browser's menu each call it once and sp
             "AI merge with another book (1 request)…",
             "AI merge the series (1 request per book)…",
             "AI merge the group into this book (1 request per book)…",
-            "Find duplicate entities…",
+            "Find duplicates…",
             "_(\"Link and merge",
         }) do
             TestRunner:assertEqual(count(text, label), 0, name .. " spells a row of the group itself: " .. label)

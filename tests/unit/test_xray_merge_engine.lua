@@ -2249,7 +2249,7 @@ TestRunner:test("carryActiveBackground: a renamed entity stays carried, not lost
     local woken = XrayParser.wakeDormant(fresh)
     TestRunner:assertEqual(#woken, 0, "no false bridge on a near-miss name")
     TestRunner:assertEqual(#fresh[XrayParser.DORMANT_KEY], 1,
-        "the history survives as carried — visible in \"Carried from earlier books\", one tap from the manual link")
+        "the history survives as carried — visible in \"From earlier books\", one tap from the manual link")
     TestRunner:assertEqual(fresh[XrayParser.DORMANT_KEY][1].background[1].source, "What Vardo Knew",
         "with its source label intact")
 end)
@@ -2403,31 +2403,30 @@ TestRunner:test("confirmUndoText: with versions kept, each confirm says where th
         TestRunner:assertTrue(XrayMerge.confirmUndoText("pair", features)
             :find("so this can be undone from All versions.", 1, true) ~= nil, "one book into another")
         TestRunner:assertTrue(XrayMerge.confirmUndoText("chain", features)
-            :find("so every step can be undone from that book's version list.", 1, true) ~= nil, "a series")
+            :find("so every merge can be undone from that book's versions.", 1, true) ~= nil, "a series")
     end
     TestRunner:assertEqual(XrayMerge.confirmUndoText("project", { xray_versions_kept = 5 }, true),
-        "Each step archives this X-Ray first, so the run can be undone from All versions.")
+        "Each merge first keeps this X-Ray as an earlier version, so the run can be undone from All versions.")
 end)
 
-TestRunner:test("confirmUndoText: with archiving off no confirm promises an undo", function()
+TestRunner:test("confirmUndoText: with no earlier versions kept no confirm promises an undo", function()
     local off = { xray_versions_kept = 0 }
     for _idx, kind in ipairs({ "pair", "chain", "project" }) do
         local text = XrayMerge.confirmUndoText(kind, off, false)
-        TestRunner:assertTrue(text:find("Version archiving is off", 1, true) ~= nil, kind .. ": says archiving is off")
-        TestRunner:assertTrue(text:find("archived first", 1, true) == nil, kind .. ": names no archive")
-        TestRunner:assertTrue(text:find("archives this", 1, true) == nil, kind .. ": names no archive at a step")
+        TestRunner:assertTrue(text:find("No earlier versions are kept", 1, true) ~= nil, kind .. ": says that none are kept")
+        TestRunner:assertTrue(text:find("as an earlier version", 1, true) == nil, kind .. ": says of none that it is kept")
         TestRunner:assertTrue(text:find("can be undone from", 1, true) == nil, kind .. ": promises no undo")
     end
     -- what the confirm says besides the undo stays
     TestRunner:assertTrue(XrayMerge.confirmUndoText("pair", off)
         :find("One request: the two X-Rays are sent, not the books.", 1, true) == 1)
     TestRunner:assertTrue(XrayMerge.confirmUndoText("chain", off)
-        :find("Every book ends up carrying what the books before it know", 1, true) == 1)
+        :find("Every book ends up with what the books before it say", 1, true) == 1)
 end)
 
 TestRunner:test("confirmUndoText: a merge of several books into one warns when the version from before it drops out", function()
     local note = XrayMerge.confirmUndoText("project", { xray_versions_kept = 3 }, false)
-    TestRunner:assertTrue(note:find("only 3 versions are kept", 1, true) ~= nil, note)
+    TestRunner:assertTrue(note:find("only 3 of those are kept", 1, true) ~= nil, note)
     TestRunner:assertTrue(note:find("can be undone from", 1, true) == nil, "and promises no undo")
     TestRunner:assertTrue(XrayMerge.confirmUndoText("project", { xray_versions_kept = 3 }, true)
         :find("so the run can be undone from All versions.", 1, true) ~= nil, "it stays: the promise")
@@ -2435,11 +2434,11 @@ end)
 
 TestRunner:test("mainRowText: a replaced main X-Ray is said to be archived only when it is (B1005)", function()
     local raw, off = { result = "no JSON" }, { xray_versions_kept = 0 }
-    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, {}), "Replace main X-Ray (old version is archived)")
-    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, nil), "Replace main X-Ray (old version is archived)")
-    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, off), "Replace main X-Ray (version archiving is off)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, {}), "Replace main X-Ray (it is kept as an earlier version)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, nil), "Replace main X-Ray (it is kept as an earlier version)")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, raw, off), "Replace main X-Ray (it is not kept)")
     TestRunner:assertEqual(XrayMerge.mainRowText(true, { result = "{}" }, off), "Merge into main X-Ray")
-    TestRunner:assertEqual(XrayMerge.mainRowText(false, nil, off), "Create main X-Ray from sections")
+    TestRunner:assertEqual(XrayMerge.mainRowText(false, nil, off), "Build main X-Ray from sections")
 end)
 
 TestRunner:test("the three confirms take their undo paragraph from confirmUndoText", function()
@@ -2456,7 +2455,7 @@ TestRunner:test("the three confirms take their undo paragraph from confirmUndoTe
     -- each promise is written once, inside that function
     for _idx, promise in ipairs({
         "so this can be undone from All versions.",
-        "so every step can be undone from that book's version list.",
+        "so every merge can be undone from that book's versions.",
         "so the run can be undone from All versions.",
     }) do
         local _s, n = src:gsub(promise:gsub("%p", "%%%0"), "")

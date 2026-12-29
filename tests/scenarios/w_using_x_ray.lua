@@ -65,15 +65,15 @@ S.check(entry ~= list and type(entry.text) == "string" and #entry.text > 40,
 S.note("the entry's buttons:", #S.texts())
 shoot("xray-entry.png")
 
--- Chapter Appearances of that entry. The name index is read first when the
+-- Mentions by Chapter of that entry. The name index is read first when the
 -- book's stored one is of another layout (a child process, on a device too)
 S.allowForks()
-S.tap({ "Appearances" })
+S.tap({ "Mentions" })
 local counted = S.waitFor(function()
     local w = S.top()
     return w ~= entry and w ~= nil and w.item_table ~= nil and #w.item_table > 2
 end, 180)
-S.check(counted, "Chapter Appearances lists the chapters (" .. #((S.top() or {}).item_table or {}) .. " rows)")
+S.check(counted, "Mentions by Chapter lists the chapters (" .. #((S.top() or {}).item_table or {}) .. " rows)")
 S.settle()
 shoot("xray-chapter-appearances.png")
 S.closeAll()

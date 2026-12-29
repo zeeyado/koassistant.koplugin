@@ -1115,9 +1115,9 @@ TestRunner:test("the names under dated news stand apart from the last of them", 
     byName(X, "Mara Venn").lines[1] = { at = 45, text = "She rows." }
     byName(X, "The Crossing").lines[1] = { at = 45, text = "It burns." }
     local text = XrayParser.renderToMarkdown(XrayEntry.close(X), "Book", "45%")
-    ok(text:find("\n\n45%: She rows.\n\n*(Also known as: Mara)*\n\n*Connections: Old Venn (father), Tobin (friend)*\n", 1, true), text)
-    ok(text:find("Home.\n\n*References: Mara Venn, the mill*\n", 1, true), text)
-    ok(text:find("He is ill.\n*(Also known as: Venn)*\n*Connections: ", 1, true), "one that has none reads as ever: " .. text)
+    ok(text:find("\n\n45%: She rows.\n\n*(Other names: Mara)*\n\n*Connections: Old Venn (father), Tobin (friend)*\n", 1, true), text)
+    ok(text:find("Home.\n\n*Connections: Mara Venn, the mill*\n", 1, true), text)
+    ok(text:find("He is ill.\n*(Other names: Venn)*\n*Connections: ", 1, true), "one that has none reads as ever: " .. text)
 end)
 
 print(string.format("\n  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

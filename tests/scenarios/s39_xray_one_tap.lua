@@ -151,7 +151,7 @@ S.check(title():find("You're at 30%%") ~= nil, "which says where the reader is")
 S.check(S.texts()[2] == "View earlier version (20%)", "the version at their place stands under View: " .. tostring(S.texts()[2]))
 S.tap("Section X-Rays (1)…")
 S.check(row("^View \"The flood\"") ~= nil and row("^View Section X%-Rays %(1%)") ~= nil
-    and row("^Generate Section X%-Ray") ~= nil and row("^Generate for a section range") ~= nil,
+    and row("^Build Section X%-Ray") ~= nil and row("^Build for several sections") ~= nil,
     "and its Section X-Rays group: " .. table.concat(S.texts(), " | "))
 S.shot("popup_sections")
 S.tap("Back")
@@ -178,7 +178,7 @@ S.close()
 ui = S.open(makeBook("without", "The Ferry Ledger, none yet"))
 S.settle()
 tile()
-S.check(row("^Create X%-Ray") ~= nil and not xrayOnTop(), "a book with no X-Ray gets the popup: " .. table.concat(S.texts(), " | "))
+S.check(row("^Build X%-Ray") ~= nil and not xrayOnTop(), "a book with no X-Ray gets the popup: " .. table.concat(S.texts(), " | "))
 S.closeAll()
 tile(true)
 S.check(S.find("Open the X-Ray popup…") == nil, "and its long press names no popup")

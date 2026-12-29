@@ -329,6 +329,7 @@ local function checkPath(rest)
     end
 end
 
+local SENTENCE_WORDS = { With = true, In = true, Open = true, Under = true, Set = true, Try = true, There = true }
 local function checkPaths(where, text)
     local problems = {}
     local pos = 1
@@ -338,9 +339,11 @@ local function checkPaths(where, text)
         pos = e + 1
         local before = text:sub(math.max(1, s - 24), s - 1)
         -- "Book Settings", "Display Settings", "Quick Settings"...: a capitalized word
-        -- before "Settings" names another menu; "KOAssistant Settings" is this one
+        -- before "Settings" names another menu; "KOAssistant Settings" is this one, and
+        -- a sentence may begin right before it ("With Settings → ... on")
         local prev_word = before:match("([%w&']+)%s+$")
         local other_menu = prev_word and prev_word:match("^%u") and prev_word ~= "KOAssistant"
+            and not SENTENCE_WORDS[prev_word]
         if not other_menu then
             local line_no = select(2, text:sub(1, s):gsub("\n", "")) + 1
             local rest = text:sub(e + 1)

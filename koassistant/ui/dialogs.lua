@@ -7459,7 +7459,7 @@ if prune_book_text then
             local advice
             if is_incremental then
                 advice = xray_checkpoint_offer
-                    and _("This update reads the rest of the range in one request. \"Continue in checkpoints instead\" covers it in bounded steps, so each individual request stays small.")
+                    and _("This update reads all the text up to there in one request. \"Update in checkpoints instead\" reads it checkpoint by checkpoint, so that each request stays small.")
                     or nil
             elseif section_scoped then
                 advice = _("This section scope is still a large request. You can pick a smaller range, or use KOReader's Hidden Flows to exclude irrelevant content.")
@@ -7467,7 +7467,7 @@ if prune_book_text then
                 advice = _("You can focus on a specific section or section range instead, or use KOReader's Hidden Flows to exclude irrelevant content.")
             end
             if xray_checkpoint_offer and not is_incremental then
-                advice = advice .. " " .. _("\"Build in checkpoints\" reads the same text in bounded steps, so each individual request stays small.")
+                advice = advice .. " " .. _("An X-Ray built in checkpoints reads the text bit by bit, and each request stays small.")
             end
             if advice then
                 warning_title = warning_title .. "\n\n" .. advice
@@ -7485,7 +7485,7 @@ if prune_book_text then
             }}
             if xray_checkpoint_offer then
                 warning_buttons[#warning_buttons + 1] = {{
-                    text = is_incremental and _("Continue in checkpoints instead…")
+                    text = is_incremental and _("Update in checkpoints instead…")
                         or _("Build in checkpoints instead…"),
                     callback = function()
                         UIManager:close(warning_dialog)
@@ -7757,7 +7757,7 @@ if prune_book_text then
         local empty_title
         if for_xray then
             empty_title = at_start
-                and _("You're at the very beginning of this book, so there is no text before your position to make an X-Ray from yet.")
+                and _("You're at the very beginning of this book, so there is no text before your position to build an X-Ray from yet.")
                 or require("koassistant.xray.xray_rows").noTextWords("no_text", ui)
         else
             empty_title = at_start
@@ -7818,7 +7818,7 @@ if prune_book_text then
         if prompt and prompt.cache_as_xray and not trunc_section_scoped
                 and not message_data.incremental_book_text
                 and require("koassistant.xray.xray_auto").buildsCheckpoints(ui and ui.document) then
-            truncation_msg = truncation_msg .. " " .. _("\"Build in checkpoints\" reads the same text in bounded steps, so each individual request stays small.")
+            truncation_msg = truncation_msg .. " " .. _("An X-Ray built in checkpoints reads the text bit by bit, and each request stays small.")
         end
         local truncation_dialog
         local truncation_rows = {
@@ -12779,14 +12779,14 @@ local function carriedLookupHandled(ui, mdata, query, config, plugin,
         local rows = {}
         for i, s in ipairs(ex) do
             rows[i] = { name = s.stub.name, item = s.stub,
-                what = T(_("Carried from %1"), s.source_title or _("earlier books")),
+                what = T(_("From %1"), s.source_title or _("earlier books")),
                 open = function()
                     openCarriedStubDetail(ui, mdata, config, plugin, book_metadata, cw,
                         document_path, s.stub_idx, s.stub)
                 end }
         end
         require("koassistant.xray.xray_card").askWhich(
-            T(_("\"%1\" matches %2 carried entries"), query, #ex), rows, { text = _("Close") })
+            T(_("\"%1\" matches %2 entries from other books"), query, #ex), rows, { text = _("Close") })
         return true
     end
     if #XrayParser.searchLedger(mdata, query, { skip_description = true }) > 0 then
@@ -12884,10 +12884,10 @@ local function showPredecessorEntity(opts)
     if state == "live" then
         action_row[#action_row + 1] = { text = _("Already in this book's X-Ray"), enabled = false }
     elseif state == "carried" then
-        action_row[#action_row + 1] = { text = _("Already on this book's carried list"), enabled = false }
+        action_row[#action_row + 1] = { text = _("Already among this book's entries from other books"), enabled = false }
     elseif live_data then
         action_row[#action_row + 1] = {
-            text = _("Add to this book's carried list"),
+            text = _("Add to this book's entries from other books"),
             callback = function()
                 local XrayMerge = require("koassistant.xray.xray_merge")
                 local features = (opts.config and opts.config.features) or {}
@@ -12897,7 +12897,7 @@ local function showPredecessorEntity(opts)
                 if pred_entry and not XrayMerge.carryOk(pred_entry, features,
                         provider, hit.pred_file, opts.ui) then
                     UIManager:show(InfoMessage:new{
-                        text = T(_("This entry can't be carried over: the book it comes from, %1, has its text set to Never (Book Settings, Privacy)."),
+                        text = T(_("This entry can't be added: the book it comes from, %1, has its text set to Never (Book Settings, Privacy)."),
                             hit.pred_title or _("that book")),
                         timeout = 6,
                     })
@@ -12925,7 +12925,7 @@ local function showPredecessorEntity(opts)
                 ActionCache.clearRemovedStub(opts.document_path, hit.name)
                 local Notification = require("koassistant.ui.notice")
                 UIManager:show(Notification:new{
-                    text = T(_("Added to the carried list: %1"), hit.name),
+                    text = T(_("Added from another book: %1"), hit.name),
                 })
                 -- Land on the fresh carried entry when the caller threaded
                 -- book_metadata (the lookup paths); the card path just toasts
@@ -13020,7 +13020,7 @@ local function predGroupsMenu(opts, groups, title)
             local captured = ghit
             local match_label = captured.category_label or ""
             if captured.match_field == "alias" then
-                match_label = match_label .. " (" .. _("alias") .. ")"
+                match_label = match_label .. " (" .. _("other name") .. ")"
             end
             local row = XrayBrowser.resultRow({
                 name = captured.name, item = captured.item, category_key = captured.category_key,
@@ -13330,7 +13330,7 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
     local main_data = #q_trim > 2 and #q_trim <= 120 and mainLedgerData(document_path, nil, nil)
     if main_data then
         table.insert(items, {
-            text = T(_("Add \"%1\" as an alias…"), query),
+            text = T(_("Add \"%1\" as another name…"), query),
             bold = true,
             separator = true,
             callback = function()
@@ -13371,7 +13371,7 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
             local item_name = XrayParser.getItemName(result.item, result.category_key)
             local match_label = result.category_label
             if result.match_field == "alias" then
-                match_label = match_label .. " (" .. _("alias") .. ")"
+                match_label = match_label .. " (" .. _("other name") .. ")"
             elseif result.match_field == "description" then
                 match_label = match_label .. " (" .. _("desc.") .. ")"
             end
@@ -13498,14 +13498,14 @@ local function showAliasTargetPicker(ctx)
         if not ok then
             UIManager:show(InfoMessage:new{
                 text = err == "stale"
-                    and _("The carried list changed on disk. Reopen it and try again.")
-                    or _("Could not save the alias."),
+                    and _("The entries from other books changed on disk. Reopen the list and try again.")
+                    or _("The name could not be saved."),
                 timeout = 3,
             })
             return
         end
         UIManager:show(InfoMessage:new{
-            text = T(_("Added \"%1\" as alias of %2."), query, stub.name),
+            text = T(_("Added \"%1\" as another name of %2."), query, stub.name),
             timeout = 3,
         })
         if ctx.on_stub_committed then
@@ -13514,7 +13514,7 @@ local function showAliasTargetPicker(ctx)
     end
     if #alias_cats == 0 and not (main_ledger and #main_ledger > 0) then
         UIManager:show(InfoMessage:new{
-            text = _("This X-Ray has no entries an alias could be added to."),
+            text = _("This X-Ray has no entry the name could be added to."),
             timeout = 3,
         })
         return
@@ -13524,13 +13524,13 @@ local function showAliasTargetPicker(ctx)
         local target_name = XrayParser.getItemName(target_item, target_cat_key)
         if not target_name then return end
         if not ActionCache.addUserAlias(document_path, target_name, query, target_item) then
-            UIManager:show(InfoMessage:new{ text = _("Could not save the alias."), timeout = 3 })
+            UIManager:show(InfoMessage:new{ text = _("The name could not be saved."), timeout = 3 })
             return
         end
         -- Fold into the caller's parsed data so open views show it now
         XrayParser.mergeUserAliases(data, ActionCache.matchOverlay(document_path))
         UIManager:show(InfoMessage:new{
-            text = T(_("Added \"%1\" as alias of %2."), query, target_name),
+            text = T(_("Added \"%1\" as another name of %2."), query, target_name),
             timeout = 3,
         })
         if ctx.on_committed then
@@ -13584,7 +13584,7 @@ local function showAliasTargetPicker(ctx)
                     if hit then
                         local captured = stub
                         rows[#rows + 1] = { {
-                            text = captured.name .. "  ·  " .. T(_("Carried from %1"),
+                            text = captured.name .. "  ·  " .. T(_("From %1"),
                                 captured.source or _("earlier books")),
                             callback = function()
                                 UIManager:close(pd)
@@ -13607,7 +13607,7 @@ local function showAliasTargetPicker(ctx)
         end } }
         rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(pd) end } }
         pd = ButtonDialog:new{
-            title = T(_("Add \"%1\" as an alias of which entry?"), query),
+            title = T(_("Add \"%1\" as another name of which entry?"), query),
             buttons = rows,
         }
         UIManager:show(pd)
@@ -13637,7 +13637,7 @@ local function showAliasTargetPicker(ctx)
         end
         rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(pd) end } }
         pd = ButtonDialog:new{
-            title = T(_("Add \"%1\" as an alias of which entry?"), query),
+            title = T(_("Add \"%1\" as another name of which entry?"), query),
             buttons = rows,
         }
         UIManager:show(pd)
@@ -13655,7 +13655,7 @@ local function showAliasTargetPicker(ctx)
             if type(stub) == "table" and type(stub.name) == "string" then
                 local captured = stub
                 rows[#rows + 1] = { {
-                    text = captured.name .. "  ·  " .. T(_("Carried from %1"),
+                    text = captured.name .. "  ·  " .. T(_("From %1"),
                         captured.source or _("earlier books")),
                     callback = function()
                         UIManager:close(pd)
@@ -13683,7 +13683,7 @@ local function showAliasTargetPicker(ctx)
         end
         rows[#rows + 1] = nav
         pd = ButtonDialog:new{
-            title = T(_("Add \"%1\" as an alias of which entry?"), query)
+            title = T(_("Add \"%1\" as another name of which entry?"), query)
                 .. (total_pages > 1 and ("  (" .. page .. "/" .. total_pages .. ")") or ""),
             buttons = rows,
             -- A tap outside is Back (B360)
@@ -13730,7 +13730,7 @@ local function showAliasTargetPicker(ctx)
         end
         rows[#rows + 1] = nav
         pd = ButtonDialog:new{
-            title = T(_("Add \"%1\" as an alias of which entry?"), query)
+            title = T(_("Add \"%1\" as another name of which entry?"), query)
                 .. (total_pages > 1 and ("  (" .. page .. "/" .. total_pages .. ")") or ""),
             buttons = rows,
             tap_close_callback = function() show_category_pick() end,
@@ -13741,7 +13741,7 @@ local function showAliasTargetPicker(ctx)
     show_target_picker()
 end
 
--- The lookup's no-results dialog: message + "Add as alias of an entry…"
+-- The lookup's no-results dialog: message + "Add as another name of an entry…"
 -- (ref #63) — shared by the single-artifact seam AND the cross-section
 -- zero-hit (2026-09-01 device round: that seam was a bare InfoMessage, and
 -- on a book with section X-Rays it is the ONLY no-results surface the book
@@ -13785,7 +13785,7 @@ local function showLookupNoResults(opts)
             and ActionCache.getUserAliasesPath(opts.document_path)
     if alias_ok then
         nores_buttons[#nores_buttons + 1] =
-            { { text = _("Add as alias of an entry…"), callback = function()
+            { { text = _("Add as another name of an entry…"), callback = function()
                 UIManager:close(nores)
                 local on_stub, on_entry = aliasLandings(ui, data, cached, config, plugin,
                     book_metadata, best, cw, document_path)
@@ -13911,7 +13911,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
                 ui = ui, config = config, plugin = plugin,
                 book_metadata = book_metadata, cleanup_widgets = cleanup_widgets,
                 document_path = document_path, query = query,
-                msg = _("No X-Ray found for this book. Generate one first via the X-Ray action."),
+                msg = _("This book has no X-Ray yet. Build one first, with the X-Ray action."),
             }
             return
         end
@@ -13976,7 +13976,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
 
     if not best then
         UIManager:show(InfoMessage:new{
-            text = _("No X-Ray found for this book. Generate one first via the X-Ray action."),
+            text = _("This book has no X-Ray yet. Build one first, with the X-Ray action."),
             timeout = 4,
         })
         return
@@ -14019,7 +14019,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
 
     if not data then
         UIManager:show(InfoMessage:new{
-            text = _("Could not parse X-Ray data. Try regenerating the X-Ray."),
+            text = _("The X-Ray could not be read. Try to rebuild it."),
             timeout = 3,
         })
         return
@@ -14180,7 +14180,7 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
             for _idx, r in ipairs(require("koassistant.xray.xray_who").sorted(ui, document_path, data, holders)) do
                 if r.stub then
                     rows[#rows + 1] = { name = r.stub.name, item = r.stub,
-                        what = T(_("Carried from %1"), r.source_title or _("earlier books")),
+                        what = T(_("From %1"), r.source_title or _("earlier books")),
                         open = function()
                             openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
                                 carried_cw, document_path, r.stub_idx, r.stub)

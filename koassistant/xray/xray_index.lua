@@ -3,7 +3,7 @@ Per-book X-Ray name index (docs/xray_marks_freeze_plan.md, round 4): where
 every X-Ray name form occurs in the book, page by page, at one layout. One
 pass reads every page's text once and finds every form with the one text
 matcher (XrayParser.matchNormalize + _collectMatchSpans), in a background
-process niced below the reader; Chapter Appearances, the Mentions view and
+process niced below the reader; Mentions by Chapter, the Mentions view and
 the marks' spacing read the result instead of searching the whole book.
 
 Keyed by FORM (a normalized name or alias), not by X-Ray: the main X-Ray,
@@ -936,7 +936,7 @@ startPass = function()
     local child = function(pid, fd)
         if not pid or not fd then return end
         -- (a file that cannot be opened anew is not read while the reader turns
-        -- pages, B1069: Chapter Appearances and Mentions read it when they are asked for)
+        -- pages, B1069: Mentions and Mentions by Chapter read it when they are asked for)
         local own = FixedPage.ownFile(doc)
         local ok, res, heads
         if own then ok, res, heads = pcall(XrayIndex.scan, doc, missing, 1, total) end
@@ -1067,7 +1067,7 @@ function XrayIndex.ready(ui, forms)
     return nil
 end
 
---- Find these forms now (Chapter Appearances, Mentions and their mention
+--- Find these forms now (Mentions, Mentions by Chapter and their mention
 --- lists when the stored index is not ready). A span (a section's own
 --- pages) is read on its own and NOT stored (`layout.span` says which
 --- pages it covers): in process up to pagesInProcess, else in a
@@ -1105,7 +1105,7 @@ function XrayIndex.buildNow(ui, forms, opts)
         end
         UIManager:unschedule(startPass)
         foreground = file
-        local completed, res = beside(_("Finding the X-Ray names in this section… (tap to cancel)"),
+        local completed, res = beside(_("Finding the X-Ray's names in this section… (tap to cancel)"),
             forms, span[1], span[2])
         foreground = nil
         -- The whole book keeps coming in the background
@@ -1125,7 +1125,7 @@ function XrayIndex.buildNow(ui, forms, opts)
     UIManager:unschedule(startPass)
     local started = os.time()
     foreground = file
-    local completed, res = beside(_("Finding the X-Ray names in the book… (tap to cancel)"), missing, 1, total)
+    local completed, res = beside(_("Finding the X-Ray's names in the book… (tap to cancel)"), missing, 1, total)
     foreground = nil
     if not completed then
         -- Cancelled, or nothing ran: the background pass picks the forms up again later

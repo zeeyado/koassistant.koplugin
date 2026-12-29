@@ -352,7 +352,7 @@ TestRunner:test("a Section X-Ray's name already in use: the same ways back", fun
         while ui:top() do ui.UIManager:close(ui:top()) end
         generated, back = nil, 0
         reader:_showSectionXrayNameInput(KEYS, CHAPTER, nil, function() back = back + 1 end)
-        ui:tap("Generate")
+        ui:tap("Build")
     end
     name()
     TestRunner:assertEqual(asked(), "A Section X-Ray named 'Chapter 1: The Lamp' already exists. Replace it?", "the question")

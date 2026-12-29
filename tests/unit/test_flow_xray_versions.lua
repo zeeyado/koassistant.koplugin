@@ -203,7 +203,7 @@ print("  [A version's View]")
 
 -- The two cards: a checkpoint's and an archived version's
 local CARDS = {
-    { what = "a checkpoint", title = "Checkpoint: ", ahead = function(h) return h.ladder[3] end,
+    { what = "a checkpoint", title = "X-Ray version: ", ahead = function(h) return h.ladder[3] end,
         read = function(h) return h.ladder[2] end,
         card = function(h, v, opts) h.plugin:_showXrayLadderRungOptions(v, opts or OPTS) end },
     { what = "an archived version", title = "X-Ray version: ", ahead = function(h) return h.ring[1] end,
@@ -275,18 +275,18 @@ test("the browser the list was opened from closes when a version opens, not at t
 end)
 
 print("")
-print("  [A version's Install]")
+print("  [Switching to a version]")
 
-test("Install says how far it reaches past the reader, for an archived version as for a checkpoint", function()
+test("the switch says how far it reaches past the reader, for an archived version as for a checkpoint", function()
     for _idx, c in ipairs(CARDS) do
         for _i, closed in ipairs({ false, true }) do
             local h = book({ page = 28, closed = closed })
             c.card(h, c.ahead(h))
-            ui:tap("Install as current X-Ray (free)")
+            ui:tap("Switch to this version (free)")
             local title = tostring(ui:top().title)
             TestRunner:assertTrue(title:find("further than you have read (28%)", 1, true) ~= nil, title)
             TestRunner:assertTrue(title:find("stays on this version until you have read that far", 1, true) ~= nil, title)
-            ui:tap("Install")
+            ui:tap("Switch")
             TestRunner:assertTrue(#h.installed == 1 and h.installed[1] == c.ahead(h), c.what .. " is installed")
         end
     end
@@ -296,9 +296,9 @@ test("one the reader has read, or any with protection off, keeps the plain words
     for _idx, o in ipairs({ { page = 28 }, { page = 28, features = { spoiler_free_chat = false } } }) do
         local h = book(o)
         h.plugin:_showXrayCheckpointOptions(o.features and h.ring[1] or h.ring[2], OPTS)
-        ui:tap("Install as current X-Ray (free)")
+        ui:tap("Switch to this version (free)")
         local title = tostring(ui:top().title)
-        TestRunner:assertTrue(title:find("as your current X-Ray?", 1, true) ~= nil
+        TestRunner:assertTrue(title:find("The version you have now stays in the list.", 1, true) ~= nil
             and not title:find("further than you have read", 1, true), title)
     end
     -- a checkpoint the reader has reached installs without a question in the
@@ -306,12 +306,12 @@ test("one the reader has read, or any with protection off, keeps the plain words
     local h = book({ page = 40 })
     h.live = { progress_decimal = 0.2, timestamp = 400, result = "{}" }
     h.plugin:_showXrayLadderRungOptions(h.ladder[2], OPTS)
-    ui:tap("Install as current X-Ray (free)")
+    ui:tap("Switch to this version (free)")
     TestRunner:assertEqual(#h.installed, 1, "open: at once")
     h = book({ page = 40, closed = true })
     h.live = { progress_decimal = 0.2, timestamp = 400, result = "{}" }
     h.plugin:_showXrayLadderRungOptions(h.ladder[2], OPTS)
-    ui:tap("Install as current X-Ray (free)")
+    ui:tap("Switch to this version (free)")
     TestRunner:assertEqual(#h.installed, 0, "closed: it asks")
     TestRunner:assertTrue(not tostring(ui:top().title):find("further than you have read", 1, true))
 end)

@@ -4507,7 +4507,7 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
     end,
   } }
   rows[#rows + 1] = { {
-    text = _("Marking & lookup…"),
+    text = _("Underlined names & cards…"),
     callback = function()
       close()
       self_ref:_showXrayMarkingQuickSettings({ file = file, back = redraw })
@@ -8576,7 +8576,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             elseif reading_progress and reading_progress.formatted then
               da_amount = T(_("text from this book, up to your position (%1)"), reading_progress.formatted)
             else
-              da_amount = _("text from this book, up to your reading position")
+              da_amount = _("text from this book, up to your position")
             end
             local da_opts = {
               features = da_target.features, ui = self_ref.ui,
@@ -8927,7 +8927,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     -- rows (coverage step, then delivery step — one request / checkpoints /
     -- follow; §7.4 batch item 9 unified-creation design v1)
     table.insert(buttons, {{
-      text = _("Create X-Ray…"),
+      text = _("Build X-Ray…"),
       callback = function()
         UIManager:close(dialog)
         self_ref:_showXrayCreationChooser(action, action_id, on_update, opts)
@@ -9005,7 +9005,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         }})
       end
       -- Round 20b (maintainer): the Versions group holds VERSIONS only — the
-      -- from-nothing build lives in "Create X-Ray…". Only a PAUSED build keeps
+      -- from-nothing build lives in "Build X-Ray…". Only a PAUSED build keeps
       -- a top-level Resume row; with no rungs the group is empty and hides.
       -- Round 22b (D3 follow-up): a cancelled AUTO chain gets the explicit
       -- "paused" resume row — the in-session exit from the cancel suppression
@@ -9062,10 +9062,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         local posture_hint
         if cached_entry and cached_entry.result
             and (cached_entry.full_document or inst_dec >= 0.995) then
-          posture_hint = _("The installed X-Ray covers the whole book, so spoiler protection does not limit it")
+          posture_hint = _("This X-Ray covers the whole book, so spoiler protection does not limit it")
         elseif current_progress and inst_dec > (current_progress.decimal or 0) + 0.01
             and self.ui and self.ui.document and self.ui.document.file == sx_file then
-          posture_hint = T(_("The installed X-Ray reaches %1%, ahead of your reading position"),
+          posture_hint = T(_("This X-Ray reaches %1%, ahead of your position"),
             math.floor(inst_dec * 100 + 0.5))
         else
           posture_hint = _("Spoiler protection is on: checkpoints follow your position")
@@ -9209,7 +9209,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     end
     -- The cached-book authoring entry (round 23, item 30 — ONE surface): the
     -- dual-mode creation chooser, labeled by what it will actually do
-    -- ("Extend coverage…" on a usable base / "Rebuild X-Ray…" on a
+    -- ("Update to…" on a usable base / "Rebuild X-Ray…" on a
     -- foreign-lineage live — closing the old Extend dead end where
     -- complete-track/AI-knowledge books could only "Delete it first").
     -- Replaces round 21's lean Extend chooser AND the Build-remaining row.
@@ -9227,16 +9227,16 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         table.insert(buttons, br.resume)
       end
       -- B359: the authoring rows show beside a paused Resume too: a cancelled
-      -- automatic build hid Extend and Rebuild for the rest of the session
+      -- automatic build hid Update to and Rebuild for the rest of the session
       local a_mode, a_base = self:_xrayAuthoringMode(sx_file)
       if a_mode == "extend" and (a_base or 0) < 0.995 then
-        -- Spacing slice (build-shapes): the SPLIT entry — [Extend…] grows
+        -- Spacing slice (build-shapes): the SPLIT entry — [Update to…] grows
         -- forward from the base, [Rebuild…] opens the same form forced
         -- from-scratch. Before it, a mid-book incremental book had no
         -- whole-book from-scratch path at all (whole-book in extend mode
         -- is an update; only below-base picks rebuilt).
         table.insert(buttons, {
-          { text = _("Extend…"), callback = function()
+          { text = _("Update to…"), callback = function()
             UIManager:close(dialog)
             self_ref:_showXrayCreationChooser(action, action_id, on_update, opts)
           end },
@@ -9246,14 +9246,14 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
           end },
         })
       else
-        -- Fully covered incremental (100%): "Extend" would be a lie; the row
+        -- Fully covered incremental (100%): "Update to" would be a lie; the row
         -- reads "Rebuild X-Ray…" and the form's picks all rebuild from scratch.
         -- The 100% extend base rides the FORCED-rebuild form (2026-08-25):
         -- unforced, the position row gated on "position past the base" and
         -- vanished behind a complete X-Ray, so a short book at 34% could not
         -- rebuild to position without deleting first
         local a_label = (a_mode == "rebuild" or a_mode == "extend")
-          and _("Rebuild X-Ray…") or _("Create X-Ray…")
+          and _("Rebuild X-Ray…") or _("Build X-Ray…")
         table.insert(buttons, {{
           text = a_label,
           callback = function()
@@ -9342,10 +9342,10 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
         local posture_hint
         if cached_entry and cached_entry.result
             and (cached_entry.full_document or inst_dec >= 0.995) then
-          posture_hint = _("The installed X-Ray covers the whole book, so spoiler protection does not limit it")
+          posture_hint = _("This X-Ray covers the whole book, so spoiler protection does not limit it")
         elseif current_progress and inst_dec > (current_progress.decimal or 0) + 0.01
             and self.ui and self.ui.document and self.ui.document.file == sx_file then
-          posture_hint = T(_("The installed X-Ray reaches %1%, ahead of your reading position"),
+          posture_hint = T(_("This X-Ray reaches %1%, ahead of your position"),
             math.floor(inst_dec * 100 + 0.5))
         else
           posture_hint = _("Spoiler protection is on: checkpoints follow your position")
@@ -9825,12 +9825,12 @@ end
 function AskGPT:_showSectionRangePicker(action, run_variant, on_cancel, from_window)
   local self_ref = self
   self:_showSectionPicker(action, {
-    title = _("Section range: pick the first section"),
+    title = _("Several sections: pick the first one"),
     -- Back from the first pick: the popup that opened the range comes back
     on_cancel = on_cancel,
     on_select = function(first)
       self_ref:_showSectionPicker(action, {
-        title = _("Section range: pick the last section"),
+        title = _("Several sections: pick the last one"),
         on_cancel = function()
           -- Back one step: re-open the first pick, not abandon the flow
           self_ref:_showSectionRangePicker(action, run_variant, on_cancel, from_window)
@@ -9934,8 +9934,8 @@ end
 --- the scope/source RADIO idiom — both axes visible at once, rebuild-on-change
 --- with the top-anchor trick from _showUnifiedActionPopup; dispatch identical).
 --- State-aware: reading position, per-book auto posture, live checkpoint counts.
---- Round 23: DUAL-MODE — also the cached-branch authoring surface ("Extend
---- coverage…" / "Rebuild X-Ray…" rows). Extend plans FROM the disk base and
+--- Round 23: DUAL-MODE — also the cached-branch authoring surface ("Update
+--- to…" / "Rebuild X-Ray…" rows). Extend plans FROM the disk base and
 --- disables already-covered picks; rebuild archives the foreign-lineage live
 --- X-Ray (ring) and starts from scratch — closing the item-30 dead end where
 --- complete-track/AI-knowledge books could only "Delete it first".
@@ -9958,15 +9958,15 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
     -- File-browser entry: no live document, so only the one-request paths exist
     local fb_dialog
     fb_dialog = ButtonDialog:new{
-      title = _("Create X-Ray: how far should it cover?"),
+      title = _("Build X-Ray: how far should it go?"),
       buttons = {
-        {{ text = _("The whole book"), callback = function()
+        {{ text = _("Whole book"), callback = function()
           UIManager:close(fb_dialog)
           self_ref:_executeBookLevelActionDirect(action, action_id,
             { full_document = true, run_variant = opts and opts.run_variant,
               from_window = opts and opts.from_window })
         end }},
-        {{ text = _("Up to my reading position"), callback = function()
+        {{ text = _("Up to my position"), callback = function()
           UIManager:close(fb_dialog)
           on_update()
         end }},
@@ -10220,12 +10220,12 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
     local ActionCache = require("koassistant.artifacts.action_cache")
     local limit = ActionCache.checkpointLimitFromFeatures(features)
     local confirm_text = limit ~= 0
-      and _("Rebuild from scratch, replacing the current X-Ray? The current one is kept until the new one arrives, then archived under \"All versions\".")
-      or _("Rebuild from scratch, replacing the current X-Ray? The current one is kept until the new one arrives, then replaced. Version archiving is off, so it will be gone.")
+      and _("Rebuild this X-Ray? The one you have stays until the new one is there. It is then kept as an earlier version, under \"All versions\".")
+      or _("Rebuild this X-Ray? The one you have stays until the new one is there. It is then gone, because no earlier versions are kept.")
     local n_rungs = ActionCache.getXrayLadderCount(cc_file)
     if n_rungs > 0 then
       confirm_text = confirm_text .. "\n"
-        .. T(_("Its %1 checkpoints belong to the old version and are deleted when the new one is saved."), n_rungs)
+        .. T(_("Its %1 checkpoints belong to the version you have now and are deleted when the new one is there."), n_rungs)
     end
     UIManager:show(ConfirmBox:new{
       text = confirm_text,
@@ -10272,8 +10272,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       title = (force_rebuild or mode == "rebuild"
             or (mode == "extend" and (base_progress or 0) >= 0.995))
           and _("Rebuild X-Ray")
-        or mode == "extend" and _("Extend X-Ray")
-        or _("Create X-Ray"),
+        or mode == "extend" and _("Update X-Ray")
+        or _("Build X-Ray"),
       title_shrink_font_to_fit = true,
       -- No info icon here for now: what each way to build gives is under the
       -- picked row again, and help in a window's title bar waits for one
@@ -10301,7 +10301,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           and base_progress > installed_progress + 0.005 then
         -- "already built" spelled out (device: "checkpoints are built to X%"
         -- read as a general statement about how checkpoints work)
-        state_line = T(_("Your installed X-Ray covers to %1%. A checkpoint up to %2% is already built."),
+        state_line = T(_("Your X-Ray covers to %1%. The checkpoint at %2% is already built."),
           math.floor(installed_progress * 100 + 0.5),
           math.floor(base_progress * 100 + 0.5))
       else
@@ -10331,9 +10331,9 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
     end
 
     -- === Coverage ===
-    addLabel(_("Coverage"))
+    addLabel(_("How Far"))
     local cov_rows = {}
-    cov_rows[#cov_rows + 1] = { { text = _("The whole book"),
+    cov_rows[#cov_rows + 1] = { { text = _("Whole book"),
       provider = "whole", checked = cr.coverage == "whole" } }
     -- The row label rounds to the nearest percent, so gate on the rounded
     -- value too: a book displayed at "1%" must never show the row (0.015
@@ -10347,8 +10347,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
         or decimal > (pos_anchor or 0) + 0.01
       if force_rebuild or pos_is_update then
         cov_rows[#cov_rows + 1] = { { text = force_rebuild
-            and T(_("Up to my current position (%1), from scratch"), progress.formatted)
-            or T(_("Up to my current position (%1)"), progress.formatted),
+            and T(_("Up to my position (%1), rebuilt"), progress.formatted)
+            or T(_("Up to my position (%1)"), progress.formatted),
           provider = "position",
           checked = cr.coverage == "position" } }
       end
@@ -10360,10 +10360,10 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       if cr.coverage == "target" and cr.target then
         local pct = math.floor(cr.target * 100 + 0.5)
         if cr.target_page then
-          target_text = tgt_rebuild and T(_("Up to page %1 (%2%), from scratch"), cr.target_page, pct)
+          target_text = tgt_rebuild and T(_("Up to page %1 (%2%), rebuilt"), cr.target_page, pct)
             or T(_("Up to page %1 (%2%)"), cr.target_page, pct)
         else
-          target_text = tgt_rebuild and T(_("To the end of \"%1\" (%2%), from scratch"), cr.target_label or "?", pct)
+          target_text = tgt_rebuild and T(_("To the end of \"%1\" (%2%), rebuilt"), cr.target_label or "?", pct)
             or T(_("To the end of \"%1\" (%2%)"), cr.target_label or "?", pct)
         end
       else
@@ -10386,7 +10386,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           -- again is the natural way to change the target
           UIManager:close(current_dialog)
           self_ref:_showSectionPicker(action, {
-            title = _("Cover the book up to the end of…"),
+            title = _("Up to the end of which section?"),
             end_only = true,
             on_cancel = function() buildAndShow() end,
             on_select = function(entry)
@@ -10430,7 +10430,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
         or _("In one request, in background")
     elseif pick_rebuild and cr.coverage == "position" then
       -- From-scratch to position rides the deferred one-shot (background)
-      one_label = _("In one request, in background (from scratch)")
+      one_label = _("In one request, in background (rebuild)")
     elseif mode == "extend" and not pick_rebuild then
       one_label = cr.coverage == "whole" and _("In one request now (update to 100%)")
         or _("In one request now (update to your position)")
@@ -10463,8 +10463,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       -- still the ladder path, the count says so
       local shown = n_steps + (planIntroStep() and 1 or 0)
       del_rows[#del_rows + 1] = { { text = shown == 1
-          and _("In checkpoints, now (1 step)")
-          or T(_("In checkpoints, now (%1 steps)"), shown),
+          and _("In 1 checkpoint, now")
+          or T(_("In %1 checkpoints, now"), shown),
         provider = "checkpoints", checked = cr.delivery == "checkpoints" } }
     end
     if cr.coverage == "whole" or cr.coverage == "target" then
@@ -10714,8 +10714,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
         },
         {
           text = (mode == "rebuild" or pick_rebuild) and _("Rebuild")
-            or mode == "extend" and _("Extend")
-            or _("Create"),
+            or mode == "extend" and _("Update")
+            or _("Build"),
           -- Idle follow pick: nothing to start — the commit button is what
           -- disables (round 12; the row itself stays selectable and black)
           enabled = not (cr.delivery == "follow" and followIdle()),
@@ -11133,7 +11133,7 @@ function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel,
           end,
         },
         {
-          text = _("Generate"),
+          text = _("Build"),
           is_enter_default = true,
           callback = function()
             local label = input_dialog:getInputText()
@@ -11831,10 +11831,10 @@ function AskGPT:maybeOfferDedupAsk(file, opts)
     ActionCache.addDedupOfferedPairs(file, fresh)
     local text
     if #fresh == 1 then
-      text = T(_("The updated X-Ray may list the same entity twice: \"%1\" and \"%2\".\n\nReview the suggestion?"),
+      text = T(_("The updated X-Ray may have duplicates: \"%1\" and \"%2\".\n\nReview them?"),
         fresh[1][1], fresh[1][2])
     else
-      text = T(_("The updated X-Ray has %1 new possible duplicates (one entity under two names).\n\nReview them?"), #fresh)
+      text = T(_("The updated X-Ray has %1 new possible duplicates (two entries that are one).\n\nReview them?"), #fresh)
     end
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
@@ -11887,9 +11887,9 @@ function AskGPT:_xrayCheckpointLabel(cp)
   if cp.archived_at and cp.timestamp and cp.archived_at > cp.timestamp + 60 then
     local arel = formatRelativeTime(cp.archived_at)
     if os.date("%Y-%m-%d", cp.archived_at) == os.date("%Y-%m-%d") then
-      table.insert(parts, T(_("archived %1"), os.date("%H:%M", cp.archived_at)))
+      table.insert(parts, T(_("replaced %1"), os.date("%H:%M", cp.archived_at)))
     elseif arel ~= "" then
-      table.insert(parts, T(_("archived %1"), arel))
+      table.insert(parts, T(_("replaced %1"), arel))
     end
   end
   if #parts == 0 then
@@ -12022,9 +12022,9 @@ function AskGPT:_showXrayCheckpointList(opts)
   local ring_n = #ring
   for idx, e in ipairs(entries) do
     if idx == 1 and ring_n > 0 then
-      table.insert(buttons, {{ text = _("Archived versions:"), enabled = false }})
+      table.insert(buttons, {{ text = _("Earlier versions:"), enabled = false }})
     elseif idx == ring_n + 1 then
-      table.insert(buttons, {{ text = _("Prepared checkpoints:"), enabled = false }})
+      table.insert(buttons, {{ text = _("Checkpoints:"), enabled = false }})
     end
     local row_text = self:_xrayCheckpointLabel(e.cp)
     if e.is_rung then
@@ -12096,7 +12096,7 @@ function AskGPT:_showXrayCheckpointList(opts)
         local confirm
         if has_complete_rung and not live_complete then
           confirm = ButtonDialog:new{
-            title = T(_("Delete the %1 checkpoints? They include your complete version (100%), which is not installed as your current X-Ray; deleting now discards it."), #ladder),
+            title = T(_("Delete the %1 checkpoints? Your complete version (100%) is one of them, and it is not the X-Ray you have now: it would be gone."), #ladder),
             buttons = {
               {{
                 text = _("Switch to complete version first…"),
@@ -12128,7 +12128,7 @@ function AskGPT:_showXrayCheckpointList(opts)
               detail = detail .. " " .. _("It also removes the free \"Switch back to your position\" option.")
             end
           else
-            detail = _("The current X-Ray and archived previous versions are not affected.")
+            detail = _("The X-Ray you have now and its earlier versions stay.")
           end
           confirm = ButtonDialog:new{
             title = T(_("Delete all %1 checkpoints?"), #ladder) .. "\n" .. detail,
@@ -12171,20 +12171,20 @@ function AskGPT:_showXrayCheckpointList(opts)
       local hold, by_install = require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings)
       if hold then
         title = title .. "\n" .. (by_install
-          and _("You installed an older version, so the X-Ray follows your reading position, until you build a new version or install the newest one.")
-          or _("X-Ray follows your reading position (your choice). Installing the newest checkpoint switches back to newest-first."))
+          and _("You switched to an earlier version, so the X-Ray follows your position, until you build a new version or switch to the newest one.")
+          or _("The X-Ray follows your position (your choice). Switch to the newest version, and it always shows the newest again."))
       else
         title = title .. "\n" .. (p_reason == "type"
-          and T(_("Nothing to spoil (Type: %1): the newest checkpoint installs as soon as it is built."),
+          and T(_("Nothing to spoil (Type: %1): the X-Ray switches to the newest checkpoint as soon as it is built."),
             require("koassistant.books.work_type").label(p_type))
           or p_reason == "finished"
-          and _("Book finished: the newest checkpoint installs as soon as it is built.")
-          or _("Spoiler protection is off: the newest checkpoint installs as soon as it is built."))
+          and _("Book finished: the X-Ray switches to the newest checkpoint as soon as it is built.")
+          or _("Spoiler protection is off: the X-Ray switches to the newest checkpoint as soon as it is built."))
       end
     end
   end
   if mark_idx and current_progress then
-    title = title .. "\n" .. T(_("Reading position: %1"), current_progress.formatted)
+    title = title .. "\n" .. T(_("Your position: %1"), current_progress.formatted)
   end
   list_dialog = ButtonDialog:new{
     title = title,
@@ -12195,7 +12195,7 @@ end
 
 --- Open one version of a book's X-Ray, a checkpoint or an archived one,
 --- read-only: the View of both cards below. One that reaches past what the
---- reader may be shown (XrayRows.versionGate) asks first, as its Install does
+--- reader may be shown (XrayRows.versionGate) asks first, as its Switch does
 --- (B592); Cancel and a tap outside come back to the card.
 --- @param version table
 --- @param file string the book
@@ -12263,11 +12263,11 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
       and math.abs((tonumber(live.progress_decimal) or -1)
         - (tonumber(rung.progress_decimal) or -2)) < 1e-6
     if is_current then
-      table.insert(buttons, {{ text = _("Installed as your current X-Ray"), enabled = false }})
+      table.insert(buttons, {{ text = _("This is the X-Ray you have now"), enabled = false }})
     elseif XrayAuto.isInFlight() then
       -- Same rationale as the ring card's Restore: an in-flight background
       -- update would lose the race or clobber the result
-      table.insert(buttons, {{ text = _("Install (an X-Ray is being made)"), enabled = false }})
+      table.insert(buttons, {{ text = _("Switch to this version (an X-Ray is being built)"), enabled = false }})
     else
       local XrayRows = require("koassistant.xray.xray_rows")
       local place, protected = XrayRows.readerReach(file, self.ui, self.settings:readSetting("features"))
@@ -12304,22 +12304,22 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
           self_ref._file_dialog_row_cache = { file = nil, rows = nil }
           self_ref:_refreshXrayAutoState()
           UIManager:show(Notification:new{
-            text = T(_("Checkpoint installed (%1)"), label),
+            text = _("Switched to this version"),
             timeout = 2,
           })
           self_ref:_reopenLiveXrayAfterInstall(file, opts)
           -- §14: every install into live runs the pair-check (stamped once per pair)
           self_ref:_scheduleDedupAsk(file)
         else
-          UIManager:show(InfoMessage:new{ text = _("Install failed. This checkpoint is no longer on disk."), timeout = 3 })
+          UIManager:show(InfoMessage:new{ text = _("The switch failed. This version is no longer there."), timeout = 3 })
         end
       end
       table.insert(buttons, {{
-        text = _("Install as current X-Ray (free)"),
+        text = _("Switch to this version (free)"),
         callback = function()
           UIManager:close(card)
           if spoiler_confirm or not is_open or below_newest_full then
-            local generic_title = T(_("Install the checkpoint from %1 as your current X-Ray? Your current version stays in the version list."), label)
+            local generic_title = T(_("Switch to this version (%1)? The version you have now stays in the list."), label)
             if below_newest_full then
               generic_title = generic_title .. "\n" .. XrayRows.olderInstallNote()
             end
@@ -12330,12 +12330,12 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
               -- without this line the install reads as "checkpoints keep
               -- installing as I reach them"
               title = spoiler_confirm
-                and T(_("Install the checkpoint from %1? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray's menu can switch back to it."),
+                and T(_("Switch to this version (%1)? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. The version you have now is kept, and the X-Ray's menu can switch back to it."),
                   label, math.floor(place * 100 + 0.5))
                 or generic_title,
               buttons = {
                 {{
-                  text = _("Install"),
+                  text = _("Switch"),
                   callback = function()
                     UIManager:close(confirm)
                     doInstall()
@@ -12361,11 +12361,11 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
     end
   end
   table.insert(buttons, {{
-    text = _("Delete this checkpoint"),
+    text = _("Delete this version"),
     callback = function()
       UIManager:close(card)
       -- Deleting the rung that IS the installed X-Ray (same identity test as
-      -- the "Installed as your current X-Ray" row) removes only the list
+      -- the "This is the X-Ray you have now" row) removes only the list
       -- entry — the live copy stays. Say so, and offer the revert the user
       -- almost certainly wants (device finding 2026-08-05). Promote-then-
       -- remove order is load-bearing: while the rung still exists the
@@ -12399,18 +12399,18 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
         revert_rung = XrayAuto.pickPromotableRung(remaining, 0, pos,
           { ahead_ok = del_posture == "full" and not del_hold })
       end
-      local title_text = T(_("Delete the checkpoint from %1?"), label) .. "\n"
-        .. _("If automatic building needs this grid point again, it is rebuilt.")
+      local title_text = T(_("Delete this version (%1)?"), label) .. "\n"
+        .. _("If automatic building needs a checkpoint there again, it is built again.")
       if is_live then
         title_text = title_text .. "\n"
-          .. _("This checkpoint is currently installed as your X-Ray. Deleting it from the list alone keeps it installed.")
+          .. _("It is the X-Ray you have now. Deleted from the list only, it stays your X-Ray.")
       end
       local confirm
       local confirm_rows = {}
       if revert_rung then
         local revert_label = self_ref:_xrayCheckpointLabel(revert_rung)
         table.insert(confirm_rows, {{
-          text = T(_("Delete and go back to %1"), revert_label),
+          text = T(_("Delete and switch back to %1"), revert_label),
           callback = function()
             UIManager:close(confirm)
             local features = self_ref.settings:readSetting("features") or {}
@@ -12432,7 +12432,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
             self_ref._file_dialog_row_cache = { file = nil, rows = nil }
             self_ref:_refreshXrayAutoState()
             UIManager:show(Notification:new{
-              text = T(_("Checkpoint deleted, X-Ray back to %1"), revert_label),
+              text = _("Version deleted, X-Ray switched back"),
               timeout = 3,
             })
           end,
@@ -12447,7 +12447,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
           self_ref._file_dialog_row_cache = { file = nil, rows = nil }
           self_ref:_refreshXrayAutoState()
           UIManager:show(Notification:new{
-            text = T(_("Checkpoint deleted (%1)"), label),
+            text = _("Version deleted"),
             timeout = 2,
           })
         end,
@@ -12475,12 +12475,12 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
     end,
   }})
   card = ButtonDialog:new{
-    title = T(_("Checkpoint: %1"), label),
+    title = T(_("X-Ray version: %1"), label),
     buttons = buttons,
     tap_close_callback = function() self_ref:_showXrayCheckpointList(opts) end,
   }
   UIManager:show(card)
-  -- Install waits out an update in flight: redraws when that changes
+  -- Switch waits out an update in flight: redraws when that changes
   self:_trackLiveWindow(card, function()
     self_ref:_showXrayLadderRungOptions(rung, opts)
   end)
@@ -12512,13 +12512,13 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
   if XrayAuto.isInFlight() then
     -- Restoring under an in-flight background update would either lose the
     -- race at its completion or clobber its result — wait it out
-    table.insert(buttons, {{ text = _("Install (an X-Ray is being made)"), enabled = false }})
+    table.insert(buttons, {{ text = _("Switch to this version (an X-Ray is being built)"), enabled = false }})
   else
     -- Item 40: rung installs and ring restores are the same act (a pointer
     -- move) — one language across both cards. Mechanics stay move-semantics
     -- (the current version takes this ring slot).
     table.insert(buttons, {{
-      text = _("Install as current X-Ray (free)"),
+      text = _("Switch to this version (free)"),
       callback = function()
         UIManager:close(options_dialog)
         local confirm_dialog
@@ -12535,13 +12535,13 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
             > p + XrayAuto.LADDER_TOLERANCE
         confirm_dialog = ButtonDialog:new{
           title = protected and XrayRows.reachesPast(cp, place)
-            and T(_("Install the version from %1 as your current X-Ray? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version stays in the version list."),
+            and T(_("Switch to this version (%1)? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. The version you have now stays in the list."),
               label, math.floor(place * 100 + 0.5))
-            or T(_("Install the version from %1 as your current X-Ray? Your current version stays in the version list."), label)
+            or T(_("Switch to this version (%1)? The version you have now stays in the list."), label)
               .. (holds and "\n" .. XrayRows.olderInstallNote() or ""),
           buttons = {
             {{
-              text = _("Install"),
+              text = _("Switch"),
               callback = function()
                 UIManager:close(confirm_dialog)
                 local idx = self_ref:_findXrayCheckpointIndex(file, cp)
@@ -12555,12 +12555,12 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
                   -- Cache progress moved — resync the background pre-filter
                   self_ref:_refreshXrayAutoState()
                   UIManager:show(Notification:new{
-                    text = T(_("Version installed (%1)"), label),
+                    text = _("Switched to this version"),
                     timeout = 2,
                   })
                   self_ref:_reopenLiveXrayAfterInstall(file, opts)
                 else
-                  UIManager:show(InfoMessage:new{ text = _("Install failed. This version is no longer archived."), timeout = 3 })
+                  UIManager:show(InfoMessage:new{ text = _("The switch failed. This version is no longer there."), timeout = 3 })
                 end
               end,
             }},
@@ -12585,7 +12585,7 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
       UIManager:close(options_dialog)
       local confirm_dialog
       confirm_dialog = ButtonDialog:new{
-        title = T(_("Delete the X-Ray version from %1?"), label),
+        title = T(_("Delete this version (%1)?"), label),
         buttons = {
           {{
             text = _("Delete"),
@@ -12625,7 +12625,7 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
     tap_close_callback = function() self_ref:_showXrayCheckpointList(opts) end,
   }
   UIManager:show(options_dialog)
-  -- Install waits out an update in flight: redraws when that changes
+  -- Switch waits out an update in flight: redraws when that changes
   self:_trackLiveWindow(options_dialog, function()
     self_ref:_showXrayCheckpointOptions(cp, opts)
   end)
@@ -13783,7 +13783,7 @@ function AskGPT:_fireXrayAutoUpdate(opts)
       -- unasked (2026-10-20): the question writes on a private copy
       local da_feats = {}
       for k, v in pairs(cf) do da_feats[k] = v end
-      local update_amounts = { book_text = _("text from this book, up to your reading position") }
+      local update_amounts = { book_text = _("text from this book, up to your position") }
       require("koassistant.ui.data_access").withAccess(self, action, {
         features = da_feats, path = file, ui = self.ui,
         provider = opts.run_variant and opts.run_variant.provider
@@ -14062,7 +14062,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   end
   -- 50(f) revert: a FULL-posture promotion may have installed a version ahead
   -- of the reader (stamped posture_promoted). With spoiler protection back on,
-  -- or once the reader picked "Follow my reading position" with protection off
+  -- or once the reader picked "Follow my position" with protection off
   -- (the hold; B929: the pick changed which version came NEXT and left the one
   -- ahead in place), drop back to the reader's place: the checkpoint at or
   -- below it, before the first one the introduction (XrayAuto.rungAtPosition).
@@ -14130,9 +14130,9 @@ function AskGPT:_fireXrayLadderPromotion(opts)
       local pct = math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5)
       UIManager:show(Notification:new{
         text = rung.intro and _("Introductory X-Ray is ready (spoiler-free).")
-          or (posture_ahead and T(_("X-Ray updated to %1% (spoiler protection is off)"), pct)
+          or (posture_ahead and T(_("X-Ray switched to %1% (spoiler protection is off)"), pct)
             or (after_jump and T(_("X-Ray moved with you to %1%."), pct)
-              or T(_("X-Ray updated to %1% (checkpoint)"), pct))),
+              or T(_("X-Ray switched to the checkpoint at %1%"), pct))),
       })
     end
     -- Filing 08-17 §14 decided trigger: the dedup pair-check runs when rung
@@ -14242,14 +14242,14 @@ function AskGPT:_switchToCompleteXrayRung(opts)
     end
   end
   if not rung then
-    UIManager:show(InfoMessage:new{ text = _("The complete checkpoint is no longer available."), timeout = 3 })
+    UIManager:show(InfoMessage:new{ text = _("The complete version is no longer there."), timeout = 3 })
     return
   end
   local self_ref = self
   local confirm
   confirm = ButtonDialog:new{
-    title = _("Switch to the complete X-Ray (100%)?") .. "\n"
-      .. _("It covers the whole book, including everything ahead of your reading position. The current version is kept in the version list."),
+    title = _("Switch to the complete version (100%)?") .. "\n"
+      .. _("It covers the whole book, including everything ahead of your position. The version you have now stays in the list."),
     buttons = {
       {{
         text = _("Switch"),
@@ -14259,7 +14259,7 @@ function AskGPT:_switchToCompleteXrayRung(opts)
           local ok = ActionCache.promoteXrayLadderRung(file, rung,
               ActionCache.checkpointLimitFromFeatures(features), { manual = true })
           if not ok then
-            UIManager:show(InfoMessage:new{ text = _("Switch failed. The checkpoint could not be installed."), timeout = 3 })
+            UIManager:show(InfoMessage:new{ text = _("The switch failed. The X-Ray is as it was."), timeout = 3 })
             return
           end
           -- Device round 5: a deliberate switch to the newest releases the
@@ -14273,7 +14273,7 @@ function AskGPT:_switchToCompleteXrayRung(opts)
           -- the action popup and its version list the toast is the feedback
           self_ref:_reopenLiveXrayAfterInstall(file, opts)
           UIManager:show(InfoMessage:new{
-            text = _("Switched to the complete X-Ray. The checkpoints are kept; they can be safely deleted under \"All versions\", or kept for the free \"Switch back to your position\" option."),
+            text = _("Switched to the complete version. The checkpoints are kept: you can delete them under \"All versions\", or keep them for the free \"Switch back to your position\"."),
             timeout = 6,
           })
           -- §14: every install into live runs the pair-check (stamped once per pair)
@@ -14327,7 +14327,7 @@ function AskGPT:_switchBackToPositionRung(opts)
   -- ahead live (the whole point of the switch-back)
   local rung = XrayAuto.pickPromotableRung(ActionCache.getXrayLadder(file), 0, decimal)
   if not rung then
-    UIManager:show(InfoMessage:new{ text = _("No checkpoint at or below your position."), timeout = 3 })
+    UIManager:show(InfoMessage:new{ text = _("There is no version at or before your position."), timeout = 3 })
     return
   end
   local features = self.settings:readSetting("features") or {}
@@ -14356,7 +14356,7 @@ function AskGPT:_switchBackToPositionRung(opts)
     local self_ref = self
     self_ref:_scheduleDedupAsk(file)
   else
-    UIManager:show(InfoMessage:new{ text = _("Switch failed. The checkpoint could not be installed."), timeout = 3 })
+    UIManager:show(InfoMessage:new{ text = _("The switch failed. The X-Ray is as it was."), timeout = 3 })
   end
 end
 
@@ -14395,7 +14395,7 @@ function AskGPT:_installAheadXrayRung(opts)
     end
   end
   if not rung then
-    UIManager:show(InfoMessage:new{ text = _("No checkpoint is built ahead of your position."), timeout = 3 })
+    UIManager:show(InfoMessage:new{ text = _("No version is built ahead of your position."), timeout = 3 })
     return
   end
   local p = tonumber(rung.progress_decimal) or 0
@@ -14405,7 +14405,7 @@ function AskGPT:_installAheadXrayRung(opts)
     local ok = ActionCache.promoteXrayLadderRung(file, rung,
       ActionCache.checkpointLimitFromFeatures(features), { manual = true })
     if not ok then
-      UIManager:show(InfoMessage:new{ text = _("Install failed. This checkpoint is no longer on disk."), timeout = 3 })
+      UIManager:show(InfoMessage:new{ text = _("The switch failed. This version is no longer there."), timeout = 3 })
       return
     end
     if self_ref:_xrayPosture() == "full" then
@@ -14416,7 +14416,7 @@ function AskGPT:_installAheadXrayRung(opts)
     self_ref._file_dialog_row_cache = { file = nil, rows = nil }
     self_ref:_refreshXrayAutoState()
     UIManager:show(Notification:new{
-      text = T(_("Checkpoint installed (%1%)"), math.floor(p * 100 + 0.5)),
+      text = T(_("Switched to the version at %1%"), math.floor(p * 100 + 0.5)),
       timeout = 2,
     })
     self_ref:_reopenLiveXrayAfterInstall(file, opts)
@@ -14432,9 +14432,9 @@ function AskGPT:_installAheadXrayRung(opts)
     -- it. Said in those words (B870; the maintainer, 2026-12-08, of "Free
     -- checkpoint swaps pause until you read past it": "who is supposed to
     -- understand this").
-    text = T(_("Install the checkpoint to %1%? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version is kept, and the X-Ray's menu can switch back to it."),
+    text = T(_("Switch to the version at %1%? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. The version you have now is kept, and the X-Ray's menu can switch back to it."),
       math.floor(p * 100 + 0.5), math.floor(decimal * 100 + 0.5)),
-    ok_text = _("Install"),
+    ok_text = _("Switch"),
     ok_callback = doInstall,
   })
 end
@@ -14663,7 +14663,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
   if not chain_rebuild then
     if entry and entry.result and not live_ok_base and base_progress == nil then
       UIManager:show(InfoMessage:new{
-        text = _("This X-Ray can't build checkpoints (complete-track, AI-knowledge, or legacy format). Delete it first to build from scratch."),
+        text = _("This X-Ray can't build checkpoints (complete-track, AI-knowledge, or legacy format). Delete it first, then build a new one."),
         timeout = 5,
       })
       return
@@ -14765,8 +14765,8 @@ function AskGPT:_startXrayLadderBuild(build_opts)
       -- Honest about version archiving being off, as the foreground
       -- rebuild's confirm is: the line promised an archive either way
       state_line = ActionCache.checkpointLimitFromFeatures(features) ~= 0
-        and _("Replaces your current X-Ray from scratch. Nothing is touched until the first part of the new one arrives; the outgoing version is archived then.")
-        or _("Replaces your current X-Ray from scratch. Nothing is touched until the first part of the new one arrives; the outgoing version is replaced then: version archiving is off, so it will be gone.")
+        and _("Rebuilds your X-Ray from the beginning. The one you have stays until the first checkpoint of the new one is there. It is then kept as an earlier version.")
+        or _("Rebuilds your X-Ray from the beginning. The one you have stays until the first checkpoint of the new one is there. It is then gone, because no earlier versions are kept.")
       -- The foreground rebuild confirm names the checkpoint deletion; this
       -- path routes past that ConfirmBox, so it has to say it itself. A
       -- rebuild clears the whole prepared ladder, and only the installed
@@ -14775,14 +14775,14 @@ function AskGPT:_startXrayLadderBuild(build_opts)
       local n_rungs = ActionCache.getXrayLadderCount(file)
       if n_rungs > 0 then
         state_line = state_line .. " "
-          .. T(_("Its %1 checkpoints belong to the old version and are deleted then too."), n_rungs)
+          .. T(_("Its %1 checkpoints belong to the version you have now and are deleted then too."), n_rungs)
       end
     elseif one_shot then
       state_line = (base_progress or 0) > 0.005
-        and T(_("Extends your X-Ray from %1% to %2."), base_pct, goal_text or "100%")
+        and T(_("Updates your X-Ray from %1% to %2."), base_pct, goal_text or "100%")
         or T(_("Covers the book from the beginning to %1."), goal_text or "100%")
     elseif resume or (base_progress or 0) > 0.005 then
-      state_line = T(_("Continues from %1% to %2."), base_pct, goal_text or "100%")
+      state_line = T(_("Goes on from %1% to %2."), base_pct, goal_text or "100%")
     else
       state_line = goal_text
         and T(_("Covers the book from the beginning to %1."), goal_text)
@@ -14812,7 +14812,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
             #rungs, math.floor(spacing * 100 + 0.5))
       end
       if plan_intro then
-        plan_line = plan_line .. " " .. T(_("An introduction is generated first (%1 requests in total)."), steps)
+        plan_line = plan_line .. " " .. T(_("An introduction is built first (%1 requests in total)."), steps)
       end
       cost_line = _("One request after the other. You can keep reading, cancel at any time and resume later.")
       if require("koassistant.core.keep_awake").works() then
@@ -14839,7 +14839,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
       self_ref:_fireXrayLadderRung()
     end
     local buttons = {
-      {{ text = one_shot and _("Generate") or resume and _("Resume") or _("Build"),
+      {{ text = one_shot and _("Build") or resume and _("Resume") or _("Build"),
         callback = function() begin() end }},
       {{ text = _("Cancel"), callback = function() UIManager:close(confirm) end }},
     }
@@ -14848,7 +14848,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
         callback = function() begin(true) end }})
     end
     confirm = ButtonDialog:new{
-      title = (one_shot and _("Generate the X-Ray?")
+      title = (one_shot and _("Build the X-Ray?")
           or resume and _("Resume building X-Ray checkpoints?")
           or _("Build X-Ray checkpoints?"))
         .. "\n" .. state_line
@@ -14948,14 +14948,14 @@ function AskGPT:_fireXrayLadderRung()
       build.one_shot and build.run_variant and build.run_variant.provider or nil, build.data_once) then
     XrayAuto.endLadderBuild()
     UIManager:show(InfoMessage:new{ text = build.single_step
-        and _("The X-Ray was not generated: book text is no longer allowed for this book.")
+        and _("The X-Ray was not built: book text is no longer allowed for this book.")
       or _("Checkpoint build stopped: book text is no longer allowed for this book."), timeout = 3 })
     return
   end
   if not NetworkMgr:isWifiOn() then
     XrayAuto.endLadderBuild()
     UIManager:show(InfoMessage:new{ text = build.single_step
-        and _("The X-Ray was not generated: WiFi is off.")
+        and _("The X-Ray was not built: WiFi is off.")
       or _("Checkpoint build stopped: WiFi is off."), timeout = 3 })
     return
   end
@@ -15090,7 +15090,7 @@ function AskGPT:_fireXrayLadderRung()
   end
   -- Item 50(a): a one-step build is a background one-shot, not a chain
   local toast_text = build.single_step
-      and T(_("Generating X-Ray in the background (to %1%)…"),
+      and T(_("Building X-Ray in the background (to %1%)…"),
         math.floor(target * 100 + 0.5))
     or is_intro
       and T(_("X-Ray checkpoints: %1 of %2 (introduction)…"), step_no, build.total)
@@ -15121,7 +15121,7 @@ function AskGPT:_fireXrayLadderRung()
       if was_cancelled or cur.cancel_requested then
         XrayAuto.endLadderBuild()
         UIManager:show(Notification:new{ text = cur.single_step
-          and _("X-Ray generation cancelled.") or _("Checkpoint build cancelled.") })
+          and _("X-Ray build cancelled.") or _("Checkpoint build cancelled.") })
         return
       end
       -- The device slept mid-request (onSuspend): the step never ran. The
@@ -15160,7 +15160,7 @@ function AskGPT:_fireXrayLadderRung()
           if no_text then
             -- (the first request is still to come, and with it the question before a large one)
             if (cur.step or 1) == 1 then cur.size_checked = nil end
-            self_ref:_sayXrayBuildStep(T(_("No readable text in this part (to %1%). Reading on…"),
+            self_ref:_sayXrayBuildStep(T(_("No readable text up to %1%. Reading on…"),
               math.floor(target * 100 + 0.5)), cur.silent and features.xray_auto_notify ~= true)
           end
           logger.dbg("KOAssistant: ladder step", cur.step or cur.idx,
@@ -15191,7 +15191,7 @@ function AskGPT:_fireXrayLadderRung()
         if err_text == "size_warning_declined" then
           XrayAuto.endLadderBuild()
           UIManager:show(Notification:new{ text = cur.single_step
-            and _("X-Ray generation cancelled.") or _("Checkpoint build cancelled.") })
+            and _("X-Ray build cancelled.") or _("Checkpoint build cancelled.") })
           return
         end
         -- Follow-up 3: "In checkpoints instead" from the size warning — the
@@ -15217,7 +15217,7 @@ function AskGPT:_fireXrayLadderRung()
             rebuild = (cur.rebuild and not cur.rebuild_swapped) or nil }, cur)
           self_ref:_pauseXrayAutoAfterStop(file, "step_too_large")
           self_ref:_showXrayLadderStop(file,
-            T(_("Checkpoint build paused at %1 of %2: the next step is a large request."),
+            T(_("Checkpoint build paused at %1 of %2: the next checkpoint is a large request."),
               cur.step or cur.idx, cur.total))
           return
         end
@@ -15496,7 +15496,7 @@ end
 --- of a run that ended with nothing to open (cancelled, stopped, failed, its
 --- book closed). A run that ends well hands its task the X-Ray itself
 --- (_tellXrayBuildReady). An automatic build is not listed: it tells nothing
---- unless Notify on Background Activity is on.
+--- unless Show Notifications is on.
 function AskGPT:_scheduleXrayBuildTask()
   if self._xray_task_sync then return end
   local self_ref = self
@@ -15715,7 +15715,7 @@ function AskGPT:_xrayStopText(build, kind, err)
   if build.single_step and build.goes_on then
     text = reason and T(_("The X-Ray was not updated (%1)."), reason) or _("The X-Ray was not updated.")
   elseif build.single_step then
-    text = reason and T(_("The X-Ray was not generated (%1)."), reason) or _("The X-Ray was not generated.")
+    text = reason and T(_("The X-Ray was not built (%1)."), reason) or _("The X-Ray was not built.")
   else
     local at, total = build.step or build.idx, build.total
     text = reason and T(_("Checkpoint build stopped at %1 of %2 (%3)."), at, total, reason)
@@ -15838,7 +15838,7 @@ function AskGPT:_xrayStopReasonLabel(kind)
   if kind == "network" then return _("connection problem") end
   if kind == "bad_json" then return _("unusable response") end
   if kind == "empty_response" then return _("empty reply") end
-  if kind == "step_too_large" then return _("large step needs review") end
+  if kind == "step_too_large" then return _("large request needs review") end
   -- Audit B2b: the two verdicts the classifier gained. "too_large" is a
   -- deterministic refusal (a per-minute admission limit, or a context/output
   -- cap), never retried, and the label names no plan because a context or
@@ -15919,7 +15919,7 @@ function AskGPT:_cancelXrayLadderBuild()
   end
   UIManager:show(Notification:new{
     text = way_back and _("Build cancelled. Resume from the X-Ray's menu.")
-      or build and build.single_step and _("X-Ray generation cancelled.")
+      or build and build.single_step and _("X-Ray build cancelled.")
       or _("Checkpoint build cancelled."),
   })
 end
@@ -19473,7 +19473,7 @@ end
 --- current settings + book. Safe to call any time; no-ops without a reader.
 --- The pre-card exact-hit open: the xray_lookup action through the exact
 --- fast path (browser detail, natural back stack). Shared by the card's
---- "Full entry", the full-entry landing preference, and the resolver-miss
+--- tap for the entry's page, the landing preference "The entry's page", and the resolver-miss
 --- fallback. opts = { document_path } for lookup-book taps.
 function AskGPT:_openXrayEntityDirect(query, opts)
   local xaction = self.action_service
@@ -19504,7 +19504,7 @@ end
 --- (#120). `features.xray_card_landing == false` restores the
 --- straight-to-full-entry behavior — except upcoming entities, which keep
 --- the staged flow (the position-tier lookup cannot show them).
---- Effective Upcoming Entities toggle for a book: book override > global,
+--- Effective Names from Later Pages toggle for a book: book override > global,
 --- default ON (BookSettings.resolveXrayMarking .ahead). The three
 --- ahead-peek sites read this per call: the dict/highlight intercepts'
 --- matchAnyXrayExact include_ahead flag and the card resolver.
@@ -19630,7 +19630,7 @@ function AskGPT:openXrayCard(query, opts)
     end
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
-      text = T(_("This entry comes from the next checkpoint (to %1%), ahead of your reading position, and may contain spoilers.\n\nReveal the full entry?"),
+      text = T(_("This entry comes from the next checkpoint (to %1%), ahead of your position, and may contain spoilers.\n\nReveal the whole entry?"),
         math.floor((h.ahead_progress or 0) * 100 + 0.5)),
       ok_text = _("Reveal"),
       ok_callback = reveal,
@@ -19720,7 +19720,7 @@ function AskGPT:syncXrayMarks()
   end
 end
 
---- Slice-2 quick settings (X-Ray popup "Marking & lookup…"): SELF-REBUILDING
+--- Slice-2 quick settings (X-Ray popup "Underlined names & cards…"): SELF-REBUILDING
 --- — every change re-shows this dialog with fresh labels instead of dumping
 --- the reader back at the main popup (device 2026-08-14). Consolidation P2
 --- (2026-08-16): the four MARKING rows open the canonical two-layer pickers
@@ -19770,36 +19770,36 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
   end
   local buttons = {}
   table.insert(buttons, pickerRow(
-    T(_("Passive marking: %1 (%2)"),
+    T(_("Underline names: %1 (%2)"),
       marking.enabled and _("On") or _("Off"),
       scopeTag(BookSettings.KEY_XRAY_MARKING)), "enabled"))
   if marking.enabled then
     table.insert(buttons, pickerRow(
-      T(_("Density: %1 (%2)"),
+      T(_("How often to underline: %1 (%2)"),
         BookSettings.xrayMarkingDensityLabel(marking.density),
         scopeTag(BookSettings.KEY_XRAY_MARKING_DENSITY)), "density"))
     table.insert(buttons, pickerRow(
-      T(_("Mark: %1 (%2)"),
+      T(_("Names to underline: %1 (%2)"),
         BookSettings.xrayMarkingFamiliesLabel(marking.families),
         scopeTag(BookSettings.KEY_XRAY_MARKING_FAMILIES)), "families"))
     table.insert(buttons, pickerRow(
-      T(_("Tap marked words to open: %1 (%2)"),
+      T(_("Tap underlined names to open: %1 (%2)"),
         marking.tap and _("On") or _("Off"),
         scopeTag(BookSettings.KEY_XRAY_MARKING_TAP)), "tap"))
   end
-  -- Upcoming Entities (device round 3, maintainer: same pattern as the other
+  -- Names from Later Pages (device round 3, maintainer: same pattern as the other
   -- marking keys) — ahead-checkpoint entities in marking/lookup/cards (dash
   -- marks, identification only). Book override > global via the canonical
   -- picker like its siblings; outside the marking-gated group since lookup
   -- and cards consult it even with passive marking off.
   table.insert(buttons, pickerRow(
-    T(_("Upcoming entities: %1 (%2)"),
+    T(_("Names from later pages: %1 (%2)"),
       marking.ahead and _("On") or _("Off"),
       scopeTag(BookSettings.KEY_XRAY_AHEAD)), "ahead"))
   -- B269: what upcoming-entity cards show (sub-dial of the peek)
   if marking.ahead then
     table.insert(buttons, pickerRow(
-      T(_("Upcoming entity cards: %1 (%2)"),
+      T(_("Cards for later names: %1 (%2)"),
         BookSettings.xrayAheadCardLabel(marking.ahead_card),
         scopeTag(BookSettings.KEY_XRAY_AHEAD_CARD)), "ahead_card"))
   end
@@ -19808,7 +19808,7 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
   -- Round 5 (maintainer: "yes per book"): canonical two-layer picker like
   -- the marking rows; the gate resolves per call at both intercept sites.
   table.insert(buttons, pickerRow(
-    T(_("Matching selections open entries: %1 (%2)"),
+    T(_("Open X-Ray entry on text selection: %1 (%2)"),
       marking.intercept and _("On") or _("Off"),
       scopeTag(BookSettings.KEY_XRAY_INTERCEPT)), "intercept"))
   -- Point-4: the shared landing for every exact hit (mark taps AND matching
@@ -19816,7 +19816,7 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
   -- one three-way value (footnote panel / floating popup / full entry) over
   -- the global landing+style pair.
   table.insert(buttons, pickerRow(
-    T(_("Exact hits open: %1 (%2)"),
+    T(_("Open entries as: %1 (%2)"),
       BookSettings.xrayCardModeLabel(marking.card),
       scopeTag(BookSettings.KEY_XRAY_CARD)), "card"))
   -- B269: how much of an installed entry the card shows
@@ -19835,7 +19835,7 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
   end
   if ds and marking.has_override then
     table.insert(buttons, row(
-      _("Use global marking settings for this book"),
+      _("Follow global for all of these"),
       function()
         ds:delSetting(BookSettings.KEY_XRAY_MARKING)
         ds:delSetting(BookSettings.KEY_XRAY_MARKING_DENSITY)
@@ -19865,7 +19865,7 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
   -- (the index's own sources, xray_marks ensureIndex), so a book marked from
   -- its section X-Rays or its group's books is not a mystery. The upcoming
   -- checkpoint has its own row above.
-  local title = _("Marking & lookup")
+  local title = _("Underlined names & cards")
   local file = (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file)
   if file then
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -19889,7 +19889,7 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
       table.insert(sources, T(_("%1 other books in its group"), n_group))
     end
     if #sources > 0 then
-      title = title .. "\n" .. T(_("Marks and lookups use: %1"), table.concat(sources, ", "))
+      title = title .. "\n" .. T(_("The names come from: %1"), table.concat(sources, ", "))
     end
   end
   dialog = ButtonDialog:new{
@@ -20719,7 +20719,7 @@ function AskGPT:showXrayDefaultDepthPicker()
   BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global" })
 end
 
---- "Carried Entries" (#116, B393): where carried entries are listed by default
+--- "Entries from Other Books" (#116, B393): where carried entries are listed by default
 function AskGPT:showXrayDefaultCarriedPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayCarriedPicker({ plugin = self, ui = self.ui, target_override = "global" })

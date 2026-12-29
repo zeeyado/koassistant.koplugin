@@ -443,7 +443,7 @@ function ArtifactBrowser:showArtifactSelector(doc_path, doc_title, opts)
                     before_open = function() UIManager:close(selector) end,
                     -- Round 26 (device report: "the View/Install/Delete popup
                     -- stays open"): browsing the versions keeps the browser,
-                    -- an actual View/Install/Switch retires it, so it does not
+                    -- an actual View or Switch retires it, so it does not
                     -- stay up showing the pre-install state
                     close_browser = function()
                         if ab_menu then

@@ -134,15 +134,15 @@ print("  [Section X-Rays, one group for the popup and the browser's menu]")
 case("a book with none yet: the two ways to build one, and a label with no number", function()
     local p = plugin()
     local rows, label, title = sections(p)
-    TestRunner:assertEqual(texts(rows), "Generate Section X-Ray… | Generate for a section range…")
+    TestRunner:assertEqual(texts(rows), "Build Section X-Ray… | Build for several sections…")
     TestRunner:assertEqual(label, "Section X-Rays…")
     TestRunner:assertEqual(title, "Section X-Rays")
-    tap(rows, "Generate Section X-Ray…")
+    tap(rows, "Build Section X-Ray…")
     TestRunner:assertEqual(said(p), "pre, retire, picker for xray",
         "the menu closes, the X-Ray it was opened from goes, then the picker")
     p.picker.on_cancel()
     TestRunner:assertEqual(said(p), "back", "the picker's Cancel leads back")
-    tap(rows, "Generate for a section range…")
+    tap(rows, "Build for several sections…")
     TestRunner:assertEqual(said(p), "pre, retire, range for xray")
     p.range.on_cancel()
     TestRunner:assertEqual(said(p), "back")
@@ -156,7 +156,7 @@ case("sections there are: the ones the reader is in first, then the list, then n
         from_window = { state = {} } }
     local rows, label = sections(p, { opts = book, align = "left" })
     TestRunner:assertEqual(texts(rows),
-        "View \"Part Two\" (pp 40–80) | View Section X-Rays (3) | Generate Section X-Ray… | Generate for a section range…")
+        "View \"Part Two\" (pp 40–80) | View Section X-Rays (3) | Build Section X-Ray… | Build for several sections…")
     TestRunner:assertEqual(label, "Section X-Rays (3)…")
     TestRunner:assertEqual(rows[1][1].align, "left")
     tap(rows, "View \"Part Two\" (pp 40–80)")
@@ -174,10 +174,10 @@ case("sections there are: the ones the reader is in first, then the list, then n
     TestRunner:assertEqual(p.list_opts, own, "a surface with a list of its own opts")
     -- what the popup was opened with goes along to a build it starts
     said(p)
-    tap(rows, "Generate Section X-Ray…")
+    tap(rows, "Build Section X-Ray…")
     TestRunner:assertEqual(p.picker.run_variant, book.run_variant)
     TestRunner:assertEqual(p.picker.from_window, book.from_window)
-    tap(rows, "Generate for a section range…")
+    tap(rows, "Build for several sections…")
     TestRunner:assertEqual(p.range.run_variant, book.run_variant)
     TestRunner:assertEqual(p.range.from_window, book.from_window)
 end)
@@ -200,7 +200,7 @@ case("a book that is not open, one with no table of contents, and no book at all
     TestRunner:assertEqual(texts(sections(plugin({ closed = true }))), "View Section X-Rays (2)", "the list needs no open book")
     TestRunner:assertEqual(texts(sections(plugin({ open = OTHER }))), "View Section X-Rays (2)", "nor does another open one count")
     TestRunner:assertEqual(texts(sections(plugin({ no_toc = true }))),
-        "View \"Part Two\" | View Section X-Rays (2) | Generate Section X-Ray…",
+        "View \"Part Two\" | View Section X-Rays (2) | Build Section X-Ray…",
         "with no contents a new one is picked by its pages, which are a range already (B956)")
     TestRunner:assertEqual(texts(sections(plugin({ no_toc = true, pages = 1 }))), "View \"Part Two\" | View Section X-Rays (2)",
         "one page has no parts")
@@ -268,20 +268,20 @@ case("a checkpoint ready, one built ahead, and none", function()
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.2 }, 0.35), "You're at 35%.")
     store.ladder = { { progress_decimal = 0.2 }, { progress_decimal = 0.3 }, { progress_decimal = 0.4 } }
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.2 }, 0.35),
-        "You're at 35%. A checkpoint at 30% is ready to install now, free.")
+        "You're at 35%. The checkpoint at 30% is built: you can switch to it now, free.")
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.3 }, 0.35),
-        "You're at 35%. The next checkpoint (40%) is already built and installs when you reach it.")
+        "You're at 35%. The next checkpoint (40%) is built. The X-Ray switches to it when you reach it.")
     -- protection off: it is on its way, and never waits for the reader
     TestRunner:assertEqual(lines(plugin({ posture = "full" }), { progress_decimal = 0.4 }, 0.35), "You're at 35%.")
     store.ladder[4] = { progress_decimal = 0.5 }
     TestRunner:assertEqual(XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.4 },
         current_progress = at(0.35), rows = { next_ahead = 0.5, follows = false } })[1],
-        "You're at 35%. The next checkpoint (50%) is built and installs on the next page turn.")
+        "You're at 35%. The next checkpoint (50%) is built. The X-Ray switches to it on the next page turn.")
     -- nothing protected, and it waits all the same: the line says why (B1078)
     for _idx, held in ipairs({ "position", "installed" }) do
         TestRunner:assertEqual(XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.4 },
             current_progress = at(0.35), rows = { next_ahead = 0.5, follows = true, held = held } })[1],
-            "You're at 35%. The next checkpoint (50%) is already built and installs when you reach it: this X-Ray follows your position.")
+            "You're at 35%. The next checkpoint (50%) is built. The X-Ray switches to it when you reach it, because it follows your position.")
     end
 end)
 
@@ -289,7 +289,7 @@ case("a checkpoint still being built, and what is left out of that (B362)", func
     local p = plugin()
     XrayAuto.beginLadderBuild(FILE, { 0.4, 0.5 })
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.3 }, 0.35),
-        "You're at 35%. The next checkpoint (40%) is being built and installs when you reach it.")
+        "You're at 35%. The next checkpoint (40%) is being built. The X-Ray switches to it when you reach it.")
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.3 }, 0.45), "You're at 45%.",
         "one behind the reader installs at once: not named")
     TestRunner:assertEqual(lines(plugin({ posture = "full" }), { progress_decimal = 0.3 }, 0.35), "You're at 35%.",
@@ -300,7 +300,7 @@ case("a checkpoint still being built, and what is left out of that (B362)", func
         return XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.3 },
             current_progress = at(0.35), rows = { follows = true, held = held } })[1]
     end
-    local waits = "You're at 35%. The next checkpoint (40%) is being built and installs when you reach it."
+    local waits = "You're at 35%. The next checkpoint (40%) is being built. The X-Ray switches to it when you reach it."
     TestRunner:assertEqual(building("installed"), "You're at 35%.")
     TestRunner:assertEqual(building("installed", true), waits)
     TestRunner:assertEqual(building("position"), waits, "their own pick holds a build of theirs too")
@@ -324,9 +324,9 @@ case("the last background update that failed is said once, with its reason where
     local p = plugin()
     XrayAuto.recordFailure(FILE, "Cannot connect: host or service not provided")
     local out = lines(p, { progress_decimal = 1.0, full_document = true }, 0.35)
-    TestRunner:assertTrue(out:find("^Last auto%-update failed") ~= nil, out)
+    TestRunner:assertTrue(out:find("^The last automatic update failed") ~= nil, out)
     p._xrayStopReasonLabel = function() return nil end
-    TestRunner:assertEqual(lines(p, { progress_decimal = 1.0, full_document = true }, 0.35), "Last auto-update failed")
+    TestRunner:assertEqual(lines(p, { progress_decimal = 1.0, full_document = true }, 0.35), "The last automatic update failed")
 end)
 
 print("")
@@ -352,8 +352,8 @@ case("the finished whole-book version has one row, and a checkpoint before it ha
     end
     TestRunner:assertEqual(ahead(0.3, 1), "Switch to complete version (100%), instant")
     TestRunner:assertEqual(ahead(0.3, 0.6, 1),
-        "Switch to complete version (100%), instant | Install checkpoint to 60% (ahead), instant")
-    TestRunner:assertEqual(ahead(0.3, 0.6), "Install checkpoint to 60% (ahead), instant")
+        "Switch to complete version (100%), instant | Switch to version at 60% (ahead), instant")
+    TestRunner:assertEqual(ahead(0.3, 0.6), "Switch to version at 60% (ahead), instant")
 end)
 
 case("the question before a delete: one reads as one, and the installed version is no checkpoint of its own", function()
@@ -380,17 +380,17 @@ case("the question before a delete: one reads as one, and the installed version 
     kept(1) prepared(1)
     local choice = XrayRows.deleteChoice(FILE)
     TestRunner:assertEqual(said_of(choice), "Archive or delete this X-Ray? Archiving removes the live X-Ray but keeps its "
-        .. "saved version reachable under \"Archived X-Ray Versions\" in View Artifacts.")
+        .. "earlier version reachable under \"Archived X-Ray Versions\" in View Artifacts.")
     TestRunner:assertEqual(choice.keep_text .. " | " .. choice.drop_text,
         "Archive X-Ray (keep 1 version) | Delete X-Ray and 1 version")
     kept(2) prepared(2)
     choice = XrayRows.deleteChoice(FILE)
-    TestRunner:assertTrue(choice.title:find("keeps its 2 saved versions reachable", 1, true) ~= nil
-        and choice.title:find("\nIts prepared checkpoint is deleted either way.", 1, true) ~= nil, choice.title)
+    TestRunner:assertTrue(choice.title:find("keeps its 2 earlier versions reachable", 1, true) ~= nil
+        and choice.title:find("\nIts checkpoint is deleted either way.", 1, true) ~= nil, choice.title)
     TestRunner:assertEqual(choice.keep_text .. " | " .. choice.drop_text,
         "Archive X-Ray (keep 2 versions) | Delete X-Ray and 2 versions")
     prepared(4)
-    TestRunner:assertTrue(XrayRows.deleteChoice(FILE).title:find("\nIts 3 prepared checkpoints are deleted either way.", 1, true) ~= nil)
+    TestRunner:assertTrue(XrayRows.deleteChoice(FILE).title:find("\nIts 3 checkpoints are deleted either way.", 1, true) ~= nil)
 end)
 
 local function source(name)
@@ -419,7 +419,7 @@ TestRunner:test("the popup and the browser's menu place these rows and spell non
         for call, n in pairs(wanted) do
             TestRunner:assertEqual(count(src, call), n, name .. ": " .. call)
         end
-        for _idx, label in ipairs({ "Generate Section X-Ray…", "Generate for a section range…",
+        for _idx, label in ipairs({ "Build Section X-Ray…", "Build for several sections…",
             "View earlier version", "You're at %1", "AI merge section X-Rays (%1)…" }) do
             TestRunner:assertEqual(count(src, "_(\"" .. label), 0, name .. " spells " .. label)
         end

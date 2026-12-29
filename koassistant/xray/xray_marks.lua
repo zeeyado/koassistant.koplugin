@@ -371,7 +371,7 @@ local function ensureIndex(plugin, pageno)
     -- live artifact joins the index, so entities that first appear past the
     -- installed coverage get marked (and card-identified) when the reader
     -- meets them. Full entries wait behind the card's confirm (the card router).
-    -- P5: the Upcoming Entities setting stands the peek down (default on);
+    -- P5: the Names from Later Pages setting stands the peek down (default on);
     -- with it off the key drops its "|ahead:" part, so a flip rebuilds the
     -- index on the next sync/scan by itself. Round 3: book override > global
     -- via the marking resolver, like the other marking keys.
@@ -533,7 +533,7 @@ local function ensureIndex(plugin, pageno)
   local _auto, auto_sig = ActionCache.autoCaps(st.file)
   st.auto_sig = auto_sig
   forgetPages()
-  -- The per-book name index behind the spacing (and Chapter Appearances):
+  -- The per-book name index behind the spacing (and Mentions by Chapter):
   -- every form of every marked entity, found in the background
   if st.entities and plugin.ui then
     local forms, seen_f = {}, {}
@@ -1269,8 +1269,8 @@ end
 --- capitals, an entry merged or deleted, a write): the index reloads and the
 --- page scans again, the marks drawn staying until the new ones land (one
 --- repaint, no blink). Nothing while the marks are off: sync's teardown
---- would stop the name index's background pass, which Mentions and Chapter
---- Appearances may have queued.
+--- would stop the name index's background pass, which Mentions and Mentions
+--- by Chapter may have queued.
 function XrayMarks.refresh(plugin)
   local ui = plugin and plugin.ui
   if not (st and ui and ui.document and (ui.rolling or ui.paging) and ui.document.file == st.file) then return end
@@ -1300,8 +1300,8 @@ function XrayMarks.sync(plugin)
       and ui and ui.document and (ui.rolling or ui.paging) and ui.view
   if not eligible then
     -- the marks stand down (a search, a settings row): the name index's
-    -- background pass is the book's and goes on, the Mentions and Chapter
-    -- Appearances views read it (the sweep of 2026-11-06)
+    -- background pass is the book's and goes on, the Mentions and Mentions
+    -- by Chapter views read it (the sweep of 2026-11-06)
     XrayMarks.teardown(plugin, { keep_index = true })
     return
   end
@@ -1340,8 +1340,8 @@ function XrayMarks.sync(plugin)
   end
   -- Settings may have changed what the index feeds on — force a re-pick.
   -- st.stamps too (P5 device round): the sections + ahead-rung snapshot only
-  -- refreshes when file stamps change, so a flip of the Upcoming Entities
-  -- setting kept the STALE st.ahead until the book was reopened.
+  -- refreshes when file stamps change, so a flip of Names from Later Pages
+  -- kept the STALE st.ahead until the book was reopened.
   st.artifact_key = nil
   st.stamps = nil
 

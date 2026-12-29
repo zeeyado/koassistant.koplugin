@@ -1546,7 +1546,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
             end
         end
         return pct and T(_("text from this book, up to your position (%1)"), pct)
-            or _("text from this book, up to your reading position")
+            or _("text from this book, up to your position")
     end
     if cf._section_scope and cf._section_scope.label then
         amounts.book_text = T(_("the text of \"%1\" from this book"), cf._section_scope.label)

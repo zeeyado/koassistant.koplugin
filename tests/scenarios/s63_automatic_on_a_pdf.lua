@@ -188,9 +188,9 @@ local function quiet() return waiting == nil and XrayAuto.ladderBuild() == nil a
 open(ferry)
 readTo(8)
 popup()
-S.tap("Create X-Ray…")
+S.tap("Build X-Ray…")
 S.shot("form")
-S.tap("Create") -- (as I read is what a long book under spoiler protection starts with)
+S.tap("Build") -- (as I read is what a long book under spoiler protection starts with)
 S.check(says("Automatic X-Ray on: background requests build checkpoints up to your position, plus one ahead.")
     and says("Requests needed now: 2.") and says("Start now?"), "the one question: " .. title())
 S.shot("question")
@@ -312,7 +312,7 @@ do -- what is told on the way
 end
 S.check(#sent == 2 and pagesIn(sent[2]) == "37-48", "pages 25 to 36 hold no text: the next request reads " .. pagesIn(sent[2]))
 S.note("said: " .. table.concat(said, " | "))
-S.check(table.concat(said, " | "):find("No readable text in this part (to 60%). Reading on…", 1, true) ~= nil,
+S.check(table.concat(said, " | "):find("No readable text up to 60%. Reading on…", 1, true) ~= nil,
     "one line says so where the reader wants to be told")
 answer()
 S.check(quiet() and built() == "24 48", "the checkpoint after it is at page 48: " .. built())
@@ -336,8 +336,8 @@ S.close()
 open(scan)
 readTo(14)
 popup()
-S.tap("Create X-Ray…")
-S.tap("Create")
+S.tap("Build X-Ray…")
+S.tap("Build")
 S.tap("Start")
 S.settle(6)
 S.check(#sent == 0 and XrayAuto.ladderBuild() == nil and says("No readable text was found in these pages."),

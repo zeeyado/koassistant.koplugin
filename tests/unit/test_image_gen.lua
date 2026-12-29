@@ -8513,7 +8513,7 @@ local function runAll()
                 TestRunner:assertEquals(#cap.writers, 0, "nothing sent before the answer")
                 local q = cap.shown[#cap.shown]
                 TestRunner:assert(q.title:find("Look in pictures will send to Anthropic:", 1, true), q.title)
-                TestRunner:assert(q.title:find("this entry's description from the book's X-Ray (made from its text)", 1, true), q.title)
+                TestRunner:assert(q.title:find("this entry's description from the book's X-Ray (built from its text)", 1, true), q.title)
                 TestRunner:assert(not table.concat(cap.texts(), " | "):find("Continue without", 1, true),
                     "the description is the request: nothing to go on without")
                 cap.tap("Cancel")
@@ -8585,7 +8585,7 @@ local function runAll()
             withLookRequest({ writer = function() return "A wiry man." end }, function(cap, book)
                 askFor(book, {}, from)
                 local q = cap.shown[#cap.shown]
-                TestRunner:assert(q.title:find("this picture's prompt and this entry's description from the book's X-Ray (made from the book's text)",
+                TestRunner:assert(q.title:find("this picture's prompt and this entry's description from the book's X-Ray (built from the book's text)",
                     1, true), q.title)
             end)
         end)
@@ -9961,8 +9961,8 @@ local function runAll()
                 withXray(book, function()
                     withTransport({ respond = drawing }, function(cap)
                         ask{ book = book, text = "Gil Rook in the yard", opts = searchOpts(book, { picked = { "Gil Rook" } }) }
-                        TestRunner:assert(title(cap):find("• the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text)\n"
-                            .. "• the X-Ray descriptions of Gil Rook (made from the book's text)", 1, true), title(cap))
+                        TestRunner:assert(title(cap):find("• the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (built from its text)\n"
+                            .. "• the X-Ray descriptions of Gil Rook (built from the book's text)", 1, true), title(cap))
                     end)
                     -- a list made by hand: the text adds nobody to it, and the question says no more than that
                     withTransport({ respond = drawing }, function(cap)

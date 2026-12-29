@@ -98,7 +98,7 @@ function GroupSettings.keyLabel(key, host)
         [BS.KEY_XRAY_STATUS] = _("New X-Ray Current State"),
         [BS.KEY_XRAY_DEPTH] = _("New X-Ray depth"),
         [BS.KEY_XRAY_TYPE] = _("New X-Ray type"),
-        [BS.KEY_XRAY_CARRIED] = _("Carried entries"),
+        [BS.KEY_XRAY_CARRIED] = _("Entries from other books"),
         [BS.KEY_XRAY_SPACING] = _("Checkpoint spacing"),
         [BS.KEY_RESPONSE_LANG] = _("AI response language"),
         [BS.KEY_TRANSLATION_LANG] = _("Translation language"),
@@ -898,7 +898,7 @@ function GroupSettings.show(opts)
     end
     -- #116 (B393): a series that is one continuous story lists the carried
     -- entries inside the categories for every member
-    row(T(_("Carried entries: %1"), value(BS.KEY_XRAY_CARRIED)), picker(BS.showXrayCarriedPicker))
+    row(T(_("Entries from other books: %1"), value(BS.KEY_XRAY_CARRIED)), picker(BS.showXrayCarriedPicker))
     end
     if on_main then
     local langs = 0

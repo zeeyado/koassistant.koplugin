@@ -235,7 +235,7 @@ function XrayCard.askWhichOf(hit, open)
     local rows = {}
     for i, h in ipairs(hit.choices) do
         rows[i] = { name = h.name, item = h.item,
-            what = h.source == "carried" and T(_("Carried from %1"), h.source_title or _("earlier books"))
+            what = h.source == "carried" and T(_("From %1"), h.source_title or _("earlier books"))
                 or tostring(h.category_label or h.category_key),
             open = function() open(h) end }
     end
@@ -341,7 +341,7 @@ function XrayCard.matchLine(item, name, holds, lines, before)
     return XrayCard.listLine(item, name, lines)
 end
 
---- The card's body at "Full entry": the entry as its own page words it
+--- The card's body at "Whole entry": the entry as its own page words it
 --- (XrayParser.formatItemDetail: the description, details, evidence,
 --- significance, what other books add), without the name line the card's head
 --- already carries and without its other names and its connections (the card
@@ -365,16 +365,6 @@ local function fullBody(hit)
     return plain
 end
 XrayCard._fullBody = fullBody
-
--- What a tap on the card leads to, said under its text. A card that shows
--- the first sentence leads to the full entry; one that is set to show the
--- whole entry already has (B868; the maintainer, 2026-12-08: "tap to reveal
--- full shouldn't be there when it is literally the full one"): its tap opens
--- the entry's page, where its buttons are.
-local function tapHint(opts)
-    if opts and opts.card_length == "full" then return _("Tap for the entry's page") end
-    return _("Tap for the full entry")
-end
 
 --- What a card shows of an entry at or behind the reader: its first sentence,
 --- or the whole entry when the card is set to it.
@@ -494,7 +484,7 @@ local function carriedLine(hit)
         and type(hit.source_title) == "string" and hit.source_title ~= "" then
         local line
         if hit.source == "carried" or hit.pred_stub then
-            line = T(_("Carried from %1"), hit.source_title)
+            line = T(_("From %1"), hit.source_title)
         elseif hit.direction == "later" then
             -- S4: a later volume's entry, reachable only while this book is
             -- not under spoiler protection — name the direction
@@ -619,11 +609,11 @@ local function cardContent(hit, opts, fit)
         local stage = opts.stage or (opts.ahead_card == "entry" and "sentence" or "name")
         if hit.far or stage == "name" then
             return { name = name, kind = kindLabel(hit, true), line = aheadLine(hit), warn = true, body = "",
-                hint = hit.far and _("Tap for the full entry") or _("Tap to show a one-line description"),
+                hint = hit.far and _("Tap for the entry's page") or _("Tap to show a one-line description"),
                 next_stage = hit.far and "entry" or "sentence" }
         end
         return { name = name, kind = kindLabel(hit), role = roleLine(hit, opts), line = aheadLine(hit), warn = true,
-            body = whoSentence(hit.item), hint = _("Tap for the full entry") }
+            body = whoSentence(hit.item), hint = _("Tap for the entry's page") }
     end
     -- An entry the reader has met; `line` = where it comes from
     local function known(line)
@@ -635,7 +625,7 @@ local function cardContent(hit, opts, fit)
         end
         return { name = hit.name or "", kind = kind, beside = beside, role = roleLine(hit, opts), line = line,
             names = namesFor(hit, opts), also_under = otherListings(hit), body = bodyFor(hit, opts),
-            connections = connections, hint = tapHint(opts) }
+            connections = connections, hint = _("Tap for the entry's page") }
     end
     if hit.source == "carried" then
         -- Carried stub (S1): known identity from an earlier book — the
@@ -1065,7 +1055,7 @@ function XrayCard.resolve(file, query, opts)
     end
     -- One probe for the ahead rung, shared by the final peek tier and the
     -- Q6 hint on carried/predecessor hits ("Also in the next checkpoint").
-    -- Respects the Upcoming Entities toggle and needs a position (B269).
+    -- Respects Names from Later Pages and needs a position (B269).
     local function aheadProbe()
         if opts and opts.include_ahead == false then return nil end
         local rung = require("koassistant.xray.xray_auto").pickAheadRung(
@@ -1112,8 +1102,8 @@ function XrayCard.resolve(file, query, opts)
             end
         end
     end
-    -- The identification peek (P5: stood down when the Upcoming Entities
-    -- setting is off; B269: the one rung covering the reader's stretch)
+    -- The identification peek (P5: stood down when Names from Later Pages
+    -- is off; B269: the one rung covering the reader's stretch)
     local r, rp = aheadProbe()
     if r then
         local hit = makeHit(r, query, "ahead", rp)
@@ -1318,7 +1308,7 @@ local function cardMenu(hit, opts, c)
         local BookSettings = require("koassistant.books.book_settings")
         local ahead = hit.source == "ahead"
         return { { {
-            text = (ahead and T(_("Upcoming Entity Cards: %1"), BookSettings.xrayAheadCardLabel(opts.ahead_card))
+            text = (ahead and T(_("Cards for Later Names: %1"), BookSettings.xrayAheadCardLabel(opts.ahead_card))
                 or T(_("Card Shows: %1"), BookSettings.xrayCardLengthLabel(opts.card_length))) .. " ▾",
             callback = function()
                 BookSettings.showXrayMarkingPicker({ plugin = opts.plugin, ui = opts.ui,
@@ -1645,7 +1635,7 @@ function XrayCard.show(hit, opts)
 end
 
 --- What a tap on a name opens, as the reader set it for this book or for all
---- (Exact hits open): the card in its style, or at once what a tap on the card
+--- (Open Entries As): the card in its style, or at once what a tap on the card
 --- opens (`on_full`).
 --- @param hit table
 --- @param opts table show's; the reader's settings are filled in here (style,

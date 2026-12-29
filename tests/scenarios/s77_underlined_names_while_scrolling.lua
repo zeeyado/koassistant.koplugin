@@ -6,7 +6,7 @@ where KOReader shows them at that moment. The book here is invented. Where each 
 KOReader's own search, once, and of the engine at every look; what is underlined is read from the plugin's
 places and from the dots on the screen itself.
 
-  1. The whole book, a screen at a time: in page view (as before) and in the continuous view.
+  1. Whole book, a screen at a time: in page view (as before) and in the continuous view.
   2. With the finger, down and up: what was read is not read again; at the foot of the screen; the page after
      the ones in view is looked at ahead.
   3. The two views in turn on one page; larger letters; a tap on a name.
@@ -159,7 +159,7 @@ local function indexIn(name)
     end, 30)
 end
 
--- ── 1. The whole book, a screen at a time ───────────────────────────────────
+-- ── 1. Whole book, a screen at a time ───────────────────────────────────
 local function wholeBook(what)
     send("GotoPage", 1)
     rest()

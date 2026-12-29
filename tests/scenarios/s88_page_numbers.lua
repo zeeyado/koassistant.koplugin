@@ -133,7 +133,7 @@ local function goTo(page)
 end
 local function goesOut()
     for _i = 1, 3 do
-        local yes = #sent == 0 and (row("^Send$") or row("^Continue$") or row("^Generate$"))
+        local yes = #sent == 0 and (row("^Send$") or row("^Continue$") or row("^Generate$") or row("^Build$"))
         if yes then S.tap(yes) S.settle(3) end
     end
 end
@@ -341,11 +341,11 @@ local function walk(what, of_all, rightly)
     S.closeAll()
     S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.tap("Create X-Ray…")
-    S.tap({ "^Up to my current position" })
+    S.tap("Build X-Ray…")
+    S.tap({ "^Up to my position" })
     S.tap({ "^In one request now" })
     sent = {}
-    S.tap("Create")
+    S.tap("Build")
     S.settle(3)
     goesOut()
     S.check(#sent == 1 and sent[1]:find("Tale b line b", 1, true) ~= nil and not sent[1]:find(MARK), what .. ": nor has an X-Ray")

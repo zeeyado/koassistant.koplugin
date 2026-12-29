@@ -206,7 +206,7 @@ S.settle()
 local question = tostring(top() and top().title)
 S.note("the question:", (question:gsub("\n", " / ")))
 S.check(question:find("Look in pictures will send to Anthropic:", 1, true) ~= nil
-    and question:find("this entry's description from the book's X-Ray (made from its text)", 1, true) ~= nil,
+    and question:find("this entry's description from the book's X-Ray (built from its text)", 1, true) ~= nil,
     "the tap asks before the entry's description goes, naming the provider and what goes")
 S.check(asked == nil, "nothing is sent before the answer")
 local under = false

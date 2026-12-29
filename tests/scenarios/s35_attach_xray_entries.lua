@@ -192,7 +192,7 @@ local function sendOne(name)
     return sent[#sent], rows
 end
 local first = sendOne("Tamsin Vael")
-S.check(has(first, "Entry 1 (person):\nTamsin Vael") and has(first, "The Lantern): Kept the harbor lantern"),
+S.check(has(first, "Entry 1 (person):\nTamsin Vael") and has(first, "The Lantern: Kept the harbor lantern"),
     "an entry of this book goes with the sentence an earlier book added to it")
 do
     local ds = require("koassistant.storage.doc_settings").resolve(S.book("Mock Series 1"), ui)

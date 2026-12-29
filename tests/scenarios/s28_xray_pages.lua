@@ -33,7 +33,7 @@ On the third book of the series, with an X-Ray written for this run:
      three styles (an Arabic name of two words too, on either of them); a tap
      further off is the page's. A tap outside the card leaves
      the page as it was; one on it opens the entry's page, and ← leads back to
-     the words the reader was at, as the way back from Appearances does. None
+     the words the reader was at, as the way back from Mentions does. None
      are links with KOReader's own setting for them off, or in Plain Text. The
      same for a book that is not open.
  12. The same on the other pages: a step of the history (← leads back to the
@@ -522,9 +522,9 @@ do
     -- the same from the list of his chapters (the book's names may have to be
     -- searched first, in a child process)
     S.allowForks()
-    S.tap({ "^" .. tr("Appearances") }, w)
+    S.tap({ "^" .. tr("Mentions") }, w)
     local listed = S.waitFor(function() return S.top() == XrayBrowser.menu end, 40)
-    S.check(listed, "Appearances: the list of his chapters (" .. tostring(XrayBrowser.current_title) .. ")")
+    S.check(listed, "Mentions: the list of his chapters (" .. tostring(XrayBrowser.current_title) .. ")")
     XrayBrowser:navigateBack()
     S.settle()
     UIManager:forceRePaint()

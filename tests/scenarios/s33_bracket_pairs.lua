@@ -264,7 +264,7 @@ S.settle(1)
 
 -- ── 4. The X-Ray card's footnote panel ──────────────────────────────────────
 local body = "The author غسان كنفاني (أبو فايز) wrote " .. HAIFA .. " [1969] in one year."
-local html, css, font_dir = XrayCard._footnotePage({ name = "Kanafani", kind = "Author", body = body, hint = "Tap for the full entry" }, {})
+local html, css, font_dir = XrayCard._footnotePage({ name = "Kanafani", kind = "Author", body = body, hint = "Tap for the entry's page" }, {})
 local rows = rowsOf(html, "body { margin: 0; line-height: 1.3; font-family: 'Noto Sans'; } " .. css, font_dir)
 local row
 for _i, r in ipairs(rows) do if spelled(r):find("wrote", 1, true) then row = r end end

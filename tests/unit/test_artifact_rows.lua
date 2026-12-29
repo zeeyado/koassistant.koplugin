@@ -605,7 +605,7 @@ TestRunner:test("the artifact browser's selector opens rows through the opener",
     TestRunner:assertTrue(selector ~= nil and selector.title == "Book A", "the selector is shown")
     TestRunner:assertEqual(tapButton(selector, "Recap"), "viewCachedAction recap " .. BOOK_A, "a saved result")
     TestRunner:assertTrue(closed[#closed] == selector, "the selector closed before the viewer")
-    TestRunner:assertEqual(tapButton(selector, "Previous X-Ray Versions"),
+    TestRunner:assertEqual(tapButton(selector, "X-Ray Versions"),
         "versions " .. BOOK_A .. " close_browser", "the versions list gets the deferred close")
     TestRunner:assertEqual(tapButton(selector, "View Section X-Rays"), "popup _showSectionXrayGroupPopup",
         "a group row opens its popup")

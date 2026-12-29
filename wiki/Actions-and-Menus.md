@@ -201,7 +201,7 @@ Tap **Prompt** on the action's page: the text it ships with stands in the box. C
 - **An update never touches your text.** When a new version of KOAssistant changes the original, the row says **Yours (the original has changed)** until you have looked at it.
 - **Your text is the whole prompt.** Some actions send a second text as they ship: About, Find Similar and X-Ray (Simple) for a [paper](Types-of-Text#papers), and Recap to bring a saved Recap up to date. With a prompt of yours, yours is used there too.
 - **Your language still counts.** A built-in you tap still ends its request with a line that names your answer language ([Languages](Languages)), unless your text names a language itself ("Explain it in simple German").
-- **So does spoiler protection.** Recap, Reading Guide and X-Ray (Simple) keep to your place in the book by their own words; with a text of yours they get the [reminder](Spoiler-Protection) other actions get (the row **Spoiler Protection** turns it off).
+- **So does spoiler protection.** Recap, Reading Guide and X-Ray (Simple) keep to your position in the book by their own words; with a text of yours they get the [reminder](Spoiler-Protection) other actions get (the row **Spoiler Protection** turns it off).
 
 Two prompts are special. The quiz asks its questions one by one, so its prompt has to keep `{quiz_instructions}`, which tells the AI how to write them down; Save says so when it is missing. X-Ray's is put together from your [X-Ray settings](Using-X-Ray) and can only be read.
 

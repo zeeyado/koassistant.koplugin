@@ -102,8 +102,8 @@ end
 local function openForm(rebuild)
     S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.tap(rebuild and "Rebuild…" or "Create X-Ray…")
-    S.tap("The whole book")
+    S.tap(rebuild and "Rebuild…" or "Build X-Ray…")
+    S.tap("Whole book")
 end
 local function row(pattern)
     for _i, t in ipairs(S.texts()) do if t:find(pattern) then return t end end
@@ -132,11 +132,11 @@ local function case(share, want, o)
     hold()
     -- in checkpoints, now
     openForm(o.rebuild)
-    local shown = tonumber((row("^In checkpoints, now") or ""):match("%((%d+) steps?%)"))
-    S.tap({ "^In checkpoints, now" })
-    S.tap(o.rebuild and "Rebuild" or "Create")
+    local shown = tonumber((row("^In %d+ checkpoints?, now") or ""):match("%d+"))
+    S.tap({ "^In %d+ checkpoints?, now" })
+    S.tap(o.rebuild and "Rebuild" or "Build")
     local said = title()
-    local intro_said = tonumber(said:match("An introduction is generated first %((%d+) requests in total%)"))
+    local intro_said = tonumber(said:match("An introduction is built first %((%d+) requests in total%)"))
     -- (a rebuild's confirm counts the old checkpoints first, in its own sentence)
     local points = tonumber(said:match("\n(%d+) checkpoints"))
     if o.shot then S.shot(o.shot) end
@@ -153,7 +153,7 @@ local function case(share, want, o)
     -- in checkpoints, as I read
     openForm(o.rebuild)
     S.tap({ "^In checkpoints, as I read" })
-    S.tap(o.rebuild and "Rebuild" or "Create")
+    S.tap(o.rebuild and "Rebuild" or "Build")
     said = title()
     local now = tonumber(said:match("Requests needed now: (%d+)"))
     local named = said:find("A spoiler-free introduction comes first.", 1, true) ~= nil
@@ -209,8 +209,8 @@ local function firstAnswer(share)
     goTo(share)
     sent = {}
     openForm()
-    S.tap({ "^In checkpoints, now" })
-    S.tap("Create")
+    S.tap({ "^In %d+ checkpoints?, now" })
+    S.tap("Build")
     S.tap("Build")
     S.settle(3)
     local asked = sent[1]

@@ -6,7 +6,7 @@ A. A book whose Cast is longer than a page (its X-Ray written for this run),
    the last entry connected to ten others:
   1. On the list's second page the entry is opened and its Connections
      button tapped: a list over the entry's page, of the entries it leads
-     to, each with what ties the two. The page and the Cast stay under it.
+     to, each with what connects the two. The page and the Cast stay under it.
   2. A row opens its target in the page's place; that page's back button
      names the entry the reader came from and returns to it.
   3. Back from the entry: the Cast on the page the reader left (it was the
@@ -15,7 +15,7 @@ A. A book whose Cast is longer than a page (its X-Ray written for this run),
 B. The third book of the series, an entry whose name stands once in the text
    (no name index of the book: nothing was searched):
   4. With no child process (this run refuses them until it allows them, as a
-     device short of memory does): Chapter Appearances shows its waiting box,
+     device short of memory does): Mentions by Chapter shows its waiting box,
      which goes, and says that it could not start; nothing is left on the
      entry's page. Until B907 the box stayed for good.
   5. With child processes: the chapters with their counts; the list of a
@@ -151,7 +151,7 @@ S.closeAll()
 ui = S.open("Mock Series 3")
 file = ui.document.file
 -- This part is about a book whose names were never searched: with a name
--- index Chapter Appearances has nothing to wait for. (Step 5 stores one.)
+-- index Mentions by Chapter has nothing to wait for. (Step 5 stores one.)
 do
     local XrayIndex = require("koassistant.xray.xray_index")
     XrayIndex.stop(true)
@@ -177,7 +177,7 @@ local function onScreen(text)
         if type(w.text) == "string" and w.text:find(text, 1, true) then return entry end
     end
 end
-local WAIT = tr("Finding the X-Ray names in the book… (tap to cancel)"):match("^[^…]+")
+local WAIT = tr("Finding the X-Ray's names in the book… (tap to cancel)"):match("^[^…]+")
 local NOT_STARTED = tr("This could not be started just now. Try again in a moment.")
 
 menu = openXray(file)
@@ -187,7 +187,7 @@ local entry_page = S.top()
 S.check(entry_page == XrayBrowser._detail_viewer, "an entry's page is open")
 
 -- 4. no child process: the wait ends and says so
-S.check(press(tr("Appearances")), "Appearances is tapped")
+S.check(press(tr("Mentions")), "Mentions is tapped")
 local told = false
 for _round = 1, 6 do
     S.settle(1)
@@ -209,7 +209,7 @@ S.check(onScreen(WAIT) == nil and onScreen(NOT_STARTED) == nil and S.top() == en
 
 -- 5. with child processes: the chapters, and a count of one
 S.allowForks()
-S.check(press(tr("Appearances")), "Appearances again, child processes allowed")
+S.check(press(tr("Mentions")), "Mentions again, child processes allowed")
 local landed = S.waitFor(function() return S.top() == menu and rowTexts(menu):find("The Grafter", 1, true) ~= nil end, 40)
 UIManager:forceRePaint()
 if S.check(landed, "the chapters are listed with their counts") then
@@ -220,7 +220,7 @@ if S.check(landed, "the chapters are listed with their counts") then
         "a chapter's list with one mention says so (" .. tostring(menu.item_table[1] and menu.item_table[1].text) .. ")")
     S.shot("one_mention")
     listBack(menu)
-    S.tap({ "^" .. tr("All appearances (up to p. %1)"):gsub("%%1.*$", ""):gsub("%p", "%%%0") })
+    S.tap({ "^" .. tr("All mentions (up to p. %1)"):gsub("%%1.*$", ""):gsub("%p", "%%%0") })
     local head = menu.item_table[1] and tostring(menu.item_table[1].text) or ""
     S.check(head:find(tr("Whole book (up to p. %1): %2 mention"):gsub("^.*%%2", ""), 1, true) ~= nil
         and head:find("1", 1, true) ~= nil and head:sub(-1) ~= "s",

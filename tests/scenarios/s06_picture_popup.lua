@@ -409,7 +409,7 @@ S.settle()
 S.check(title() == "Illustrate \"Gil Rook\"" and S.find("Note: by the gate") ~= nil, "to the popup, with its note")
 S.closeAll()
 
--- ── Carried entries: named, listed with their book, picked like the book's own ──
+-- ── Entries from other books: named, listed with their book, picked like the book's own ──
 -- (the carried list refreshed from the series first, as any X-Ray change does)
 require("koassistant.xray.xray_merge").refreshCarried(file, features(), "anthropic", ui)
 S.settle()

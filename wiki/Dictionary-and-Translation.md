@@ -20,9 +20,9 @@ A word you cannot select, on a scanned page or in a PDF whose text comes out as 
 
 ### X-Ray entries come first
 
-If the book has an X-Ray and the word you look up (or the text you select) exactly matches an entry's name or alias, KOAssistant opens that entry instead of the dictionary or the highlight menu, ahead of any bypass action you set. Anything that does not match falls through to your normal behavior, and a very long press at the end of a selection always brings back KOReader's plain highlight menu. KOReader's own **Dictionary** row in that menu opens KOReader's dictionary for the word, X-Ray entry or not.
+If the book has an X-Ray and the word you look up (or the text you select) is exactly an entry's name, or one of its other names, KOAssistant opens that entry instead of the dictionary or the highlight menu, ahead of any bypass action you set. Anything that does not match falls through to your normal behavior, and a very long press at the end of a selection always brings back KOReader's plain highlight menu. KOReader's own **Dictionary** row in that menu opens KOReader's dictionary for the word, X-Ray entry or not.
 
-Exact hits open a compact entity card (a footnote panel by default, or a floating popup next to the word), with the full entry one tap away, or, if you prefer, the full entry at once. It is on by default. Set it for all books under **Settings → X-Ray → Marks & Cards** (**X-Ray Entry for Matching Selections**, **Exact Hits Open**), or per book in Book Settings → X-Ray or under **X-Ray Settings…** (the X-Ray popup and the X-Ray browser's menu), **Marking & lookup…**. See [Using X-Ray](Using-X-Ray#matching-selections).
+What opens is the entry's card (a footnote panel by default, or a floating popup next to the word), with the entry's page one tap away, or, if you prefer, the entry's page at once. It is on by default. Set it for all books under **Settings → X-Ray → Underlined Names & Cards** (**Open X-Ray Entry on Text Selection**, **Open Entries As**), or per book in Book Settings → X-Ray or under **X-Ray Settings…** (the X-Ray popup and the X-Ray browser's menu), **Underlined names & cards…**. See [Using X-Ray](Using-X-Ray#selecting-a-name).
 
 ## The buttons in KOReader's dictionary window
 
@@ -452,6 +452,6 @@ Translations work the same way with **Settings → Translate → Notes & Saving 
 - [Setup, Gestures and Panels](Setup-Gestures-and-Panels): Text Selection, the highlight bypass, the bypass gestures and the tiles of the panels.
 - [Languages](Languages): your languages, the dictionary and translation targets, and per-book languages.
 - [Chat Windows](Chat-Windows): the full chat window behind → Chat, the Minimal Popup, and selecting text inside windows.
-- [Using X-Ray](Using-X-Ray): marks, entity cards and Look up in X-Ray.
+- [Using X-Ray](Using-X-Ray): underlined names, cards and Look up in X-Ray.
 - [Actions and Menus](Actions-and-Menus): editing and creating actions, their view modes and their menus.
 - [Settings Reference](Settings-Reference): every row of the Dictionary and Translate settings with its default.

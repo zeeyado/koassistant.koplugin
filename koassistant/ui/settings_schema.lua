@@ -721,7 +721,7 @@ local SettingsSchema = {
                             path = "features.background_ready_xray",
                             default = "notify",
                             options = require("koassistant.ui.background_tasks").WAYS,
-                            help_text = _("An X-Ray you start behind the page (a build in checkpoints, one request in the background, Update in background) is a row under Background tasks while it runs. The windows an X-Ray is made in have a Background button that sends the window away: Building the X-Ray, and the window in which an X-Ray's answer arrives. This row says how you are told when the X-Ray is ready.\n\nNotify: one line at the top of the page, and the X-Ray waits under Background tasks until you open it.\n\nAsk: a question with View and Later.\n\nAn X-Ray sent away from the window its answer arrives in stops when you close its book.\n\nAutomatic X-Ray updates are not told this way: they follow Notify on Background Activity in the X-Ray settings.\n\nThe same choice is behind a long-press on the Background button."),
+                            help_text = _("An X-Ray you start behind the page (a build in checkpoints, one request in the background, Update in background) is a row under Background tasks while it runs. The windows an X-Ray is built in have a Background button that sends the window away: Building the X-Ray, and the window in which an X-Ray's answer arrives. This row says how you are told when the X-Ray is ready.\n\nNotify: one line at the top of the page, and the X-Ray waits under Background tasks until you open it.\n\nAsk: a question with View and Later.\n\nAn X-Ray sent away from the window its answer arrives in stops when you close its book.\n\nAutomatic X-Ray updates are not told this way: they follow Show Notifications in the X-Ray settings.\n\nThe same choice is behind a long-press on the Background button."),
                         },
                         {
                             id = "background_ready_artifact",
@@ -860,7 +860,7 @@ local SettingsSchema = {
                     -- sites check ~= false; the resolver's "default" branch is
                     -- the single flip point for requests AND X-Ray promotion.
                     default = true,
-                    help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. It is off by itself for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual) and for a book marked Finished, unless you pick On for that book. Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
+                    help_text = _("On by default: the AI is told not to reveal events beyond your position in book and highlight chats, and the X-Ray shows the version up to your position instead of the newest one. It is off by itself for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual) and for a book marked Finished, unless you pick On for that book. Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
                 },
                 -- Content Format
                 {
@@ -1101,7 +1101,7 @@ local SettingsSchema = {
                             text = _("Automatic X-Ray (all books)"),
                             path = "features.xray_auto_update",
                             default = false,
-                            help_text = _("Keep the X-Rays you started up to date as you read: checkpoints at chapter-sized steps, always keeping the next checkpoint ready ahead of you; reaching it installs it instantly and the one after starts building. Books with no X-Ray are left alone: start one from the X-Ray popup with \"In checkpoints, as I read (automatic)\", or switch a book to Automatic individually (X-Ray popup or Book Settings → X-Ray → Automatic X-Ray), which works even with this off; a per-book Off always wins.\n\nSpend guards: a cooldown before retrying a step that was declined, failed or cancelled, WiFi only, and the book's text allowed for the book, or a trusted provider (a book on Ask is asked once); background runs extract book text and use API tokens without a per-request tap. Leave off if every request should be explicit."),
+                            help_text = _("Keep the X-Rays you started up to date as you read: in checkpoints about a chapter apart, with the next one always ready ahead of you. When you reach it, the X-Ray switches to it at once and the one after starts building. Books with no X-Ray are left alone: start one from the X-Ray popup with \"In checkpoints, as I read (automatic)\", or switch a book to Automatic individually (X-Ray popup or Book Settings → X-Ray → Automatic X-Ray), which works even with this off; a per-book Off always wins.\n\nSpend guards: a wait before a checkpoint that was declined, failed or cancelled is tried again, WiFi only, and the book's text allowed for the book, or a trusted provider (a book on Ask is asked once); background runs extract book text and use API tokens without a per-request tap. Leave off if every request should be explicit."),
                             on_change = function(new_value, plugin)
                                 -- Round 22 (R4 / known gap (a)): flipping the master with a
                                 -- book open must reach that book immediately — refresh the
@@ -1127,23 +1127,23 @@ local SettingsSchema = {
                         {
                             id = "xray_auto_cooldown",
                             type = "spinner",
-                            text = _("Cooldown (minutes)"),
+                            text = _("Wait Before Retrying (minutes)"),
                             path = "features.xray_auto_cooldown",
                             default = 15,
                             min = 0,
                             max = 120,
                             step = 1,
                             precision = "%d",
-                            help_text = _("Minimum wait before retrying an automatic checkpoint after one was declined, failed or cancelled (0 = no cooldown). A completed build does not wait."),
+                            help_text = _("How long to wait before an automatic checkpoint is tried again after one was declined, failed or cancelled (0 = no wait). A completed build does not wait."),
                             depends_on = { id = "xray_auto_update", value = true },
                         },
                         {
                             id = "xray_auto_notify",
                             type = "toggle",
-                            text = _("Notify on Background Activity"),
+                            text = _("Show Notifications"),
                             path = "features.xray_auto_notify",
                             default = false,
-                            help_text = _("Show a brief notification when a background X-Ray update or create starts and completes, and when a checkpoint is silently swapped in. Off = silent, except for one line when the X-Ray follows you to another place in the book after a jump (the X-Ray popup always shows the current coverage)."),
+                            help_text = _("Show a brief notification when an X-Ray starts to be built or updated in the background and when it is done, and when it switches to its next checkpoint by itself. Off = silent, except for one line when the X-Ray follows you to another place in the book after a jump (the X-Ray popup always shows how far it reaches)."),
                         },
                         {
                             id = "xray_ladder_chapter_snap",
@@ -1151,7 +1151,7 @@ local SettingsSchema = {
                             text = _("Checkpoints at Chapter Ends"),
                             path = "features.xray_ladder_chapter_snap",
                             default = true,
-                            help_text = _("When building X-Ray checkpoints, place each checkpoint at the nearest chapter end (within a few percent) instead of an exact percentage; checkpoints then read as \"up to the end of a chapter\", and the versions list shows the chapter names. Needs a table of contents. Checkpoint spacing itself adapts to book length: about every 10% of a normal-length book, larger steps for short ones."),
+                            help_text = _("When building X-Ray checkpoints, place each checkpoint at the nearest chapter end (within a few percent) instead of an exact percentage; checkpoints then read as \"up to the end of a chapter\", and the versions list shows the chapter names. Needs a table of contents. Checkpoint spacing itself adapts to book length: about every 10% of a normal-length book, further apart in short ones."),
                         },
                         {
                             id = "xray_default_preset_picker",
@@ -1159,7 +1159,7 @@ local SettingsSchema = {
                             text = _("Preset"),
                             callback = "showXrayDefaultPresetPicker",
                             keep_menu_open = true,
-                            help_text = _("One tap for the three settings below it: the categories a new X-Ray tracks, whether it keeps Current State (the section that says where things stand), and how much each entry carries. Who's who is the shortest and cheapest (the cast, one line each, no Current State); Characters only gives the cast a few sentences each; Reference is the default (people, places, ideas and terms); Everything adds the story arc; Light companion and Deep study change the depth as well. Each setting can still be changed on its own; the preset then reads Custom. A book can pick its own preset in Book Settings and a group in its Group Settings. Applies when an X-Ray is created or rebuilt."),
+                            help_text = _("One tap for the three settings below it: the categories a new X-Ray tracks, whether it keeps Current State (the section that says where things stand), and how much each entry says. Who's who is the shortest and cheapest (the cast, one line each, no Current State); Characters only gives the cast a few sentences each; Reference is the default (people, places, ideas and terms); Everything adds the story arc; Light companion and Deep study change the depth as well. Each setting can still be changed on its own; the preset then reads Custom. A book can pick its own preset in Book Settings and a group in its Group Settings. Applies when an X-Ray is built or rebuilt."),
                         },
                         {
                             id = "xray_default_categories_picker",
@@ -1167,7 +1167,7 @@ local SettingsSchema = {
                             text = _("Categories"),
                             callback = "showXrayDefaultCategoriesPicker",
                             keep_menu_open = true,
-                            help_text = _("Which categories a new X-Ray tracks by default: people, places, ideas and terms unless changed here. The timeline (the story arc, or the key developments of a nonfiction book) can be added, and people alone is the lightest. The last checkbox, Current State, is the section that says where things stand (Current Position in nonfiction, the Conclusion of a whole-book X-Ray): every update rewrites it, so an X-Ray without it has shorter updates. Applies when an X-Ray is created or rebuilt; individual books can pick their own categories in Book Settings."),
+                            help_text = _("Which categories a new X-Ray tracks by default: people, places, ideas and terms unless changed here. The timeline (the story arc, or the key developments of a nonfiction book) can be added, and people alone is the lightest. The last checkbox, Current State, is the section that says where things stand (Current Position in nonfiction, the Conclusion of a whole-book X-Ray): every update rewrites it, so an X-Ray without it has shorter updates. Applies when an X-Ray is built or rebuilt; individual books can pick their own categories in Book Settings."),
                         },
                         {
                             id = "xray_default_depth_picker",
@@ -1175,23 +1175,23 @@ local SettingsSchema = {
                             text = _("Depth"),
                             callback = "showXrayDefaultDepthPicker",
                             keep_menu_open = true,
-                            help_text = _("How much each X-Ray entry carries by default. Light: one line per entry, only recurring figures and turning points, about half the cost. Standard: a few sentences per entry, everything the reader meets. Deep: longer entries, every figure and development, richer connections. Applies when an X-Ray is created or rebuilt; checkpoints and updates keep the depth the X-Ray was started with. Individual books can pick their own depth in Book Settings."),
+                            help_text = _("How much each X-Ray entry says by default. Light: one line per entry, only recurring figures and turning points, about half the cost. Standard: a few sentences per entry, everything the reader meets. Deep: longer entries, every figure and development, richer connections. Applies when an X-Ray is built or rebuilt; checkpoints and updates keep the depth the X-Ray was started with. Individual books can pick their own depth in Book Settings."),
                         },
                         {
                             id = "xray_carried_entries_picker",
                             type = "action",
-                            text = _("Carried Entries"),
+                            text = _("Entries from Other Books"),
                             callback = "showXrayDefaultCarriedPicker",
                             keep_menu_open = true,
-                            help_text = _("In a series or project group, entries from the group's other books that have not appeared in the open book yet are carried along (in a series: from the earlier books only). They always have their own list, \"Carried from earlier books\". This sets whether they are also listed inside the X-Ray's own categories, after the book's own entries, with the book each one comes from beside it (the default), or on that list only. A group can set this for all its books in its Group Settings, and a book in Book Settings. It changes the lists only: nothing is sent and no X-Ray is rebuilt."),
+                            help_text = _("In a series or project group, entries from the group's other books that have not appeared in the open book yet are carried along (in a series: from the earlier books only). They always have their own list (\"From earlier books\", \"From other books\" or \"From the group\"). This sets whether they are also listed inside the X-Ray's own categories, after the book's own entries, with the book each one comes from beside it (the default), or on that list only. A group can set this for all its books in its Group Settings, and a book in Book Settings. It changes the lists only: nothing is sent and no X-Ray is rebuilt."),
                         },
                         {
                             id = "xray_selection_intercept",
                             type = "toggle",
-                            text = _("X-Ray Entry for Matching Selections"),
+                            text = _("Open X-Ray Entry on Text Selection"),
                             path = "features.xray_selection_intercept",
                             default = true,
-                            help_text = _("When a tapped word or selected text exactly matches an X-Ray entity's name or alias, open that X-Ray entry directly, skipping ahead of the dictionary and the highlight menu (including any bypass actions you have set there). Anything that doesn't match falls through to your normal dictionary/highlight behavior. Only does anything for books that have an X-Ray. A very long press at the end of a selection always shows the normal highlight menu."),
+                            help_text = _("When the word or the text you select is exactly the name of an X-Ray entry, or one of its other names, that entry opens at once, before the dictionary and the highlight menu (and before any bypass action you have set there). Anything else goes to your dictionary or highlight menu as usual. Nothing changes in books without an X-Ray. A very long press at the end of a selection always shows the normal highlight menu."),
                             on_change = function(new_value, plugin)
                                 -- The dictionary wrapper is installed/removed at sync
                                 -- time (the highlight side reads per call)
@@ -1219,10 +1219,10 @@ local SettingsSchema = {
                         },
                         {
                             -- Whether names are marked, and how often. (A book keeps
-                            -- the two apart: Book Settings, Marking & lookup)
+                            -- the two apart: Book Settings, Underlined names & cards)
                             id = "passive_marking",
                             type = "dropdown",
-                            text = _("Passive Marking"),
+                            text = _("Underline Names"),
                             of = { "xray_marking", "xray_marking_density" },
                             options = {
                                 { label = _("Off"), set = { xray_marking = false } },
@@ -1231,19 +1231,19 @@ local SettingsSchema = {
                                     set = { xray_marking = true, xray_marking_density = "10" } },
                                 { label = _("Only after 25 unseen pages"), short = _("After 25 unseen pages"),
                                     set = { xray_marking = true, xray_marking_density = "25" } },
-                                { label = _("First appearance only"), set = { xray_marking = true, xray_marking_density = "once" } },
-                                { label = _("All occurrences"), set = { xray_marking = true, xray_marking_density = "all" } },
+                                { label = _("First mention only"), set = { xray_marking = true, xray_marking_density = "once" } },
+                                { label = _("Every mention"), set = { xray_marking = true, xray_marking_density = "all" } },
                             },
-                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view.")
-                                .. "\n\n" .. _("How often an entity gets marked. Once per page marks its first occurrence on every page it appears. The unseen-pages options re-mark it only after it has been absent that long, so newly returning names stand out while constant companions stay quiet. First appearance marks it once in the whole book; all occurrences marks every one."),
+                            help_text = _("Discreetly underline the names of X-Ray entries on the page as you read, their other names too (dotted gray, drawn shortly after the page settles; entirely on-device). Tap an underlined name to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view.")
+                                .. "\n\n" .. _("How often a name is underlined. Once per page: its first mention on every page it stands on. After 10 or 25 unseen pages: again only once it has been away that long, so that names that come back stand out and constant companions stay quiet. First mention only: once in the whole book. Every mention: each time."),
                         },
                         {
                             id = "xray_marking_tap",
                             type = "toggle",
-                            text = _("Tap Marked Words to Open"),
+                            text = _("Tap Underlined Names to Open"),
                             path = "features.xray_marking_tap",
                             default = true,
-                            help_text = _("With passive marking on, a plain tap on a marked word opens its X-Ray entry, like a link (real links in the text still win). Off = marks are visual only; a long press still opens matching entries via \"X-Ray Entry for Matching Selections\"."),
+                            help_text = _("With Underline Names on, a tap on an underlined name opens its X-Ray entry, like a link (real links in the text still win). Off = the underline is only to be seen; selecting the name still opens its entry, with Open X-Ray Entry on Text Selection on."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1280,7 +1280,7 @@ local SettingsSchema = {
                         {
                             id = "upcoming_entities",
                             type = "dropdown",
-                            text = _("Upcoming Entities"),
+                            text = _("Names from Later Pages"),
                             of = { "xray_show_ahead_entities", "xray_ahead_card" },
                             options = {
                                 { label = _("Off"), set = { xray_show_ahead_entities = false } },
@@ -1289,8 +1289,8 @@ local SettingsSchema = {
                                 { label = _("First sentence right away"), short = _("First sentence"),
                                     set = { xray_show_ahead_entities = true, xray_ahead_card = "entry" } },
                             },
-                            help_text = _("Let marking, matching selections and entity cards recognize entities that first appear past your installed X-Ray coverage, using only the next checkpoint built past your reading position (never a later one). Such names get short-dash marks. Off = the plugin only knows entities up to your installed coverage.")
-                                .. "\n\n" .. _("What the card shows first for an upcoming entity, known only from the next checkpoint built past your reading position. Name only shows the tapped name as written and its category; a tap on the card adds the entry's first sentence, and another tap opens the full entry after a confirmation, whatever the spoiler setting. First sentence right away skips the first step. When that checkpoint reaches more than about a third of the book past your page (one made of the whole book, while you are still near its start), its sentences were written knowing how things go on: the card then keeps to the name and category in both, and a tap asks before it opens the full entry. The confirmation box also offers Matching…, to stop a wrong underline without reading the entry. Can be overridden per book."),
+                            help_text = _("Also underline and open names that first come up after your position, as the next checkpoint of the X-Ray has them (never a later one). They are underlined with short dashes. Off = only the names in the X-Ray you have now.")
+                                .. "\n\n" .. _("What the card of such a name shows first. Name only shows the name as it stands on the page and its category; a tap on the card adds the entry's first sentence, and another tap opens the entry's page after a question, whatever the spoiler setting. First sentence right away skips the first step. When that checkpoint reaches more than about a third of the book past your position (one built over the whole book, while you are still near its start), its sentences were written knowing how things go on: the card then keeps to the name and category in both, and a tap asks before it opens the entry's page. The question also offers Matching…, to stop a wrong underline without reading the entry. Can be overridden per book."),
                         },
                         {
                             id = "xray_card_length",
@@ -1304,9 +1304,9 @@ local SettingsSchema = {
                             default = "sentence",
                             options = {
                                 { value = "sentence", text = _("First sentence only") },
-                                { value = "full", text = _("Full entry") },
+                                { value = "full", text = _("Whole entry") },
                             },
-                            help_text = _("How much of an entry the card shows for entities already in your installed X-Ray. First sentence keeps the card to a one-line identification, with the full entry a tap away. Full entry shows the entry's own text: its description and what its page has under it, such as its Significance (swipe to scroll it). Can be overridden per book."),
+                            help_text = _("How much of an entry its card shows. First sentence keeps the card to one line that says who or what it is, with the entry's page a tap away. Whole entry shows the entry's own text: its description and what its page has under it, such as its Significance (swipe to scroll it). The cards of names from later pages have their own setting. Can be overridden per book."),
                         },
                         {
                             id = "xray_card_connections",
@@ -1320,10 +1320,10 @@ local SettingsSchema = {
                             default = "always",
                             options = {
                                 { value = "always", text = _("Always") },
-                                { value = "full", text = _("With the full entry") },
+                                { value = "full", text = _("With the whole entry") },
                                 { value = "never", text = _("Never") },
                             },
-                            help_text = _("The small line under the card's text that names who the entry is connected with; a tap on a name there shows that entry's card. With the full entry: only on a card that shows the whole entry (see Card Shows). A card that is too tall for its place leaves the line out by itself."),
+                            help_text = _("The small line under the card's text that names who the entry is connected with; a tap on a name there shows that entry's card. With the whole entry: only on a card that shows it (see Card Shows). A card that is too tall for its place leaves the line out by itself."),
                         },
                         {
                             id = "xray_card_names",
@@ -1337,10 +1337,10 @@ local SettingsSchema = {
                             default = "full",
                             options = {
                                 { value = "always", text = _("Always") },
-                                { value = "full", text = _("With the full entry") },
+                                { value = "full", text = _("With the whole entry") },
                                 { value = "never", text = _("Never") },
                             },
-                            help_text = _("The small line \"Also known as: ...\" under the name on the card. With the full entry: only on a card that shows the whole entry (see Card Shows). The entry's own page always has it."),
+                            help_text = _("The small line \"Other names: ...\" under the name on the card. With the whole entry: only on a card that shows it (see Card Shows). The entry's own page always has it."),
                         },
                         {
                             id = "xray_card_landing",
@@ -1370,17 +1370,17 @@ local SettingsSchema = {
                             -- (one three-way value in Book Settings too, under this name)
                             id = "exact_hits",
                             type = "dropdown",
-                            text = _("Exact Hits Open"),
+                            text = _("Open Entries As"),
                             of = { "xray_card_landing", "xray_card_style" },
                             options = {
                                 { label = _("Footnote panel (bottom of the screen)"), short = _("Footnote panel"),
                                     set = { xray_card_landing = true, xray_card_style = "footnote" } },
                                 { label = _("Floating popup (near the tapped word)"), short = _("Floating popup"),
                                     set = { xray_card_landing = true, xray_card_style = "popup" } },
-                                { label = _("Full entry"), set = { xray_card_landing = false } },
+                                { label = _("The entry's page"), set = { xray_card_landing = false } },
                             },
-                            help_text = _("What an exact hit opens: tapping a marked word or a name on an entry's page, or selecting text that matches an entity. The first two are a compact card: the name, category and role, and a one-line identification, with the full entry a tap on the card away. An entity known only from the next checkpoint built past your reading position goes through stages instead (see Upcoming Entities): its name, one line, then the full entry after a confirmation, whatever the spoiler setting. Full entry opens the entry's page directly; an upcoming entity still goes through its stages.")
-                                .. "\n\n" .. _("How the entity card is presented. The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup is a small window anchored next to the tapped word. In both, a tap on an underlined name in the card shows that entry's card, a tap on the rest of it opens the full entry (an upcoming entity's card moves to its next stage), and a tap outside closes it."),
+                            help_text = _("How an entry opens when you tap an underlined name or a name on an entry's page, or select a text that is an entry's name. The first two open a card: the name, category and role, and one line that says who or what it is, with the entry's page a tap on the card away. The entry's page opens that page at once. A name that only the next checkpoint has, past your position, always goes step by step (see Names from Later Pages): its name, one line, then the entry's page after a question, whatever the spoiler setting.")
+                                .. "\n\n" .. _("The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup stands next to the tapped word. In both, a tap on an underlined name in the card shows that entry's card, a tap on the rest of it opens the entry's page (the card of a name from later pages goes on to its next step), and a tap outside closes it."),
                         },
                         {
                             id = "xray_marking_density",
@@ -1391,8 +1391,8 @@ local SettingsSchema = {
                                 { value = "first", text = _("Once per page") },
                                 { value = "10", text = _("Only after 10 unseen pages") },
                                 { value = "25", text = _("Only after 25 unseen pages") },
-                                { value = "once", text = _("First appearance only") },
-                                { value = "all", text = _("All occurrences") },
+                                { value = "once", text = _("First mention only") },
+                                { value = "all", text = _("Every mention") },
                             },
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
@@ -1414,16 +1414,16 @@ local SettingsSchema = {
                                     people = _("People Only"),
                                     people_places = _("People & Places"),
                                 }
-                                return T(_("Entities to Mark: %1"), labels[mode] or mode)
+                                return T(_("Names to Underline: %1"), labels[mode] or mode)
                             end,
                             path = "features.xray_marking_families",
                             default = "all",
                             options = {
-                                { value = "all", text = _("All entities") },
+                                { value = "all", text = _("All names") },
                                 { value = "people", text = _("People only") },
                                 { value = "people_places", text = _("People and places") },
                             },
-                            help_text = _("Which kinds of X-Ray entities get marked on the page. People covers characters and key figures; places adds locations."),
+                            help_text = _("Which kinds of X-Ray entries have their names underlined on the page. People covers characters and key figures; places adds locations."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -1448,7 +1448,7 @@ local SettingsSchema = {
                                 { value = "xray", text = _("The X-Ray itself, once the book has one") },
                                 { value = "popup", text = _("The popup (View, updates, versions, sections)") },
                             },
-                            help_text = _("What a tap on X-Ray opens, in Quick Actions, in the chat window's actions and from a gesture, once the book has an X-Ray. The X-Ray itself opens at once: updating, versions and Section X-Rays are in its menu (☰), and a long press on the button still offers the popup. The popup has View first, then those rows. A book with no X-Ray always gets the popup, where you create one."),
+                            help_text = _("What a tap on X-Ray opens, in Quick Actions, in the chat window's actions and from a gesture, once the book has an X-Ray. The X-Ray itself opens at once: updating, versions and Section X-Rays are in its menu (☰), and a long press on the button still offers the popup. The popup has View first, then those rows. A book with no X-Ray always gets the popup, where you build one."),
                         },
                         {
                             id = "xray_entry_lists",
@@ -1478,7 +1478,7 @@ local SettingsSchema = {
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 local mode = f.xray_appearances_rows or "compact"
-                                return T(_("Chapter Appearances Rows: %1"),
+                                return T(_("Mentions by Chapter Rows: %1"),
                                     mode == "follow_toc" and _("KOReader ToC Settings") or _("Compact"))
                             end,
                             path = "features.xray_appearances_rows",
@@ -1487,7 +1487,7 @@ local SettingsSchema = {
                                 { value = "compact", text = _("Compact (20 rows per page)") },
                                 { value = "follow_toc", text = _("Follow KOReader's ToC settings") },
                             },
-                            help_text = _("Row density for the Chapter Appearances tree in the X-Ray browser. Compact fits 20 rows per page; the other option follows KOReader's own Table of Contents items-per-page and font-size settings."),
+                            help_text = _("How many rows stand on a page in Mentions by Chapter, in the X-Ray browser. Compact fits 20 rows per page; the other option follows KOReader's own Table of Contents items-per-page and font-size settings."),
                         },
                         {
                             id = "xray_versions_kept",
@@ -1499,7 +1499,7 @@ local SettingsSchema = {
                             max = 20,
                             step = 1,
                             precision = "%d",
-                            help_text = _("Whenever an update or redo overwrites the X-Ray, the outgoing version is archived: browse, view, or restore them via \"All versions\" in the X-Ray popup and browser menu. This sets how many are kept per book. The one that was just replaced always stays; of the others, the versions covering the least of the book are dropped first, oldest first among equally covering ones. 0 stops archiving new versions; already-archived ones stay until you delete them or the X-Ray itself. A version you replace by installing another one is always kept. Checkpoints are stored separately and are never trimmed by this."),
+                            help_text = _("How many earlier versions of a book's X-Ray are kept. Whenever an update or a rebuild takes the place of the X-Ray, the one before it becomes an earlier version: \"All versions\" in the X-Ray popup and browser menu lists them, to view or to switch to. The one that was just replaced always stays; of the others, those that cover the least of the book go first, the oldest first where they cover the same. 0 keeps no new ones; those that are there stay until you delete them or the X-Ray itself. The version you have when you switch to another one is always kept. Checkpoints do not count here and are never removed by this."),
                         },
                         {
                             -- The page's buttons as one list (B943): ticked
@@ -1513,7 +1513,7 @@ local SettingsSchema = {
                             end,
                             callback = "showXrayEntryButtons",
                             keep_menu_open = true,
-                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Appearances, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also in the gear menu of an entry's page."),
+                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Mentions, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also in the gear menu of an entry's page."),
                         },
                         {
                             id = "xray_entry_connections",
@@ -1531,7 +1531,7 @@ local SettingsSchema = {
                                 { value = "button", text = _("One button that opens their list") },
                                 { value = "names", text = _("Also a button for each, by name") },
                             },
-                            help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what ties the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also in the gear menu of an entry's page."),
+                            help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what connects the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also in the gear menu of an entry's page."),
                         },
                         {
                             id = "xray_connection_buttons",
@@ -1543,7 +1543,7 @@ local SettingsSchema = {
                             max = 30,
                             step = 1,
                             precision = "%d",
-                            help_text = _("With Entry Page Connections set to name buttons, an entry's page turns each of its connections into a tappable button. A richly connected character can carry dozens, which crowd the description off the screen. This caps how many BOXES the block of buttons may use: past it the last box opens the full list. Repeated links to the same entry are always collapsed, whatever this is set to. 0 draws that one box alone."),
+                            help_text = _("With Entry Page Connections set to name buttons, an entry's page turns each of its connections into a tappable button. A richly connected character can have dozens, which crowd the description off the screen. This caps how many BOXES the block of buttons may use: past it the last box opens the full list. The same entry never gets two, whatever this is set to. 0 draws that one box alone."),
                         },
                     },
                 },
@@ -2713,7 +2713,7 @@ local SettingsSchema = {
                     path = "features.enable_highlights_sharing",
                     default = false,
                     options = PRIVACY_VALUE_OPTIONS,
-                    help_text = _("Your highlighted passages, without the notes. Never here is Never for notes too. Used by Recap, Analyze Notes, and actions with {highlights} placeholders. X-Ray does not send them: it only matches them locally, to offer them on an entity page."),
+                    help_text = _("Your highlighted passages, without the notes. Never here is Never for notes too. Used by Recap, Analyze Notes, and actions with {highlights} placeholders. X-Ray does not send them: it only matches them locally, to offer them on an entry's page."),
                     enabled_func = function(plugin)
                         -- Grayed out when notes are allowed (allowing notes allows highlights)
                         local f = plugin.settings:readSetting("features") or {}
@@ -2789,13 +2789,13 @@ local SettingsSchema = {
                             path = "features.enable_book_text_extraction",
                             default = false,
                             options = PRIVACY_VALUE_OPTIONS,
-                            help_text = _("The book's own text, up to your position or the whole of it: X-Ray, Recap, Summarize, Text Search and actions with text placeholders. Ask (the default): the first action that wants it asks, and \"Allow for this book\" keeps your answer. Allow: sent without a question, and background features (Automatic X-Ray, checkpoint builds) run on it. Never: those actions are refused.\n\nText raises token costs. Tip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; for X-Ray, checkpoints cover the book in bounded incremental steps."),
+                            help_text = _("The book's own text, up to your position or the whole of it: X-Ray, Recap, Summarize, Text Search and actions with text placeholders. Ask (the default): the first action that wants it asks, and \"Allow for this book\" keeps your answer. Allow: sent without a question, and background features (Automatic X-Ray, checkpoint builds) run on it. Never: those actions are refused.\n\nText raises token costs. Tip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; an X-Ray built in checkpoints reads the book bit by bit."),
                             on_change = function(new_value, plugin)
                                 if new_value == true then
                                     local InfoMessage = require("ui/widget/infomessage")
                                     local UIManager = require("ui/uimanager")
                                     UIManager:show(InfoMessage:new{
-                                        text = _("Book text goes to the AI without a question now, for every book without its own value. This uses tokens (increases API costs) and processing time; background features you opt into separately (such as Automatic X-Ray) will also read text without asking.\n\nTip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; for X-Ray, checkpoints cover the book in bounded incremental steps."),
+                                        text = _("Book text goes to the AI without a question now, for every book without its own value. This uses tokens (increases API costs) and processing time; background features you opt into separately (such as Automatic X-Ray) will also read text without asking.\n\nTip: Use Hidden Flows to exclude front matter, appendices, etc. You can also focus actions on a specific section or section range to extract only a chapter or part; an X-Ray built in checkpoints reads the book bit by bit."),
                                     })
                                 end
                             end,
@@ -2850,7 +2850,7 @@ local SettingsSchema = {
                             text = _("Warn before a long text is sent"),
                             path = "features.suppress_large_extraction_warning", turned = true,
                             default = false,
-                            help_text = _("On by default. A warning is shown before a request with a lot of text is sent: over 500K characters (~125K tokens), or less when the model in use takes less. A model refuses a request larger than it can take, and a large one costs more.\n\nBehind the page nothing stops to show it: an X-Ray built in checkpoints pauses before a step this large until you resume it (the checkpoint spacing says how much one step reads). Only the first request of a build you start yourself can show the warning.\n\nTurn it off if you know your model's limits and don't need the reminder: a build then does not pause for its size either."),
+                            help_text = _("On by default. A warning is shown before a request with a lot of text is sent: over 500K characters (~125K tokens), or less when the model in use takes less. A model refuses a request larger than it can take, and a large one costs more.\n\nBehind the page nothing stops to show it: an X-Ray built in checkpoints pauses before a checkpoint this large until you resume it (the checkpoint spacing says how much one checkpoint reads). Only the first request of a build you start yourself can show the warning.\n\nTurn it off if you know your model's limits and don't need the reminder: a build then does not pause for its size either."),
                             enabled_func = function(plugin)
                                 -- usable unless book text is Never (the question comes at the run)
                                 return require("koassistant.request.privacy_gates").summary({ features = plugin.settings:readSetting("features") or {} }).book_text.state ~= "never"
@@ -4084,7 +4084,7 @@ local SettingsSchema = {
                     id = "debug",
                     type = "toggle",
                     text = _("Console Debug"),
-                    help_text = _("Log requests, responses, routing decisions and feature diagnostics to the console/crash log, for developers. Large content is truncated (see below); API keys are never logged. Slows page turns slightly while X-Ray marking is on."),
+                    help_text = _("Log requests, responses, routing decisions and feature diagnostics to the console/crash log, for developers. Large content is truncated (see below); API keys are never logged. Slows page turns slightly while X-Ray names are underlined."),
                     path = "features.debug",
                     default = false,
                     on_change = function(new_value, plugin)

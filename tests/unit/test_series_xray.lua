@@ -518,7 +518,7 @@ TestRunner:test("an entry's page: its names once, then each book's own words", f
     local blocks = SeriesXray.entryBlocks(row, v)
     local out = {}
     for i, b in ipairs(blocks) do out[i] = b.kind .. "=" .. (b.label and b.label .. " " or "") .. b.text end
-    TestRunner:eq(table.concat(out, "; "), "name=Ada Reed; quiet=Also known as: the Warden, Ada; "
+    TestRunner:eq(table.concat(out, "; "), "name=Ada Reed; quiet=Other names: the Warden, Ada; "
         .. "heading=Book 1 \u{00B7} Volume 1; quiet=Keeper; text=Keeps the gate.; "
         .. "heading=Book 2 \u{00B7} Volume 2; quiet=Exile; text=Leaves.",
         "no connections, no other names twice, no line the second book was given about the first")

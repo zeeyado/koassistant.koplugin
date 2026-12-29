@@ -1717,7 +1717,7 @@ TestRunner:test("matchAnyXrayExact: carried stubs route without the ahead peek (
     TestRunner:assertEqual(ActionCache.matchAnyXrayExact(DOC_PATH, "Live Guy"), true, "live still routes")
     TestRunner:assertEqual(ActionCache.matchAnyXrayExact(DOC_PATH, "Nobody Here"), false, "miss stays a miss")
     TestRunner:assertEqual(ActionCache.matchAnyXrayExact(DOC_PATH, "Carried Gal", { include_ahead = false }),
-        true, "Upcoming Entities off keeps the carried route (Q8)")
+        true, "Names from Later Pages off keeps the carried route (Q8)")
     -- opts.also (the dictionary wrapper's cleaned word): the second spelling
     -- is tried against the same index and reported back
     local ok, form = ActionCache.matchAnyXrayExact(DOC_PATH, "Live Guy's", { also = "Live Guy" })
@@ -1902,7 +1902,7 @@ TestRunner:test("B001: the dedup ask waits for a running checkpoint build (sourc
   TestRunner:assertTrue(main:find("if cur.dedup_pending then", 1, true), "a finished build asks once")
 end)
 
-TestRunner:test("B359: a paused automatic build keeps Extend and Rebuild in the popup (source guard)", function()
+TestRunner:test("B359: a paused automatic build keeps Update to and Rebuild in the popup (source guard)", function()
   local here = debug.getinfo(1, "S").source:match("@?(.*)")
   local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
   local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
@@ -2249,7 +2249,7 @@ TestRunner:test("B929: the version a book that follows its reader shows (rungAtP
   TestRunner:assertEqual(at(nil, 0.5), nil, "no ladder: nothing")
 end)
 
-TestRunner:test("B929: Follow my reading position brings an X-Ray installed ahead back; one installed by hand stays", function()
+TestRunner:test("B929: Follow my position brings an X-Ray installed ahead back; one installed by hand stays", function()
   local here = debug.getinfo(1, "S").source:match("@?(.*)")
   local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
   local function src(rel)
@@ -2272,7 +2272,7 @@ TestRunner:test("B929: Follow my reading position brings an X-Ray installed ahea
   local ahead = { result = "x", progress_decimal = 1.0, posture_promoted = true }
   local by_hand = { result = "x", progress_decimal = 1.0 }
   TestRunner:assertEqual(case("full", true, ahead, 0.36), true,
-    "protection off, Follow my reading position picked, the newest was installed ahead: back")
+    "protection off, Follow my position picked, the newest was installed ahead: back")
   TestRunner:assertEqual(case("full", false, ahead, 0.36), false, "Newest first: the newest stays")
   TestRunner:assertEqual(case("full", true, by_hand, 0.36), false, "a version the reader installed by hand stays")
   TestRunner:assertEqual(case("track", false, ahead, 0.36), true, "spoiler protection back on: back, as before")
@@ -2300,11 +2300,27 @@ TestRunner:test("B929: Follow my reading position brings an X-Ray installed ahea
   -- The X-Ray's other notices with a reason in them: each is in the code as written here, and one line
   for _idx, notice in ipairs({
     { 'T(_("X-Ray back to %1% (spoiler protection is on)"), back_pct)', "X-Ray back to 99% (spoiler protection is on)" },
-    { 'T(_("X-Ray updated to %1% (spoiler protection is off)"), pct)', "X-Ray updated to 100% (spoiler protection is off)" },
+    { 'T(_("X-Ray switched to %1% (spoiler protection is off)"), pct)', "X-Ray switched to 100% (spoiler protection is off)" },
     { 'T(_("X-Ray back to %1%, now following your position"),', "X-Ray back to 99%, now following your position" },
     { '_("Checkpoint spacing: recommended (every %1%)")', "Checkpoint spacing: recommended (every 2.5%)" },
+    { 'T(_("X-Ray switched to the checkpoint at %1%"), pct)', "X-Ray switched to the checkpoint at 100%" },
+    { 'T(_("Switched to the version at %1%"),', "Switched to the version at 100%" },
+    { '_("Switched to this version")', "Switched to this version" },
+    { '_("Version deleted, X-Ray switched back")', "Version deleted, X-Ray switched back" },
+    { '_("Version deleted")', "Version deleted" },
+    { '_("X-Ray build cancelled.")', "X-Ray build cancelled." },
+    { '_("Remembered: they are not the same")', "Remembered: they are not the same", "koassistant/xray/xray_dedup.lua" },
+    { '_("Remembered: they are not the same")', "Remembered: they are not the same", "koassistant/xray/xray_browser.lua" },
+    { '_("Not saved: made from a version beyond your position.")', "Not saved: made from a version beyond your position.",
+      "koassistant/xray/xray_browser.lua" },
+    { '_("No mentions in this chapter.")', "No mentions in this chapter.", "koassistant/xray/xray_browser.lua" },
+    { '_("Linked. The entry now has what other books say.")', "Linked. The entry now has what other books say.",
+      "koassistant/xray/xray_browser.lua" },
+    { '_("Linked. They are one entry now.")', "Linked. They are one entry now.", "koassistant/xray/xray_browser.lua" },
+    { '_("Your position is outside the active hidden flow")', "Your position is outside the active hidden flow",
+      "koassistant/xray/xray_browser.lua" },
   }) do
-    TestRunner:assertTrue(src("main.lua"):find(notice[1], 1, true), "the notice is there: " .. notice[2])
+    TestRunner:assertTrue(src(notice[3] or "main.lua"):find(notice[1], 1, true), "the notice is there: " .. notice[2])
     TestRunner:assertTrue(#notice[2] <= 52, "and is one line: " .. notice[2])
   end
 end)
@@ -2638,8 +2654,8 @@ TestRunner:test("B956: a build of one request that stops says so without steps",
   -- (the kinds that say more than a clause: test_no_xray_words.lua)
   local plugin = { _xrayStopReasonLabel = function(_self, kind) return kind == "timeout" and "request timed out" or nil end,
     _xrayStopDetails = function() end }
-  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not generated (request timed out).")
-  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "other"), "The X-Ray was not generated.")
+  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not built (request timed out).")
+  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "other"), "The X-Ray was not built.")
   -- one that was to bring an X-Ray further: the next checkpoint an automatic build made, or an update in one request
   TestRunner:assertEqual(text(plugin, { single_step = true, goes_on = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not updated (request timed out).")
   TestRunner:assertEqual(text(plugin, { single_step = true, goes_on = true, idx = 1, total = 1 }, "other"), "The X-Ray was not updated.")

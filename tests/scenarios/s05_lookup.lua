@@ -44,11 +44,11 @@ lookup("Tamsin")
 local rows = S.texts()
 S.note("rows:", table.concat(rows, " | "))
 S.check(topTitle():find("across", 1, true) ~= nil, "the lookup lands on the list across X-Rays")
-S.check(rows[1] == "Add \"Tamsin\" as an alias…", "the list offers the alias first")
+S.check(rows[1] == "Add \"Tamsin\" as another name…", "the list offers the alias first")
 S.shot("across")
 
 -- ── The picker suggests Tamsin Vael ──
-S.tap("Add \"Tamsin\" as an alias…")
+S.tap("Add \"Tamsin\" as another name…")
 S.note("picker:", table.concat(S.texts(), " | "))
 S.shot("picker")
 S.tap({ "^Tamsin Vael" })
@@ -71,7 +71,7 @@ S.check(ActionCache.matchAnyXrayExact(file, "Tamsin"), "\"Tamsin\" is now an exa
 
 -- ── With the underlines off, an edit leaves the name index's pass alone ──
 -- (taking the marks down stops it, as it should; an edit after must not
--- stop what Mentions or Chapter Appearances queued since)
+-- stop what Mentions or Mentions by Chapter queued since)
 S.plugin.settings:readSetting("features").xray_marking = false
 S.plugin:syncXrayMarks()
 S.settle()

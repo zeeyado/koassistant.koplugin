@@ -266,7 +266,7 @@ end)
 TestRunner:test("spoiler protection off: the newest installs wherever the reader looks", function()
     local doc = open(41, 144)
     TestRunner:assertEqual(plugin(doc, ladder(), { full = true })(98), "install")
-    -- unless they picked Follow my reading position there: then a look is a look
+    -- unless they picked Follow my position there: then a look is a look
     doc = open(41, 144)
     TestRunner:assertEqual(plugin(doc, ladder(), { full = true, hold = true })(98, 99, 100), "")
 end)

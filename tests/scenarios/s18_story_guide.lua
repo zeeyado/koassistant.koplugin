@@ -406,8 +406,8 @@ do
     goTo(3)
     plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.check(has("Create X-Ray…") and not has("Import a story guide…"),
-        "as shipped, the X-Ray button of a book with no X-Ray offers Create X-Ray… and no import")
+    S.check(has("Build X-Ray…") and not has("Import a story guide…"),
+        "as shipped, the X-Ray button of a book with no X-Ray offers Build X-Ray… and no import")
     S.closeAll()
     do
         local function on() return (plugin.settings:readSetting("features") or {}).story_guide_import == true end
@@ -422,8 +422,8 @@ do
     end
     plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.check(has("Create X-Ray…") and has("Import a story guide…"),
-        "turned on, the X-Ray button of a book with no X-Ray offers Create X-Ray… and Import a story guide… ("
+    S.check(has("Build X-Ray…") and has("Import a story guide…"),
+        "turned on, the X-Ray button of a book with no X-Ray offers Build X-Ray… and Import a story guide… ("
             .. rows() .. ")")
     S.tap("Import a story guide…")
     S.settle()
@@ -481,7 +481,7 @@ do
     S.check(Import.record(file, ui).shown == "all" and has("Spoiler protection: Off ▾")
         and S.top().title:find("Showing everything: spoiler protection is off for this book.", 1, true) ~= nil,
         "Off picked there: the whole guide at once, and the menu is back and says so (" .. rows() .. ")")
-    S.check(not has("Show it up to my page"), "with everything shown there is nothing to bring to the page")
+    S.check(not has("Show it up to my position"), "with everything shown there is nothing to bring to the page")
     S.tap("Open story guide")
     S.settle()
     S.check(XrayBrowser.current_title == "Story guide (everything)", "the page is titled Story guide (everything)")
@@ -528,7 +528,7 @@ do
     goTo(pages[4])
     plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    local follow = 'Show it up to my page (through "Four: Low Water")'
+    local follow = 'Show it up to my position (through "Four: Low Water")'
     S.check(has(follow), "after a jump over two chapters the menu offers to show it up to the page")
     S.tap(follow)
     S.settle()
@@ -547,7 +547,7 @@ do
     S.closeAll()
     plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.check(has("Create X-Ray…") and has("Import a story guide…"), "and the X-Ray button offers both again")
+    S.check(has("Build X-Ray…") and has("Import a story guide…"), "and the X-Ray button offers both again")
     S.closeAll()
 
     -- the reader goes back to the end of the second chapter and reads on there (a jump back is a
@@ -584,7 +584,7 @@ do
         "and nothing writes a view back")
     plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
-    S.check(has("Create X-Ray…") and has("Import a story guide…"), "the X-Ray button offers Create and Import again")
+    S.check(has("Build X-Ray…") and has("Import a story guide…"), "the X-Ray button offers Build and Import again")
     S.closeAll()
     S.close()
 end

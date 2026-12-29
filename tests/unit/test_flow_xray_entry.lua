@@ -4,7 +4,7 @@
 -- invented "Mock Series 3" X-Ray the desktop fixture writes to disk
 -- (tests/lib/koamock.lua). The device round's do-X-expect-Y steps, minus
 -- what only a screen shows:
---   * B534: Move back to carried list only on an entry added from the carried
+--   * B534: Move back to entries from other books only on an entry added from the carried
 --     list, never on one that only carries history from an earlier book
 --   * B535: Illustrate… opens the image settings panel; Illustrate with a
 --     note… asks for the note and draws the entry with it
@@ -12,7 +12,7 @@
 --   * Merge with another entry…: the entry page stays under the pick (Cancel,
 --     Back and a tap outside land on it); a merge, by hand or by the AI,
 --     lands on the kept entry
---   * B1020: Link with a group member's entry… marks a later volume of the
+--   * B1020: Link with an entry of another book… marks a later volume of the
 --     series and asks before its names are listed
 --   * B1026: Not the same as in another book…: where the row stands, its
 --     question, and what the entry gives back; who merely shares a nickname
@@ -241,7 +241,7 @@ TestRunner:test("an entry with history from an earlier book: no Move back", func
     TestRunner:assertTrue(ui:has("Names and matching…", popup), table.concat(ui:texts(popup), " | "))
     TestRunner:assertTrue(not ui:has("Edit search terms", popup) and not ui:has("Rename…", popup),
         "B533: one row for both")
-    TestRunner:assertTrue(not ui:has("Move back to carried list", popup),
+    TestRunner:assertTrue(not ui:has("Move back to entries from other books", popup),
         "never carried here: " .. table.concat(ui:texts(popup), " | "))
 end)
 
@@ -252,13 +252,13 @@ TestRunner:test("an entry added from the carried list: Move back, then its confi
     local ok, err = pcall(function()
         TestRunner:assertEqual(promoted["oswin tarr"], "Oswin Tarr", "the planted record")
         local popup = moreOf(browser(data, file), entry(data, "characters", "Oswin Tarr"), "characters")
-        ui:tap("Move back to carried list", popup)
+        ui:tap("Move back to entries from other books", popup)
         local confirm = ui:top()
         TestRunner:assertTrue(confirm and confirm.ok_text == "Move", "the confirm")
         TestRunner:assertTrue(tostring(confirm.text):find("Oswin Tarr", 1, true) ~= nil, tostring(confirm.text))
         -- the same record on Tamsin, who has history but was never added by hand
         local tamsin = moreOf(browser(data, file), entry(data, "characters", "Tamsin Vael"), "characters")
-        TestRunner:assertTrue(not ui:has("Move back to carried list", tamsin), "the record names Oswin only")
+        TestRunner:assertTrue(not ui:has("Move back to entries from other books", tamsin), "the record names Oswin only")
         -- an update has called him by another name since (B579)
         local oswin = entry(data, "characters", "Oswin Tarr")
         oswin.name, oswin.aliases = "Oswin of the Marsh", { "Oswin Tarr" }
@@ -268,7 +268,7 @@ TestRunner:test("an entry added from the carried list: Move back, then its confi
         local saved_clear = ActionCache.clearPromotedStub
         ActionCache.clearPromotedStub = function(_file, name) cleared[#cleared + 1] = name end
         local ok2, err2 = pcall(function()
-            ui:tap("Move back to carried list", moreOf(b, oswin, "characters"))
+            ui:tap("Move back to entries from other books", moreOf(b, oswin, "characters"))
             ui:tap("Move")
         end)
         ActionCache.clearPromotedStub = saved_clear
@@ -376,7 +376,7 @@ TestRunner:test("a note that names an entry brings it to the prompt writer", fun
 end)
 
 print("")
-print("  [Link with a group member's entry… (B1020)]")
+print("  [Link with an entry of another book… (B1020)]")
 
 TestRunner:test("a later volume says so and asks before its names are listed; an earlier one lists them at once", function()
     local data, file = KoaMock.xray("Mock Series 3")
@@ -393,7 +393,7 @@ TestRunner:test("a later volume says so and asks before its names are listed; an
     local held = { [LATER] = "Mock Series 4" }
     ActionCache.heldBackLaterFiles = function(book) return book == file and held or {} end
     local function books()
-        ui:tap("Link with a group member's entry…",
+        ui:tap("Link with an entry of another book…",
             moreOf(browser(data, file), entry(data, "characters", "Tamsin Vael"), "characters"))
         return ui:top()
     end
@@ -504,22 +504,22 @@ TestRunner:test("where an entry has a line from another book; the question names
         promoted = { ["elias marsh"] = "Elias Marsh" }
         local by_hand = moreOf(h.b, elias, "characters")
         promoted = {}
-        TestRunner:assertTrue(ui:has("Move back to carried list", by_hand) and not ui:has(NOT_THE_SAME, by_hand))
+        TestRunner:assertTrue(ui:has("Move back to entries from other books", by_hand) and not ui:has(NOT_THE_SAME, by_hand))
 
         local popup = moreOf(h.b, elias, "characters")
         TestRunner:assertTrue(ui:has(NOT_THE_SAME, popup), table.concat(ui:texts(popup), " | "))
         ui:tap(NOT_THE_SAME, popup)
-        TestRunner:assertEqual(ui:top().text, 'Keep "Elias Marsh" apart from "Captain Voss" in Vol 1?\n\n'
-            .. "What Vol 1 says is taken off this entry, with the names that came with it, and goes back to the carried list. "
-            .. "The two stay separate until you link them there.", "the one whose text it is, not the one of his name")
+        TestRunner:assertEqual(ui:top().text, '"Elias Marsh" is not the same as "Captain Voss" in Vol 1?\n\n'
+            .. "What Vol 1 says is taken off this entry, with the names that came with it, and goes back to the entries from other books. "
+            .. "The two stay apart until you link them there.", "the one whose text it is, not the one of his name")
         ui:tap("Cancel")
         TestRunner:assertEqual(#h.pairs .. h.told(elias), "0Elias Marsh [the Captain, Captain Voss, Old Voss] Vol 1: Drowned with the ferry.")
         ui:tap(NOT_THE_SAME, moreOf(h.b, elias, "characters"))
-        ui:tap("Keep apart")
+        ui:tap("Not the same")
         TestRunner:assertEqual(h.told(elias), "Elias Marsh [the Captain]")
         TestRunner:assertEqual(h.carried(), "Captain Voss [the Captain, Old Voss] (Vol 1: Drowned with the ferry.)")
         TestRunner:assertEqual(table.concat(h.pairs[1], "/") .. " " .. table.concat(h.wanted, ","), "Captain Voss/Elias Marsh Captain Voss")
-        TestRunner:assertEqual(h.said, '"Elias Marsh" and "Captain Voss" will stay separate')
+        TestRunner:assertEqual(h.said, "Remembered: they are not the same")
         TestRunner:assertEqual(h.landed, "characters/Elias Marsh", "his page again")
         TestRunner:assertTrue(not ui:has(NOT_THE_SAME, moreOf(h.b, elias, "characters")), "and the row is gone")
     end)
@@ -539,7 +539,7 @@ TestRunner:test("of several books: which one is asked first; what came along wit
         TestRunner:assertEqual(table.concat(ui:texts(ui:top()), " | "), "Captain Voss (Vol 3) | Elias Marsh (Vol 1)",
             "Vol 1's X-Ray is gone: its line goes by the entry's own name, as the one of Vol 2 does")
         ui:tap("Captain Voss (Vol 3)")
-        ui:tap("Keep apart")
+        ui:tap("Not the same")
         TestRunner:assertEqual(h.told(elias), "Elias Marsh [the Captain] Vol 2: A cadet.")
         TestRunner:assertEqual(h.carried(),
             "Captain Voss [the Captain] Vol 1: Drowned with the ferry. (Vol 3: Remembered in a song.)")
@@ -551,8 +551,8 @@ TestRunner:test("two of one name: the other book's is said to be somebody else, 
     local vol1 = { type = "fiction", characters = { { name = "Mishal", description = "Sells tea." }, { name = "Mishal Akhtar", aliases = { "Mishal" } } } }
     partHarness(mishal, { ["/1"] = vol1 }, function(h)
         ui:tap(NOT_THE_SAME, moreOf(h.b, mishal, "characters"))
-        TestRunner:assertTrue(ui:top().text:find('Keep "Mishal" apart from "Mishal" in Vol 1?', 1, true) == 1, ui:top().text)
-        ui:tap("Keep apart")
+        TestRunner:assertTrue(ui:top().text:find('"Mishal" is not the same as "Mishal" in Vol 1?', 1, true) == 1, ui:top().text)
+        ui:tap("Not the same")
         TestRunner:assertEqual(h.told(mishal) .. " | " .. h.carried(), "Mishal [the girl] | Mishal [] (Vol 1: Sells tea.)")
         TestRunner:assertEqual(#XrayParser.wakeDormant(h.data, { never_pairs = h.pairs }), 0, "an update leaves the two alone")
         ActionCache.parsedXrayFor = function(file) return { data = file == "/1" and vol1 or h.data } end
@@ -988,7 +988,7 @@ TestRunner:test("capitals: automatic, capitals only, any case; one choice marked
         h.setCounts(3, 1)
         ui:tap("Back")
         ui:tap("The Drowned · main name · any case (automatic)")
-        TestRunner:assertTrue(ui:top().title:find("Automatic decides from how the book writes the name: its capitals in 3 of 4 counted uses.", 1, true) ~= nil,
+        TestRunner:assertTrue(ui:top().title:find("Automatic decides from how the book writes the name: its capitals in 3 of 4 counted mentions.", 1, true) ~= nil,
             "the counts: " .. tostring(ui:top().title))
         h.setCounts(nil)
         ui:tap("○ " .. CAPS)
@@ -1419,11 +1419,11 @@ TestRunner:test("the entry page stays under the pick: Cancel, Back and a tap out
         TestRunner:assertEqual(ui:top().title, PICK)
         ui:tap("Cancel")
         TestRunner:assertTrue(ui:top() == h.page and h.writes == 0, "nothing written, the page on top")
-        -- Never suggest: remembered, and back on the page
+        -- Not the same: remembered, and back on the page
         h.open()
         ui:tap("Jory")
-        ui:tap("Never suggest this pair")
-        ui:tap("Never merge")
+        ui:tap("Not the same")
+        ui:tap("Not the same")
         TestRunner:assertTrue(h.never, "the pair remembered")
         TestRunner:assertTrue(UIManager:isWidgetShown(h.page) and h.rebuilt == nil, "the page stays")
         TestRunner:assertTrue(not tostring(ui:top().title or ""):find("Possible duplicate", 1, true),
@@ -1677,7 +1677,7 @@ TestRunner:test("the page: the reader's buttons over the fixed row, and back say
         TestRunner:assertEqual(h.page.text:match("^[^\n]+"), "Tamsin Vael (Orchard warden)")
         local rows = pageRows(h.page)
         TestRunner:assertEqual(#rows, 2, table.concat(rows, " / "))
-        TestRunner:assertEqual(rows[1], "Connections (3) | Appearances | Chat about this",
+        TestRunner:assertEqual(rows[1], "Connections (3) | Mentions | Chat about this",
             "as shipped, less History: this book has no checkpoints")
         TestRunner:assertEqual(rows[2], "← Cast | ◀ | ▶ | More…", "back, the arrows, More…")
         -- a book with checkpoints: History takes its place
@@ -1685,7 +1685,7 @@ TestRunner:test("the page: the reader's buttons over the fixed row, and back say
         ActionCache.getXrayLadderCount = function() return 2 end
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         ActionCache.getXrayLadderCount = function() return 0 end
-        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Appearances | History | Chat about this")
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections (3) | Mentions | History | Chat about this")
         b:_dismissDetail(ui:top())
         -- an entry with no links of its own that another entry names: that is
         -- a connection too (B945)
@@ -1703,7 +1703,7 @@ TestRunner:test("the page: the reader's buttons over the fixed row, and back say
         first = ui:top().buttons_table[1][1]
         TestRunner:assertEqual(first.text, "Connections")
         TestRunner:assertEqual(first.enabled, false)
-        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections | Appearances | Chat about this")
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Connections | Mentions | Chat about this")
         b:_dismissDetail(ui:top())
         -- reached with no category under it: back names nothing
         b:showItemDetail(gil, "characters", "Gil Rook", nil, nil)
@@ -1914,20 +1914,20 @@ TestRunner:test("a carried entry's page: the names in its text lead to this book
         TestRunner:assertTrue(not UIManager:isWidgetShown(page))
         TestRunner:assertEqual(onTop(), "Cast: Gil Rook, ← Osric Dunm…")
         back()
-        TestRunner:assertEqual(onTop(), "Carried entries · 2 of 2: Osric Dunmere, ←", "the page it was tapped on, in its list")
+        TestRunner:assertEqual(onTop(), "From the group · 2 of 2: Osric Dunmere, ←", "the page it was tapped on, in its list")
         TestRunner:assertEqual(ui:top()._initial_place.ratio, 0.4, "where the reader was in its text")
         -- another carried one, and on to a third page from there
         card = tap(2)
         TestRunner:assertEqual(card.hit.name .. "/" .. card.hit.source .. "/" .. card.hit.source_title, "Mira Fenn/carried/Mock Series 1")
         card.opts.on_full(card.hit)
-        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Osric Dunm…")
+        TestRunner:assertEqual(onTop(), "From the group: Mira Fenn, ← Osric Dunm…")
         card = tap(2)
         card.opts.on_full(card.hit)
         TestRunner:assertEqual(onTop(), "Cast: Gil Rook, ← Mira Fenn")
         back()
-        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Osric Dunm…")
+        TestRunner:assertEqual(onTop(), "From the group: Mira Fenn, ← Osric Dunm…")
         back()
-        TestRunner:assertEqual(onTop(), "Carried entries · 2 of 2: Osric Dunmere, ←")
+        TestRunner:assertEqual(onTop(), "From the group · 2 of 2: Osric Dunmere, ←")
         back()
         TestRunner:assertTrue(ui:top() == nil, "and the first page's ← shows the list")
         -- an entry's own text that names somebody of an earlier book
@@ -1935,7 +1935,7 @@ TestRunner:test("a carried entry's page: the names in its text lead to this book
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         card = tap(1)
         card.opts.on_full(card.hit)
-        TestRunner:assertEqual(onTop(), "Carried entries: Mira Fenn, ← Tamsin Vael")
+        TestRunner:assertEqual(onTop(), "From the group: Mira Fenn, ← Tamsin Vael")
         back()
         TestRunner:assertEqual(onTop(), "Cast · 1 of 7: Tamsin Vael, ← Cast")
         ui:top():onClose()
@@ -2016,7 +2016,7 @@ TestRunner:test("another book's entry: already in this book, on its carried list
                 hit = XrayCard.memberHit(book, { item = people[i], category_key = "characters", category_label = "Cast" }) }
             local page = ui:top()
             local out
-            for _idx, text in ipairs({ "Already in this book's X-Ray", "Already on this book's carried list", "Add to this book's carried list" }) do
+            for _idx, text in ipairs({ "Already in this book's X-Ray", "Already among this book's entries from other books", "Add to this book's entries from other books" }) do
                 if ui:has(text, page) then out = (out and out .. " + " or "") .. text end
             end
             ui:tap("Close", page)
@@ -2024,15 +2024,15 @@ TestRunner:test("another book's entry: already in this book, on its carried list
         end
         local ELIAS = '{"characters":[{"name":"Elias Marsh","aliases":["the Captain"],"description":"x"}]%s}'
         TestRunner:assertEqual(said(2, ELIAS:format("")), "Already in this book's X-Ray", "the same main name")
-        TestRunner:assertEqual(said(1, ELIAS:format("")), "Add to this book's carried list", "a nickname they share")
-        TestRunner:assertEqual(said(1, '{"characters":[{"name":"The Captain","description":"x"}]}'), "Add to this book's carried list",
+        TestRunner:assertEqual(said(1, ELIAS:format("")), "Add to this book's entries from other books", "a nickname they share")
+        TestRunner:assertEqual(said(1, '{"characters":[{"name":"The Captain","description":"x"}]}'), "Add to this book's entries from other books",
             "two of that book go by the name: which of them he is, nobody knows")
         TestRunner:assertEqual(said(1, ELIAS:format(',"__dormant":[{"name":"Captain Voss","category":"characters","source":"The Lantern","description":"x"}]')),
-            "Already on this book's carried list")
+            "Already among this book's entries from other books")
         TestRunner:assertEqual(said(1, ELIAS:format(',"__dormant":[{"name":"The Pilot","aliases":["the Captain"],"category":"characters","source":"The Lantern","description":"x"}]')),
-            "Add to this book's carried list", "the one on the list merely shares the nickname")
+            "Add to this book's entries from other books", "the one on the list merely shares the nickname")
         never = { { "Elias Marsh", "Elias Marsh" } }
-        TestRunner:assertEqual(said(2, ELIAS:format("")), "Add to this book's carried list", "the reader says he is another of the name")
+        TestRunner:assertEqual(said(2, ELIAS:format("")), "Add to this book's entries from other books", "the reader says he is another of the name")
         TestRunner:assertEqual(people[2].never_with, nil, "that book's X-Ray is only read")
     end)
     ActionCache.getXrayCache, ActionCache.getNeverMergePairs = saved_live, saved_never
@@ -2098,7 +2098,7 @@ TestRunner:test("More…: what the page does not show; the page's settings are i
         TestRunner:assertEqual(page.title, "Cast · 1 of 7", "as it was reached")
         TestRunner:assertEqual(pageRows(page)[1], "Connections (3) | Chat about this")
         ui:tap("More…", page)
-        TestRunner:assertEqual(ui:texts()[1], "Chapter Appearances", "what left the page is a row of More…")
+        TestRunner:assertEqual(ui:texts()[1], "Mentions by Chapter", "what left the page is a row of More…")
         ui:tapOutside()
         -- the X-Ray's panel, for this book
         gear = page.full_page.gear_rows(close)
@@ -2121,7 +2121,7 @@ TestRunner:test("More…: what the page does not show; the page's settings are i
         TestRunner:assertEqual(table.concat(pageRows(ui:top()), " / "), "← Cast | ◀ | ▶ | More…")
         ui:tap("More…")
         local all = table.concat(ui:texts(), " | ")
-        for _idx, want in ipairs({ "Chapter Appearances", "AI Wiki", "Chat about this", "List connections (3)…" }) do
+        for _idx, want in ipairs({ "Mentions by Chapter", "AI Wiki", "Chat about this", "List connections (3)…" }) do
             TestRunner:assertTrue(all:find(want, 1, true) ~= nil, want .. " in: " .. all)
         end
     end)
@@ -2196,7 +2196,7 @@ TestRunner:test("More… has what fits the page: where things stand has no names
                 arguments = { argument }, terminology = {}, argument_development = {} }
             page = open("arguments", argument)
             TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | → Group | Edit this entry: | Rename…"
-                .. " | Merge with another entry… | Link with a group member's entry…")
+                .. " | Merge with another entry… | Link with an entry of another book…")
         end)
         plugin._inBookGroup = saved_group
         if not ok then error(err, 0) end
@@ -2239,7 +2239,7 @@ TestRunner:test("more than four buttons make even rows; name buttons for a reade
     run(h, function()
         local b = h.b
         local rows = pageRows(h.page)
-        TestRunner:assertEqual(rows[1], "Connections (3) | Appearances | Chat about this")
+        TestRunner:assertEqual(rows[1], "Connections (3) | Mentions | Chat about this")
         TestRunner:assertEqual(rows[2], "AI Wiki | Highlights", "five: three and two")
         TestRunner:assertEqual(h.page.buttons_table[2][2].enabled, false, "no highlight names this entry: greyed out")
         TestRunner:assertEqual(#rows, 3)
@@ -2295,7 +2295,7 @@ TestRunner:test("a held row: the entry's menu, named after it, in the middle of 
         TestRunner:assertEqual(menu.title, "Gil Rook")
         TestRunner:assertTrue(menu.anchor == nil, "in the middle of the screen: it hangs from no row")
         local texts = table.concat(ui:texts(menu), " | ")
-        for _idx, want in ipairs({ "Chapter Appearances", "AI Wiki", "Chat about this", "Illustrate…",
+        for _idx, want in ipairs({ "Mentions by Chapter", "AI Wiki", "Chat about this", "Illustrate…",
                 "Edit this entry:", "Names and matching…", "Merge with another entry…" }) do
             TestRunner:assertTrue(ui:has(want, menu), want .. " in: " .. texts)
         end
@@ -2329,7 +2329,7 @@ TestRunner:test("the page's More… and the held row's menu are one list", funct
         TestRunner:assertTrue(not ui:has("Cancel", ui:top()), "a tap outside closes it: no Cancel row")
         local rest = {}
         for _idx, text in ipairs(on_list) do
-            if text ~= "Chapter Appearances" and text ~= "List connections (2)…" then rest[#rest + 1] = text end
+            if text ~= "Mentions by Chapter" and text ~= "List connections (2)…" then rest[#rest + 1] = text end
         end
         TestRunner:assertEqual(table.concat(on_page, " | "), table.concat(rest, " | "),
             "the same rows in the same order")
@@ -2375,7 +2375,7 @@ TestRunner:test("List connections from a held row: the popup over the list, and 
     end)
 end)
 
-TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held row come back to the list", function()
+TestRunner:test("Mentions by Chapter, AI Wiki and Chat about this from a held row come back to the list", function()
     local data, file = KoaMock.xray("Mock Series 3")
     local b = browser(data, file)
     local gil = entry(data, "characters", "Gil Rook")
@@ -2392,7 +2392,7 @@ TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held ro
     local ok, err = pcall(function()
         -- no book open: the appearances need the reader
         ui.stack = {}
-        ui:tap("Chapter Appearances", b:_showEntryMenu(held))
+        ui:tap("Mentions by Chapter", b:_showEntryMenu(held))
         TestRunner:assertTrue(seen.dist == nil and seen.reader and seen.reader.item_name == "Gil Rook",
             "asked to open the book")
         -- the book open on page 40 of 300, with two highlights that name him
@@ -2413,7 +2413,7 @@ TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held ro
             "every highlight that names him is shown on the device, the later one too")
         UIManager:close(ui:top())
         ui.stack = {}
-        ui:tap("Chapter Appearances", b:_showEntryMenu(held))
+        ui:tap("Mentions by Chapter", b:_showEntryMenu(held))
         TestRunner:assertTrue(seen.dist[1] == gil and seen.dist[3] == "Gil Rook", "the entry's appearances")
         TestRunner:assertTrue(seen.dist[4].from_list == true, "told it came from a list")
         TestRunner:assertTrue(seen.dist[4].nav_context == held.entry_ref.nav_context, "with the list's own walk")
@@ -2642,7 +2642,7 @@ TestRunner:test("an AI Wiki made in a version ahead of the reader stays with tha
         local ahead = view(0.67)
         local win = make(ahead)
         TestRunner:assertEqual(win.title, "AI Wiki: Gil Rook · not saved")
-        TestRunner:assertEqual(says(), "Not saved: made from a version ahead of your place.")
+        TestRunner:assertEqual(says(), "Not saved: made from a version beyond your position.")
         TestRunner:assertTrue(win.on_delete == nil and win.on_regenerate ~= nil, "nothing to delete, another one can be made")
         TestRunner:assertTrue(next(book) == nil, "the book keeps nothing")
         TestRunner:assertEqual((ahead:_entryWiki("characters", "Gil Rook") or {}).result, "Answer 1", "this view shows it again")
@@ -2981,7 +2981,7 @@ TestRunner:test("the menu ends with the page's settings, X-Ray Settings… and Q
     b.showCategoryItems = function(_self, cat) calls[#calls + 1] = "open " .. tostring(cat.key) end
     local function menuOf()
         ui.stack = {}
-        b:_openOptionsDialog({ {{ text = "Info" }} }, function() end, { {{ text = "Carried entries: X…" }} })
+        b:_openOptionsDialog({ {{ text = "Info" }} }, function() end, { {{ text = "Entries from other books: X…" }} })
         local menu, out = ui:top(), {}
         for _idx, row in ipairs(menu.buttons) do out[#out + 1] = row[1] and row[1].text or "==" end
         return table.concat(out, " | "), menu
@@ -2995,7 +2995,7 @@ TestRunner:test("the menu ends with the page's settings, X-Ray Settings… and Q
     local ok, err = pcall(function()
         -- the first page: no list of entries on it
         local texts, menu = menuOf()
-        TestRunner:assertEqual(texts, "Info | Open Book | == | Carried entries: X… | X-Ray Settings… | Quick Settings")
+        TestRunner:assertEqual(texts, "Info | Open Book | == | Entries from other books: X… | X-Ray Settings… | Quick Settings")
         tap(menu, "X-Ray Settings…")
         TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
         TestRunner:assertEqual(panels[1].opts.file, file, "the panel is this book's")
@@ -3006,7 +3006,7 @@ TestRunner:test("the menu ends with the page's settings, X-Ray Settings… and Q
         b.location = { category_key = "characters", category_label = "Cast" }
         texts, menu = menuOf()
         TestRunner:assertEqual(texts,
-            "Info | Open Book | == | Carried entries: X… | Entry Lists: Roomy ▾ | X-Ray Settings… | Quick Settings")
+            "Info | Open Book | == | Entries from other books: X… | Entry Lists: Roomy ▾ | X-Ray Settings… | Quick Settings")
         tap(menu, "Entry Lists: Roomy ▾")
         TestRunner:assertEqual(lists[1].title, "Entry Lists")
         lists[1].on_close()
@@ -3137,12 +3137,12 @@ TestRunner:test("a step's page: where it ends, what it is to the reader, since w
     -- a step past the reader's place says so
     page = XrayBrowser.historyPage(steps, 3, true)
     TestRunner:assertEqual(said(page),
-        "Up to 80%\n⚠ Beyond your reading position, may contain spoilers.\nUnchanged since 60%.\n\nB")
+        "Up to 80%\n⚠ Beyond your position, may contain spoilers.\nUnchanged since 60%.\n\nB")
     TestRunner:assertEqual(page.earlier.text, "◀ Earlier (40%)")
     TestRunner:assertEqual(page.later.text, "Later (100%) ▶")
     -- the two ends: a button with nothing that way has an arrow and leads nowhere
     page = XrayBrowser.historyPage(steps, 4, true)
-    TestRunner:assertEqual(said(page), "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nC")
+    TestRunner:assertEqual(said(page), "Whole book\n⚠ Beyond your position, may contain spoilers.\n\nC")
     TestRunner:assertTrue(page.later.text == "▶" and page.later.to == nil)
     page = XrayBrowser.historyPage(steps, 1, false)
     TestRunner:assertEqual(said(page), "Introduction\n\nI")
@@ -3160,7 +3160,7 @@ TestRunner:test("a step's page: the chapter a checkpoint ends with, the introduc
     -- every step is past the reader's place: one sentence, and the way on asks
     steps = XrayBrowser.historySteps({ hrow(0.6, "B") }, 0.3)
     local page = XrayBrowser.historyPage(steps, 0, false)
-    TestRunner:assertEqual(said(page), "Every version carrying this entry is beyond your reading position.")
+    TestRunner:assertEqual(said(page), "Every version with this entry is beyond your position.")
     TestRunner:assertTrue(page.earlier.to == nil)
     TestRunner:assertTrue(page.later.asks == true and page.later.to == 1)
 end)
@@ -3241,7 +3241,7 @@ local function versionByVersion(page)
     return ui:top()
 end
 -- What the first page tells, without its line on top
-local WHAT = "What each checkpoint added to this entry, by its place in the book."
+local WHAT = "What changed in this entry, by its place in the book."
 local function news(win)
     TestRunner:assertEqual(win.text:match("^[^\n]*"), WHAT)
     return (win.text:gsub("^[^\n]*\n+", ""))
@@ -3259,7 +3259,7 @@ local FIVE = {
 TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a step either way", function()
     local h = historyHarness(FIVE, 0.45)
     run(h, function()
-        TestRunner:assertEqual(pageRows(h.page)[1], "Connections (3) | Appearances | History | Chat about this")
+        TestRunner:assertEqual(pageRows(h.page)[1], "Connections (3) | Mentions | History | Chat about this")
         local windows = #ui.stack
         local win = versionByVersion(h.page)
         TestRunner:assertEqual(win._widget, CHAT_WINDOW)
@@ -3327,7 +3327,7 @@ TestRunner:test("History: a name in a step leads to its entry as the X-Ray has i
         h.b:_dismissDetail(ui:top())
         h.b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         ui:tap("More…", ui:top())
-        ui:tap("History through checkpoints…", ui:top())
+        ui:tap("History…", ui:top())
         -- (on what changed her role is running text too: its warden is the first)
         TestRunner:assertTrue(ui:top().full_page.html:find("A stranger at " .. a(2, "Gil Rook") .. "'s gate.", 1, true) ~= nil,
             ui:top().full_page.html)
@@ -3337,7 +3337,7 @@ TestRunner:test("History: a name in a step leads to its entry as the X-Ray has i
         h.b:_dismissDetail(ui:top())
         local held = listWith(h.b, "Tamsin Vael")
         local windows = #ui.stack
-        ui:tap("History through checkpoints…", h.b:_showEntryMenu(held))
+        ui:tap("History…", h.b:_showEntryMenu(held))
         card = tap(2)
         card.opts.on_full(card.hit)
         TestRunner:assertEqual(#ui.stack, windows + 1, "his page over the list")
@@ -3353,7 +3353,7 @@ TestRunner:test("History: the first step past the reader's place asks, once for 
         local confirm = ui:top()
         TestRunner:assertEqual(confirm._widget, "ui/widget/confirmbox")
         TestRunner:assertEqual(confirm.ok_text, "Show them")
-        TestRunner:assertTrue(tostring(confirm.text):find("beyond your reading position", 1, true) ~= nil,
+        TestRunner:assertTrue(tostring(confirm.text):find("beyond your position", 1, true) ~= nil,
             tostring(confirm.text))
         TestRunner:assertTrue(UIManager:isWidgetShown(win), "the step the reader is on stays under the question")
         -- No: nothing moves
@@ -3364,12 +3364,12 @@ TestRunner:test("History: the first step past the reader's place asks, once for 
         ui:tap("Later (asks first) ▶", win)
         sayYes(ui:top())
         win = ui:top()
-        TestRunner:assertEqual(win.text, "Up to 60%\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+        TestRunner:assertEqual(win.text, "Up to 60%\n⚠ Beyond your position, may contain spoilers.\n\n"
             .. HER .. "Tamsin Vael has left the orchard.")
         TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (40%) | Later (100%) ▶", "the next one asks no more")
         ui:tap("Later (100%) ▶", win)
         win = ui:top()
-        TestRunner:assertEqual(win.text, "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+        TestRunner:assertEqual(win.text, "Whole book\n⚠ Beyond your position, may contain spoilers.\n\n"
             .. HER .. "Tamsin Vael is the Reeve.")
         TestRunner:assertEqual(pageRows(win)[1], "◀ Earlier (60%) | ▶")
         TestRunner:assertTrue(win.buttons_table[1][2].enabled == false)
@@ -3422,7 +3422,7 @@ TestRunner:test("History from a held row: the same window over the list, closed 
         b:_dismissDetail(h.page)
         local held = listWith(b, "Tamsin Vael")
         local windows = #ui.stack
-        ui:tap("History through checkpoints…", b:_showEntryMenu(held))
+        ui:tap("History…", b:_showEntryMenu(held))
         local win = ui:top()
         TestRunner:assertEqual(win.title, "History: Tamsin Vael")
         TestRunner:assertEqual(#ui.stack, windows + 1, "the menu went, the window is over the list")
@@ -3469,7 +3469,7 @@ TestRunner:test("History: an entry no stored version knows, and one only later v
         local windows = #ui.stack
         ui:tap("History", h.page)
         TestRunner:assertEqual(ui:top()._widget, "ui/widget/infomessage")
-        TestRunner:assertEqual(ui:top().text, "No stored versions carry this entry.")
+        TestRunner:assertEqual(ui:top().text, "No version has this entry.")
         TestRunner:assertEqual(#ui.stack, windows + 1, "a notice, no window")
     end)
     h = historyHarness({ { at = 0.2, gone = true, now = true }, { at = 0.6, says = "Tamsin Vael has left the orchard." } },
@@ -3477,11 +3477,11 @@ TestRunner:test("History: an entry no stored version knows, and one only later v
     run(h, function()
         ui:tap("History", h.page)
         local win = ui:top()
-        TestRunner:assertEqual(win.text, "Every version carrying this entry is beyond your reading position.")
+        TestRunner:assertEqual(win.text, "Every version with this entry is beyond your position.")
         TestRunner:assertEqual(pageRows(win)[1], "Version by version | Later (asks first) ▶")
         ui:tap("Later (asks first) ▶", win)
         sayYes(ui:top())
-        TestRunner:assertEqual(news(ui:top()), "⚠ Beyond your reading position, may contain spoilers.\n\n"
+        TestRunner:assertEqual(news(ui:top()), "⚠ Beyond your position, may contain spoilers.\n\n"
             .. "60%: Orchard warden. Tamsin Vael has left the orchard.")
         TestRunner:assertEqual(pageRows(ui:top())[1], "Version by version")
     end)
@@ -3490,11 +3490,11 @@ TestRunner:test("History: an entry no stored version knows, and one only later v
         { at = 0.8, says = "Tamsin Vael is the Reeve." } }, 0.25)
     run(h, function()
         local win = versionByVersion(h.page)
-        TestRunner:assertEqual(win.text, "Every version carrying this entry is beyond your reading position.")
+        TestRunner:assertEqual(win.text, "Every version with this entry is beyond your position.")
         TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (asks first) ▶")
         ui:tap("Later (asks first) ▶", win)
         sayYes(ui:top())
-        TestRunner:assertEqual(ui:top().text, "Up to 60%\n⚠ Beyond your reading position, may contain spoilers.\n\n"
+        TestRunner:assertEqual(ui:top().text, "Up to 60%\n⚠ Beyond your position, may contain spoilers.\n\n"
             .. HER .. "Tamsin Vael has left the orchard.")
     end)
 end)
@@ -3529,7 +3529,7 @@ TestRunner:test("what changed: the first text whole, then only what was not said
     }
     TestRunner:assertEqual(changed(rows), "10%: Orchard warden. " .. first
         .. "\n\n30%: The salt has killed the lower rows."
-        .. "\n\n60%: Now described as: The Reeve. Also known as: the Reeve.")
+        .. "\n\n60%: Now described as: The Reeve. Other names: the Reeve.")
     -- read on with nothing new: the page says how far that holds
     rows[#rows + 1] = vrow(0.8, rows[5].says)
     TestRunner:assertEqual(changed(rows):match("[^\n]*$"), "Nothing new since then, up to 80%.")
@@ -3574,7 +3574,7 @@ TestRunner:test("what changed under protection: nothing past the reader's place 
     TestRunner:assertEqual(text, before, "that nothing is new to 40% is not said either")
     TestRunner:assertTrue(asks == true)
     text, asks = changed(rows, 0.3, true)
-    TestRunner:assertEqual(text, before .. "\n\n⚠ Beyond your reading position, may contain spoilers."
+    TestRunner:assertEqual(text, before .. "\n\n⚠ Beyond your position, may contain spoilers."
         .. "\n\n60%: Tamsin Vael is buried under the salt-apples.")
     TestRunner:assertTrue(asks == nil)
     text, asks = changed({ rows[2], rows[3] }, 0.4, false)
@@ -3624,7 +3624,7 @@ TestRunner:test("History opens on what changed, and leads to the versions and ba
         local begins = win.text:find("60%: Tamsin", 1, true)
         TestRunner:assertTrue(math.abs(win._initial_place.ratio - begins / #win.text) < 0.02, tostring(win._initial_place.ratio))
         TestRunner:assertEqual(news(win), "10%: Orchard warden. A stranger at the gate.\n\n20%: Tamsin Vael has come inland."
-            .. "\n\n⚠ Beyond your reading position, may contain spoilers."
+            .. "\n\n⚠ Beyond your position, may contain spoilers."
             .. "\n\n60%: Tamsin Vael has left the orchard.\n\n100%: Tamsin Vael is the Reeve.")
         TestRunner:assertEqual(pageRows(win)[1], "Version by version", "nothing more to ask for")
         ui:tap("Version by version", win)
@@ -3661,7 +3661,7 @@ TestRunner:test("History of where things stand: the block of each version, the c
         ui:tap("History", page)
         local win = ui:top()
         TestRunner:assertEqual(win.title, "History: Current State", "it has no name: its page's title")
-        TestRunner:assertEqual(win.text, "Where things stood at each checkpoint, by its place in the book.\n\n"
+        TestRunner:assertEqual(win.text, "Where things stood in each version, by its place in the book.\n\n"
             .. "20%: Tamsin arrives at Hollowmere.\n\n40%: The salt is rising.")
         TestRunner:assertEqual(pageRows(win)[2], "← Current State")
         ui:tap("Version by version", win)
@@ -3676,7 +3676,7 @@ TestRunner:test("History of where things stand: the block of each version, the c
         ui:tap("Later (asks first) ▶", ui:top())
         sayYes(ui:top())
         TestRunner:assertEqual(ui:top().text,
-            "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nConclusion\n\nThe orchard holds.",
+            "Whole book\n⚠ Beyond your position, may contain spoilers.\n\nConclusion\n\nThe orchard holds.",
             "the last version has its conclusion in that place, under its own word")
         ui:tap("What changed", ui:top())
         TestRunner:assertTrue(ui:top().text:find("\n\n100%: The orchard holds.", 1, true) ~= nil, ui:top().text)
@@ -3798,7 +3798,7 @@ TestRunner:test("after a typed name is deleted, the same row opens and holds the
         row.callback()
         local page = ui:top()
         TestRunner:assertEqual(page._widget, CHAT_WINDOW, "the entry's page")
-        TestRunner:assertTrue(page.text:find("Also known as: Gil Rook", 1, true) ~= nil, page.text)
+        TestRunner:assertTrue(page.text:find("Other names: Gil Rook", 1, true) ~= nil, page.text)
         TestRunner:assertTrue(page.text:find("Gil Rookwood", 1, true) == nil, "the deleted name is on no page: " .. page.text)
     end)
     h.restore()
@@ -3831,7 +3831,7 @@ TestRunner:test("the connections of an entry: its own links, then the entries th
         -- the page counts them, and so does its list
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         local page = ui:top()
-        TestRunner:assertEqual(pageRows(page)[1], "Connections (5) | Appearances | Chat about this")
+        TestRunner:assertEqual(pageRows(page)[1], "Connections (5) | Mentions | Chat about this")
         ui:tap("Connections (5)", page)
         local holder = ui:top()
         local popup = holder[1]
@@ -3864,7 +3864,7 @@ TestRunner:test("the connections of an entry: its own links, then the entries th
         TestRunner:assertEqual(target.title, "Connections · 4 of 5")
         TestRunner:assertEqual(target.text:match("^The Drowned"), "The Drowned")
         TestRunner:assertEqual(target.buttons_table[#target.buttons_table][1].text, "← Tamsin Vael")
-        TestRunner:assertEqual(pageRows(target)[1], "Connections (1) | Appearances | Chat about this",
+        TestRunner:assertEqual(pageRows(target)[1], "Connections (1) | Mentions | Chat about this",
             "and from there she is a link of its own")
         -- a change of names in place drops the kept links; a new X-Ray has its own
         local kept = b:_linkIndex()
@@ -3904,7 +3904,7 @@ TestRunner:test("a closed book's menu offers the free switch to the complete ver
         local menu, texts = menuOf(b)
         TestRunner:assertTrue(ui:has(SWITCH, menu), texts)
         TestRunner:assertTrue(texts:find("Update X-Ray", 1, true) == nil and texts:find("Rebuild", 1, true) == nil
-            and texts:find("Extend", 1, true) == nil, "nothing that needs the book's text: " .. texts)
+            and texts:find("Update to", 1, true) == nil, "nothing that needs the book's text: " .. texts)
         TestRunner:assertTrue(UIManager:isWidgetShown(b.menu), "the browser under its menu")
         ui:tap(SWITCH, menu)
         TestRunner:assertEqual(#switched, 1)
@@ -3987,7 +3987,7 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
         -- one row in the menu, its rows in the menu's place, and Back
         ui:tap(GROUP)
         TestRunner:assertEqual(table.concat(ui:texts(ui:top()), " | "), "View \"Part Two\" (pp 40–80)"
-            .. " | View Section X-Rays (2) | Generate Section X-Ray… | Generate for a section range… | Back")
+            .. " | View Section X-Rays (2) | Build Section X-Ray… | Build for several sections… | Back")
         ui:tap("Back")
         TestRunner:assertTrue(ui:has(GROUP), "the menu again")
         -- the list leaves the X-Ray under it until a section is picked there
@@ -4007,7 +4007,7 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
         -- a new one: the picker, whose Cancel comes back to this X-Ray
         b = menuOf()
         ui:tap(GROUP)
-        ui:tap("Generate Section X-Ray…")
+        ui:tap("Build Section X-Ray…")
         TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu))
         calls[3].on_cancel()
         TestRunner:assertEqual(calls[4].live, file)
@@ -4089,7 +4089,7 @@ TestRunner:test("the open book's menu shows a running build with its cancel, and
         quiet()
         -- nothing runs: the form rows, and no row of a build
         local menu, texts, b = menuOf()
-        TestRunner:assertTrue(ui:has("Extend…", menu) and ui:has("Rebuild…", menu), texts)
+        TestRunner:assertTrue(ui:has("Update to…", menu) and ui:has("Rebuild…", menu), texts)
         TestRunner:assertTrue(texts:find("tap to cancel", 1, true) == nil and texts:find("Resume", 1, true) == nil
             and texts:find("Show build progress", 1, true) == nil, "nothing of a build: " .. texts)
         -- a checkpoint build runs: its row first, the way back to its window, no form row
@@ -4097,7 +4097,7 @@ TestRunner:test("the open book's menu shows a running build with its cancel, and
         menu, texts, b = menuOf()
         TestRunner:assertEqual(ui:texts(menu)[1], RUNNING, "what runs stands first: " .. texts)
         TestRunner:assertEqual(ui:texts(menu)[2], "Show build progress…")
-        TestRunner:assertTrue(not ui:has("Extend…", menu) and not ui:has("Rebuild…", menu),
+        TestRunner:assertTrue(not ui:has("Update to…", menu) and not ui:has("Rebuild…", menu),
             "no form beside a running build: " .. texts)
         ui:tap(RUNNING, menu)
         TestRunner:assertEqual(table.concat(calls, ", "), "cancel build")
@@ -4112,7 +4112,7 @@ TestRunner:test("the open book's menu shows a running build with its cancel, and
         XrayAuto.beginFlight(file)
         menu, texts = menuOf()
         TestRunner:assertEqual(ui:texts(menu)[1], "Updating X-Ray in the background… (tap to cancel)", texts)
-        TestRunner:assertTrue(ui:has("Extend…", menu), texts)
+        TestRunner:assertTrue(ui:has("Update to…", menu), texts)
         ui:tap("Updating X-Ray in the background… (tap to cancel)", menu)
         TestRunner:assertEqual(calls[#calls], "cancel update")
         -- a build stopped by hand, with checkpoints built: Resume beside the form
@@ -4120,18 +4120,18 @@ TestRunner:test("the open book's menu shows a running build with its cancel, and
         ladder = { { progress_decimal = 0.5 }, { progress_decimal = 0.6 } }
         menu, texts, b = menuOf()
         TestRunner:assertTrue(ui:has("Resume building checkpoints (from 60%)…", menu), texts)
-        TestRunner:assertTrue(ui:has("Extend…", menu) and ui:has("Rebuild…", menu), "the form beside it: " .. texts)
+        TestRunner:assertTrue(ui:has("Update to…", menu) and ui:has("Rebuild…", menu), "the form beside it: " .. texts)
         ui:tap("Resume building checkpoints (from 60%)…", menu)
         TestRunner:assertEqual(calls[#calls], "resume")
         TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu),
-            "a build started from the menu writes this X-Ray: the browser goes, as for Extend…")
+            "a build started from the menu writes this X-Ray: the browser goes, as for Update to…")
         -- a paused automatic build: its way back in Resume's place, the form still there
         auto_on = true
         XrayAuto.suppressAuto(file)
         menu, texts, b = menuOf()
         TestRunner:assertTrue(ui:has("Resume automatic building (paused)…", menu), texts)
         TestRunner:assertTrue(texts:find("Resume building checkpoints", 1, true) == nil, "one way back, not two: " .. texts)
-        TestRunner:assertTrue(ui:has("Extend…", menu), texts)
+        TestRunner:assertTrue(ui:has("Update to…", menu), texts)
         ui:tap("Resume automatic building (paused)…", menu)
         TestRunner:assertEqual(calls[#calls], "automatic explicit")
         TestRunner:assertTrue(not UIManager:isWidgetShown(b.menu), "and here too")

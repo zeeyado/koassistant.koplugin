@@ -3,7 +3,7 @@
 -- the way back to its window, the single background update's cancel row, the
 -- paused automatic build's way back, and Resume for a build stopped by hand.
 -- The X-Ray popup spelled them twice (with and without an installed X-Ray) and
--- the X-Ray browser's ☰ menu had none of them: it offered Extend… and
+-- the X-Ray browser's ☰ menu had none of them: it offered Extend… ("Update to…" today) and
 -- Rebuild… beside a running build, whose start then only answered "An X-Ray
 -- task is already running."
 --   * what each state of the engine gives (the engine's real state is driven)
@@ -167,7 +167,7 @@ end)
 
 case("one request behind the page is worded as a generation, never as checkpoints", function()
     XrayAuto.beginLadderBuild(FILE, { 0.5 })
-    TestRunner:assertEqual(text(rows(plugin()).running), "Generating X-Ray to 50% in the background… (tap to cancel)")
+    TestRunner:assertEqual(text(rows(plugin()).running), "Building X-Ray to 50% in the background… (tap to cancel)")
 end)
 
 case("a build parked by a sleep says what it waits for", function()

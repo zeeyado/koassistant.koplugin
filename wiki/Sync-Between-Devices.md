@@ -116,7 +116,7 @@ A book, a group and a folder have the same choice in their own settings: **Priva
 - **A book's own choice comes before its group's, and the group's before the folder's.** So you can turn a folder off and leave one book in it on: the question before it says how many of its books stay on.
 - **A whole group:** a book you turned off itself stays off when you turn its group on. When you turn a group off, all its books are off. The question tells you how many books have their own choice.
 
-What the cloud folder may still say about a book you turned off: an X-Ray can contain names and facts from the earlier books of its series ([Carried entries](Book-Groups-and-Series#carried-entries)), so turn off the whole group to leave those out too. A library chat can be about several books. The title of a book that is off is not in the list of books there, only a code made from its file.
+What the cloud folder may still say about a book you turned off: an X-Ray can contain names and facts from the earlier books of its series ([Entries from other books](Book-Groups-and-Series#entries-from-other-books)), so turn off the whole group to leave those out too. A library chat can be about several books. The title of a book that is off is not in the list of books there, only a code made from its file.
 
 ## Work on two devices before they synced
 

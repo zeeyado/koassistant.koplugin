@@ -323,7 +323,7 @@ local function addBare(page, items)
             end,
         }
     end
-    local made = " " .. _("An X-Ray is made while its book is open.")
+    local made = " " .. _("An X-Ray is built while its book is open.")
     add(none, _("No X-Ray yet: %1"), _("No X-Ray yet: %1 books"),
         _("%1 has no X-Ray yet, so nothing of it is shown here.") .. made,
         _("These books have no X-Ray yet, so nothing of them is shown here.") .. made)
@@ -519,7 +519,7 @@ function SeriesPage.show(opts)
     if #page.view.books == 0 and not page.view.next then
         local there = false
         for _idx, file in ipairs(group.books) do there = there or groups().fileExists(file) end
-        say(there and _("None of these books has an X-Ray yet. Make one in any of them, and what it holds shows here.")
+        say(there and _("None of these books has an X-Ray yet. Build one in any of them, and what it holds shows here.")
             or _("The files of these books are not on the device, so their X-Rays cannot be read."))
         return
     end

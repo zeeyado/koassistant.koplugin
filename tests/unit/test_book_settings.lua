@@ -991,11 +991,11 @@ TestRunner:test("the card's two small lines: one value for all books, each with 
         TestRunner:assertEqual(m.has_override, false, "no book has its own")
         return BookSettings.xrayCardLineLabel(m.card_connections) .. ", " .. BookSettings.xrayCardLineLabel(m.card_names)
     end
-    TestRunner:assertEqual(two({}), "Always, With the full entry")
+    TestRunner:assertEqual(two({}), "Always, With the whole entry")
     TestRunner:assertEqual(two({ xray_card_connections = "never", xray_card_names = "always" }), "Never, Always")
 end)
 
-TestRunner:test("ahead (Upcoming Entities): default ON, tri-state book layer beats global", function()
+TestRunner:test("ahead (Names from Later Pages): default ON, tri-state book layer beats global", function()
     local m = BookSettings.resolveXrayMarking(makeDocSettings({}), {})
     TestRunner:assertEqual(m.ahead, true, "ahead default ON")
     m = BookSettings.resolveXrayMarking(makeDocSettings({}),
@@ -1538,11 +1538,11 @@ TestRunner:test("xrayFormHint: a pick that replaces the X-Ray says that one is s
     local plain = hint({ coverage = "whole" })
     local rebuild = hint({ coverage = "whole", rebuild = true })
     truthy(rebuild:sub(1, #plain) == plain, "what the pick gives comes first")
-    TestRunner:assertEqual(rebuild:sub(#plain + 1), " The current X-Ray is kept until the new one is saved.",
+    TestRunner:assertEqual(rebuild:sub(#plain + 1), " The X-Ray you have stays until the new one is there.",
         "then one sentence that is true whether versions are archived or not")
-    truthy(not rebuild:find("archived", 1, true) and not rebuild:find("All versions", 1, true),
-        "it promises no archive: the rebuild's own confirm says what happens to the old X-Ray, by the archiving setting")
-    truthy(not plain:find("kept until", 1, true), "a first build says nothing of an X-Ray that is not there")
+    truthy(not rebuild:find("earlier version", 1, true) and not rebuild:find("All versions", 1, true),
+        "it promises no earlier version: the rebuild's own confirm says what happens to the X-Ray from before, by the setting for them")
+    truthy(not plain:find("stays until", 1, true), "a first build says nothing of an X-Ray that is not there")
     -- a rebuild's hint stays within the pick's four lines plus that one
     for _i, delivery in ipairs({ "follow", "checkpoints", "one_bg", "now" }) do
         local text = hint({ delivery = delivery ~= "now" and delivery or nil, coverage = "whole", rebuild = true })
@@ -1556,17 +1556,17 @@ TestRunner:test("xrayFormHint: a pick that replaces the X-Ray says that one is s
     local ahead = hint({ coverage = "position", extend = true, built_ahead_pct = 60 })
     truthy(ahead:find("new AI request", 1, true) ~= nil and ahead:find("60%", 1, true) ~= nil, "the new request is named")
     truthy(#ahead <= HINT_PICK_MAX, "and it fits: " .. #ahead)
-    -- the two confirms of a rebuild say what happens to the old X-Ray, and neither promises an archive that is switched off
+    -- the two confirms of a rebuild say what happens to the X-Ray from before, and neither promises to keep it when none are kept
     local fh = assert(io.open("main.lua", "r"))
     local src = fh:read("*a")
     fh:close()
-    local _s, promised = src:gsub('_%("[^"\n]*the outgoing version is archived then%."%)', "")
-    local _s2, honest = src:gsub("the outgoing version is replaced then: version archiving is off, so it will be gone%.", "")
-    TestRunner:assertEqual(promised, 1, "the checkpoint rebuild's confirm promises an archive in one sentence")
-    TestRunner:assertEqual(honest, 1, "and has the other sentence for when archiving is off")
-    truthy(src:find("state_line = ActionCache.checkpointLimitFromFeatures(features) ~= 0\n        and _(\"Replaces your current X-Ray from scratch.", 1, true) ~= nil,
-        "chosen by the archiving setting")
-    truthy(src:find("then replaced. Version archiving is off, so it will be gone.", 1, true) ~= nil,
+    local _s, promised = src:gsub('_%("[^"\n]*first checkpoint of the new one is there%. It is then kept as an earlier version%."%)', "")
+    local _s2, honest = src:gsub("first checkpoint of the new one is there%. It is then gone, because no earlier versions are kept%.", "")
+    TestRunner:assertEqual(promised, 1, "the checkpoint rebuild's confirm promises an earlier version in one sentence")
+    TestRunner:assertEqual(honest, 1, "and has the other sentence for when none are kept")
+    truthy(src:find("state_line = ActionCache.checkpointLimitFromFeatures(features) ~= 0\n        and _(\"Rebuilds your X-Ray from the beginning.", 1, true) ~= nil,
+        "chosen by the setting for earlier versions")
+    truthy(src:find("stays until the new one is there. It is then gone, because no earlier versions are kept.", 1, true) ~= nil,
         "as the one-request rebuild's confirm does")
 end)
 
@@ -1936,7 +1936,7 @@ TestRunner:test("the key is a per-book key and a group key", function()
     for _i, key in ipairs(require("koassistant.books.group_settings").keys()) do group_keys[key] = true end
     TestRunner:assertEqual(group_keys[BookSettings.KEY_XRAY_CARRIED], true, "a group can set it (the #116 ask)")
     TestRunner:assertEqual(require("koassistant.books.group_settings").keyLabel(BookSettings.KEY_XRAY_CARRIED),
-        "Carried entries", "named in confirms and toasts")
+        "Entries from other books", "named in confirms and toasts")
 end)
 
 TestRunner:suite("resolveXrayStatus (B271: book > global > on)")
@@ -2093,12 +2093,12 @@ TestRunner:test("X-Ray updates: the row says what holds now, and one picker keep
             local letters = select(2, row[1].text:gsub("[^\128-\191]", ""))
             presetTrue(letters <= 32, row[1].text .. " (" .. letters .. " letters)")
         end
-        tapRow(picker, "Follow my reading position")
+        tapRow(picker, "Follow my position")
         TestRunner:assertEqual(ds._data[HOLD], "position", "the pick is the book's")
         TestRunner:assertEqual(closed, 1, "a pick tells the screen that opened the picker")
         TestRunner:assertEqual(promoted, 1, "and an open book's X-Ray takes it now")
         picker = open()
-        presetTrue(picker.buttons[2][1].text:find("\u{25CF} Follow my reading position", 1, true) ~= nil,
+        presetTrue(picker.buttons[2][1].text:find("\u{25CF} Follow my position", 1, true) ~= nil,
             picker.buttons[2][1].text)
         tapRow(picker, "Cancel")
         TestRunner:assertEqual(closed, 2, "Cancel goes back too")

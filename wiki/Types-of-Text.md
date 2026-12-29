@@ -22,7 +22,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 
 **The word** stands in front of the title in every request that names the text (`Paper: "…"`). With [Book information](Privacy-and-Data) set to None nothing names the text, and the word stays out too. An action you write yourself can use it with `{type}` ([Template Variables](Template-Variables)).
 
-**The X-Ray.** The Type counts when an X-Ray is created or rebuilt; one you have keeps the kind it was built as. When you pick a Type for the open book and its X-Ray is of another kind, you are offered a rebuild (**Rebuild…** or **Not now**). See [Using X-Ray](Using-X-Ray#type).
+**The X-Ray.** The Type counts when an X-Ray is built or rebuilt; one you have keeps the kind it was built as. When you pick a Type for the open book and its X-Ray is of another kind, you are offered a rebuild (**Rebuild…** or **Not now**). See [Using X-Ray](Using-X-Ray#type).
 
 **Spoiler protection.** There is nothing to spoil in an academic book, a textbook, a paper, an article or a manual. With one of these picked, the text is not protected, whatever its own row says: the AI is told that it can answer about all of it, [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) may read the whole document, and X-Ray checkpoints are shown as soon as they are built. The row says so: "Spoiler protection: Follow global (On) (off: Type is Paper)". Your stored setting stays as it is, and the Spoiler button of a chat can still turn protection on for that chat. A paper or an article that Automatic [finds by itself](#what-automatic-goes-by) starts without protection too, but there your own **On** counts: set for the text, its group or its folder, it keeps protection on. See [Spoiler Protection](Spoiler-Protection).
 
@@ -96,7 +96,7 @@ General and library chats are never treated as research. An action file of your 
 
 ## The X-Ray for papers
 
-With the Type **Paper**, a new X-Ray has seven categories made for research: **Key Concepts**, **Foundations** (the thinking the paper builds on), **Methodology**, **Findings**, **Referenced Works**, **Technical Terms** and **Figures & Data**, then **Current Position** (an X-Ray up to your page) or **Conclusion** (one of the whole document). The prompt tells the AI to fit them to the field, since a physics paper divides differently from a sociology study, and to leave out Figures & Data when a paper has none worth listing.
+With the Type **Paper**, a new X-Ray has seven categories made for research: **Key Concepts**, **Foundations** (the thinking the paper builds on), **Methodology**, **Findings**, **Referenced Works**, **Technical Terms** and **Figures & Data**, then **Current Position** (an X-Ray up to your position) or **Conclusion** (one of the whole document). The prompt tells the AI to fit them to the field, since a physics paper divides differently from a sociology study, and to leave out Figures & Data when a paper has none worth listing.
 
 It is never chosen by itself: only by a Type you picked for the text, its group, its folder or everything. Under Automatic a paper gets the nonfiction X-Ray.
 
