@@ -364,6 +364,13 @@ Registry.entries = {
         notes = "Machine-owned cache of provider-reported model metadata (OpenRouter supported_parameters). Safe to delete; re-fetched on demand.",
     },
     {
+        id = "book_details", label = "Book details cache",
+        location = "settings_dir", ref = "koassistant_book_details.lua",
+        category = "internal", backup = false,
+        reset_in = { "wipe_all" }, uninstall = true,
+        notes = "What the books on this device say of themselves (B105; koassistant/books/book_details.lua): books = { [path] = { time, size, series, index, authors, keywords } }, written once a group is made of a series, an author or a keyword. Machine-owned; safe to delete: the books are read once more.",
+    },
+    {
         id = "pinned_general", label = "Pinned (general)",
         location = "settings_dir", ref = "koassistant_pinned_general.lua",
         category = "artifacts", backup = true, kind = "results", merge = "pins",
@@ -997,6 +1004,7 @@ function Registry.followFolderMove(old_dir, new_dir, settings)
     -- them by the old path
     count = count + require("koassistant.books.book_groups").updateForFolderMove(old_dir, new_dir)
     count = count + require("koassistant.books.folder_settings").updateForFolderMove(old_dir, new_dir)
+    require("koassistant.books.book_details").updateForFolderMove(old_dir, new_dir)
     require("koassistant.images.image_generator").updateIndexForMove(old_dir, new_dir, false, true)
     require("koassistant.chat.chat_history_manager").lastOpenedMoved(old_dir, new_dir)
     local BookStore = require("koassistant.storage.book_store")

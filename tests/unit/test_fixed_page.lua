@@ -611,7 +611,8 @@ TestRunner:test("every child process that reads the open book opens it anew", fu
     local reads_book = { ["koassistant/request/fixed_page.lua"] = true, ["koassistant/tools/book_tools.lua"] = true,
         ["koassistant/xray/xray_browser.lua"] = true, ["koassistant/xray/xray_index.lua"] = true }
     local others = { "api/base", "api/openai_codex_oauth", "chat/chat_history_dialog", "images/image_generator", "request/gpt_query",
-        "request/stream_handler", "storage/cloud_backup", "storage/update_checker", "ui/backup_windows", "ui/waiting",
+        "request/stream_handler", "storage/cloud_backup", "storage/cloud_sync", "storage/update_checker", "ui/backup_windows",
+        "ui/waiting", "books/book_details", -- (which takes what KOReader holds of the open book)
         "xray/story_guide_ui" } -- (of an EPUB alone)
     for _i, name in ipairs(others) do reads_book["koassistant/" .. name .. ".lua"] = false end
     local list = assert(io.popen("ls '" .. PLUGIN_DIR .. "'/*.lua '" .. PLUGIN_DIR .. "'/koassistant/*/*.lua"))
@@ -621,6 +622,7 @@ TestRunner:test("every child process that reads the open book opens it anew", fu
         f:close()
         local name = path:sub(#PLUGIN_DIR + 2)
         local starts = text:find("runInSubProcess[,%(]") or text:find("[rR]unInSubprocess%(") or text:find("Waiting%.beside%(")
+            or text:find("%.child%(")
         if starts then
             TestRunner:assertTrue(reads_book[name] ~= nil, name .. " starts a child process: does it read the open book?")
             if reads_book[name] then

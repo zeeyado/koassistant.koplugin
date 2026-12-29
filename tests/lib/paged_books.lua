@@ -10,7 +10,7 @@
 --       -- letters its signs are: KOReader's text of it is "no letter known", sign for sign)
 --       -- ({ "an address in the margin", x = 400, y = 180, up = true } runs up the page from there;
 --       -- the line after it goes on where the one before it had stopped)
---       title = "...", author = "...",
+--       title = "...", author = "...", keywords = "one line, as their maker typed it",
 --   })
 --   PagedBooks.djvu(path, { "a printed line", "the next one" })
 --
@@ -142,8 +142,8 @@ function PagedBooks.pdf(path, book)
         end
     end
     objects[catalog] = "<< /Type /Catalog /Pages " .. ref(root) .. (outlines and " /Outlines " .. ref(outlines) or "") .. " >>"
-    objects[info] = string.format("<< /Title (%s) /Author (%s) >>", winAnsi(book.title or "A paged book"),
-        winAnsi(book.author or "A. Fixture"))
+    objects[info] = string.format("<< /Title (%s) /Author (%s)%s >>", winAnsi(book.title or "A paged book"),
+        winAnsi(book.author or "A. Fixture"), book.keywords and " /Keywords (" .. winAnsi(book.keywords) .. ")" or "")
     local out, offsets, size = { "%PDF-1.4\n" }, {}, 9
     for n, body in ipairs(objects) do
         offsets[n] = size

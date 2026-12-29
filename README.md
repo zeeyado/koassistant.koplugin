@@ -253,7 +253,7 @@ Each line opens to a short description with pictures.
 <summary><b>Books, series and folders</b>: a page and settings for each</summary>
 
 - [Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub): one page per book with its saved results, chats, notebook and settings. [Folders](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub#folder-settings) have settings too.
-- [Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series): a series or a project, made by hand or kept in step with a folder or a collection.
+- [Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series): a series or a project, made by hand, or kept in step with a folder, a collection, or the series your books name.
 - [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode): a paper, a manual, a textbook or a word of one's own, so that the AI knows what it reads.
 
 <p align="center">

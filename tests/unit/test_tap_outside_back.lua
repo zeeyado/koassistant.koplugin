@@ -128,7 +128,7 @@ local SITES = {
     { "koassistant/xray/xray_dedup.lua", "title = T(_(\"%1: %2\"), pair.cat_label, reasonLabel(pair.reason))", 1, "back" },
     { "koassistant/xray/xray_dedup.lua", 'title = _("Pairs marked not the same: tap one to have it suggested again")', 1, "showList(false)" },
     -- Groups
-    { "koassistant/books/book_groups_ui.lua", "tagged with the series \\\"%2\\\".\"),", 1, "done" },
+    { "koassistant/books/book_details_ui.lua", "title = opts.title,", 1, "opts.back" },
     { "koassistant/books/book_groups_ui.lua", 'title_text = T(_("Move \\"%1\\" to position"), title)', 1, "GroupsUI.showMoveDialog(group_id, path, opts)" },
     { "koassistant/books/book_groups_ui.lua", 'title = T(_("Groups: %1"), BookGroups.displayTitle(path, opts.ui))', 1, "opts.on_close()" },
     -- Book Settings: the Quiz spinners

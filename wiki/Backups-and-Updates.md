@@ -90,6 +90,7 @@ Everything is on your device, in three places. The table also says what goes int
 | Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | yes, under **X-Rays & Saved Results** | no |
 | A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | once you [turn them on](Sync-Between-Devices#notebooks) |
 | The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
+| The series, authors and keywords your books name, for [groups made from them](Book-Groups-and-Series#creating-a-group) | settings folder: `koassistant_book_details.lua` | no, they are read again from the books | no |
 | The cloud folder of this device, the backups still to be uploaded, and what the last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
 | What you chose under **What to Sync** for all books ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs)); for a book, a group or a folder it is with their settings | settings folder: `koassistant_sync.lua` | no; what you chose for a book, a group or a folder: yes, under **Groups & Book Settings** | yes |
 | Exported chats and results | data folder: `koassistant_exports/`, or a folder you pick | no | no |

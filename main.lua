@@ -222,6 +222,8 @@ function AskGPT:init()
   self:patchReadHistoryForFolderMoves()
   -- ... and a collection's new name, for the groups that follow one (B105)
   self:patchReadCollectionForRenames()
+  -- ... and what a reader corrects in KOReader's Book information
+  self:letMetadataEventPass()
 
   -- Cross-book X-Ray knowledge (S4, ref #90): the lookup direction follows
   -- the current book's spoiler protection; group edits and live X-Ray writes
@@ -5716,6 +5718,7 @@ function AskGPT:_sweepCrossBookSurfaces()
   closeField("koassistant.books.book_page", "_menu")
   closeField("koassistant.books.series_page", "_window")
   closeField("koassistant.books.series_page", "_menu")
+  closeField("koassistant.books.group_page", "_values_menu")
   closeField("koassistant.books.group_page", "_menu")
   closeField("koassistant.books.group_page", "_list_menu")
   closeField("koassistant.artifacts.artifact_browser", "current_menu")
@@ -22842,12 +22845,30 @@ function AskGPT:offerNotebookMigration(old_location, new_location)
   })
 end
 
+--- KOReader's cover browser answers InvalidateMetadataCache with true, and a
+--- widget hands an event to its parts one after the other until one of them does.
+--- Where all plugins lie in one folder (a Kobo, a Kindle) it comes before this
+--- one, which then never hears that a book's title, author or series was
+--- corrected or reset. So its answer is left out here, and the event goes on.
+function AskGPT:letMetadataEventPass()
+  local covers = self.ui and self.ui.coverbrowser
+  if type(covers) ~= "table" or rawget(covers, "onInvalidateMetadataCache") then return end
+  covers.onInvalidateMetadataCache = function(browser, ...)
+    -- (looked up at each call: another plugin may have put its own there. KOReader
+    -- keeps a plugin's handlers as tables that can be called)
+    getmetatable(browser).onInvalidateMetadataCache(browser, ...)
+  end
+end
+
 --- KOReader broadcasts this after a Book information edit (title/authors/
 --- cover) for `file`, from the reader or the file browser. The chat index
 --- carries the effective title/author (Fix M), so refresh that one entry
 --- right away; the refresh no-ops when nothing indexed changed.
 function AskGPT:onInvalidateMetadataCache(file)
-  if type(file) ~= "string" or not self:documentHasChats(file) then return end
+  if type(file) ~= "string" then return end
+  -- (its series, authors and keywords, for the groups that go by them: B105)
+  require("koassistant.books.book_details").forget(file)
+  if not self:documentHasChats(file) then return end
   local ok, err = pcall(function()
     require("koassistant.chat.chat_history_manager"):refreshChatIndexEntry(file, self.ui)
   end)

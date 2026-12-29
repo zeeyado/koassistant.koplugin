@@ -312,8 +312,9 @@ end
 --- (dir under S.BOOKS), one file of the book per entry of `files` (the inside of its <body>, so
 --- each one starts a page), and with `toc` a table of contents: { title, the id it points to in
 --- the first file, depth (1) } per entry. `more` = what else its metadata says: identifiers = {
---- "a number", ... }, series = "its name"; and with a table of contents pages = its publisher's page
---- numbers, { "12", the id in the first file the page begins at } per page. Returns its path
+--- "a number", ... }, series = "its name", series_index, authors and keywords = { "one", ... }; and
+--- with a table of contents pages = its publisher's page numbers, { "12", the id in the first file
+--- the page begins at } per page. Returns its path
 function S.makeEpub(dir, name, title, files, toc, more)
     local function run(cmd)
         local ok = os.execute(cmd)
@@ -376,12 +377,22 @@ function S.makeEpub(dir, name, title, files, toc, more)
         said[#said + 1] = "    <dc:identifier>" .. S.xml(id) .. "</dc:identifier>"
     end
     if more and more.series then said[#said + 1] = '    <meta name="calibre:series" content="' .. S.xml(more.series) .. '"/>' end
+    if more and more.series_index then
+        said[#said + 1] = '    <meta name="calibre:series_index" content="' .. more.series_index .. '"/>'
+    end
+    for _i, word in ipairs(more and more.keywords or {}) do
+        said[#said + 1] = "    <dc:subject>" .. S.xml(word) .. "</dc:subject>"
+    end
+    local creators = {}
+    for i, who in ipairs(more and more.authors or { "A. Fixture" }) do
+        creators[i] = "    <dc:creator>" .. S.xml(who) .. "</dc:creator>"
+    end
     write("OEBPS/content.opf", {
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">',
         '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
         "    <dc:title>" .. S.xml(title) .. "</dc:title>",
-        "    <dc:creator>A. Fixture</dc:creator>",
+        table.concat(creators, "\n"),
         '    <dc:identifier id="uid">koa-' .. S.NAME .. "-" .. name .. "</dc:identifier>",
         "    <dc:language>en</dc:language>",
         table.concat(said, "\n"),

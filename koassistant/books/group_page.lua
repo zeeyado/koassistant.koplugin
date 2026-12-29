@@ -1,13 +1,14 @@
 --[[--
-Group pages (G0, docs/group_hub_plan.md, 2026-09-06): two full-screen
-singletons in the Book Hub's shape.
+Group pages (G0, docs/group_hub_plan.md, 2026-09-06): full-screen singletons
+in the Book Hub's shape, the two below and the list a series, an author or a
+keyword is picked from (showValues, B105).
 
 - The GROUP HUB: THE per-group screen — GroupsUI.showGroup opens it, so every
   entry point and every group flow's reopen lands here. Rows: the ACTION
   rows first (the group's X-Ray where its kind shares = series_page.lua, the
   kind-named Chat/Action row, Group Settings… = group_settings.lua, and on a
-  group that keeps in step with a folder or a collection the row that says so,
-  B105) so a long book list never pushes them onto the next page, then a dim
+  group that keeps in step with something the row that says so, B105) so a long
+  book list never pushes them onto the next page, then a dim
   hint and the members in order (tap = that book's Book Hub, hold = the move /
   open / remove dialog; the open book's row says "open", one that joined by
   itself since the last visit "new", one that is gone from the followed folder
@@ -21,15 +22,18 @@ singletons in the Book Hub's shape.
   Rows: a dim hint, every group with its kind's emoji and "Kind · N books"
   on the right (tap = its hub, hold = the group's management popup,
   GroupsUI.showGroupDialog with the move arrows), then New group…, New group
-  from folder…, New group from collection…, and with a book open New group
-  with this book… + the series suggestion. The title-bar hamburger is an
+  from folder…, New group from collection…, New group from series, author or
+  keyword…, and with a book open New group with this book… + the series
+  suggestion. The title-bar hamburger is an
   anchored dropdown: the create rows again and "Sort groups…" — one-shot
   reorders of the stored list by name or by kind (groups stay movable by
   hand; sorting is an action, not a second state).
 
-Both are strictly VIEWS: nothing generated, nothing stored. A group that follows a
-folder or a collection is looked at once its page is on the screen
-(GroupSync.look: names only): the hub looks at its own, the list at every one.
+Both are strictly VIEWS: nothing generated, nothing stored. A group that follows
+something is looked at once its page is on the screen (GroupSync.lookAt): the
+hub looks at its own, the list at every one. A folder and a collection are names
+to compare; the books that have to be asked what they say are asked behind the
+page, and no further once it is closed.
 
 Stacking rule: overlays (pickers, dialogs, the library input dialog, a
 member's Book Hub, an X-Ray browser a fold opens, the hub over the list)
@@ -90,9 +94,10 @@ local function kindCount(kind, n)
 end
 
 -- ---------------------------------------------------------------- page plumbing
--- Two singletons share it: slot "" = the hub (fields _menu/_ctx/…), slot
--- "_list" = the groups list (_list_menu/_list_ctx/…). The ghost sweep in
--- main.lua closes both by field name.
+-- Three singletons share it: slot "" = the hub (fields _menu/_ctx/…), slot
+-- "_list" = the groups list (_list_menu/_list_ctx/…), slot "_values" = the
+-- series, authors or keywords to pick from. The ghost sweep in main.lua closes
+-- each by field name.
 local function closePage(slot, opts)
     local menu = GroupPage[slot .. "_menu"]
     if not menu then return end
@@ -200,15 +205,15 @@ local function refreshPage(slot, ctx)
 end
 
 -- A piece of work for each of `due`, one at a time with room for a touch
--- between two, as long as that page is open; then `done`
+-- between two, as long as that page is open; then `done`. each(one, go_on)
+-- calls go_on when it is through, at once or later
 local function oneByOne(slot, ctx, due, each, done)
     local i = 0
     local function step()
         if GroupPage[slot .. "_ctx"] ~= ctx then return end
         i = i + 1
         if not due[i] then return done() end
-        each(due[i])
-        UIManager:scheduleIn(AFTER_PAINT_S, step)
+        each(due[i], function() UIManager:scheduleIn(AFTER_PAINT_S, step) end)
     end
     if #due > 0 then UIManager:scheduleIn(AFTER_PAINT_S, step) end
 end
@@ -302,7 +307,7 @@ local function hubBuild(ctx)
     -- never while the place cannot be read or was not looked at yet
     local function isGone(path)
         return follow ~= nil and not away and sync().stateOf(ctx.group_id) == "here"
-            and not (follow.own and follow.own[path]) and not BookGroups.sourceHolds(follow, path)
+            and not (follow.own and follow.own[path]) and BookGroups.sourceHolds(follow, path) == false
     end
     -- Help line above the members (maintainer): the hold gesture is the one
     -- thing a reader cannot see
@@ -342,7 +347,7 @@ local function hubBuild(ctx)
         if missing then
             title = title .. " " .. _("(missing)")
         elseif isGone(captured) then
-            mark = sync().goneMark(follow)
+            mark = sync().goneMark(follow, captured)
         end
         if captured == open_file then mark = _("open")
         elseif ctx.new_books[captured] then mark = _("new") end
@@ -435,16 +440,22 @@ function GroupPage.close(opts) closePage("", opts) end
 local function lookAtOwn(ctx)
     if GroupPage._ctx ~= ctx then return end
     local BookGroups, GroupSync = groups(), sync()
-    local known = GroupSync.stateOf(ctx.group_id)
-    local joined, state = GroupSync.look(ctx.group_id, { plugin = ctx.plugin, ui = ctx.ui })
-    if #joined > 0 then
-        refreshPage("", ctx)
-        UIManager:show(require("koassistant.ui.notice"):new{
-            text = GroupSync.joinedText(ctx.group_id, joined),
-        })
-    elseif state == "here" and known ~= "here" and #BookGroups.goneFromSource(BookGroups.byId(ctx.group_id)) > 0 then
-        refreshPage("", ctx)
+    -- How many of its books the rows mark as gone
+    local function gone()
+        local group = GroupSync.stateOf(ctx.group_id) == "here" and BookGroups.byId(ctx.group_id)
+        return group and #BookGroups.goneFromSource(group) or 0
     end
+    local marked = gone()
+    GroupSync.lookAt(ctx.group_id, { plugin = ctx.plugin, ui = ctx.ui }, {
+        still = function() return GroupPage._ctx == ctx end,
+    }, function(joined)
+        if #joined > 0 then
+            UIManager:show(require("koassistant.ui.notice"):new{
+                text = GroupSync.joinedText(ctx.group_id, joined),
+            })
+        end
+        if #joined > 0 or gone() ~= marked then refreshPage("", ctx) end
+    end)
 end
 
 -- The hub is on the screen: the members of whose X-Ray the results' index
@@ -456,7 +467,10 @@ local function learnReaches(ctx)
     for _idx, path in ipairs(groups().byId(ctx.group_id).books) do
         if ActionCache.xrayReach(path) == nil and groups().fileExists(path) then due[#due + 1] = path end
     end
-    oneByOne("", ctx, due, function(path) ActionCache.refreshIndex(path, { no_flush = true }) end, function()
+    oneByOne("", ctx, due, function(path, go_on)
+        ActionCache.refreshIndex(path, { no_flush = true })
+        go_on()
+    end, function()
         G_reader_settings:flush()
         refreshPage("", ctx)
     end)
@@ -531,6 +545,8 @@ local function listHamburger(ctx, menu)
         rows[#rows + 1] = { text = _("New group from collection…"),
             callback = function() GroupsUI.newGroupFromCollectionFlow(flow_opts) end }
     end
+    rows[#rows + 1] = { text = _("New group from series, author or keyword…"),
+        callback = function() GroupsUI.newGroupFromDetailsFlow(flow_opts) end }
     local open_file = ctx.ui and ctx.ui.document and ctx.ui.document.file
     if open_file then
         rows[#rows + 1] = { text = _("New group with this book…"),
@@ -608,6 +624,8 @@ local function listBuild(ctx)
         row(E("\u{2795}", _("New group from collection…"), em),
             function() GroupsUI.newGroupFromCollectionFlow(flow_opts) end)
     end
+    row(E("\u{2795}", _("New group from series, author or keyword…"), em),
+        function() GroupsUI.newGroupFromDetailsFlow(flow_opts) end)
     local open_file = ctx.ui and ctx.ui.document and ctx.ui.document.file
     if open_file then
         row(E("\u{2795}", _("New group with this book…"), em),
@@ -625,17 +643,31 @@ function GroupPage.closeList(opts) closePage("_list", opts) end
 
 -- The list is on the screen: every group that follows something is looked
 -- at, one at a time with room for a touch between two, and the rows are built
--- again at the end when books joined
+-- again at the end when books joined. The ones whose books have to be asked
+-- what they say come last: that can take minutes, the first time
 local function lookAtAll(ctx)
-    local due, any = {}, false
+    local due, slow = {}, {}
     for _idx, group in ipairs(groups().all()) do
-        if type(group.follow) == "table" then due[#due + 1] = group.id end
+        if type(group.follow) == "table" then
+            table.insert(group.follow.kind == "data" and slow or due, group.id)
+        end
     end
-    oneByOne("_list", ctx, due, function(id)
-        if #sync().look(id, { plugin = ctx.plugin, ui = ctx.ui }) > 0 then any = true end
-    end, function()
-        if any then refreshPage("_list", ctx) end
-    end)
+    -- (a place several of them look in is listed once)
+    local how = { listed = {}, still = function() return GroupPage._list_ctx == ctx end }
+    local function look(list, done)
+        local any = false
+        if #list == 0 then return done() end
+        oneByOne("_list", ctx, list, function(id, go_on)
+            sync().lookAt(id, { plugin = ctx.plugin, ui = ctx.ui }, how, function(joined)
+                if #joined > 0 then any = true end
+                go_on()
+            end)
+        end, function()
+            if any then refreshPage("_list", ctx) end
+            done()
+        end)
+    end
+    look(due, function() look(slow, function() end) end)
 end
 
 --- Show (or refresh) the Groups list.
@@ -650,5 +682,58 @@ function GroupPage.showList(opts)
     }
     if openPage("_list", page, listBuild, { hamburger = listHamburger }) then lookAtAll(page) end
 end
+
+-- ---------------------------------------------------------------- the values
+-- What the books of a place name, as KOReader lists it for a collection: the
+-- value and the number of its books. The ones a single book names stand last
+local function valuesBuild(ctx)
+    local paths, left = ctx.books()
+    local values = require("koassistant.books.book_details").values(ctx.field, paths)
+    local items, alone = {}, {}
+    if left > 0 then
+        items[1] = { text = T(_("%1 book(s) are not read yet. Tap to go on."), left), callback = ctx.on_more }
+    end
+    for _idx, entry in ipairs(values) do
+        local captured = entry
+        local several = #captured.paths > 1
+        local count = several and T(_("%1 books"), #captured.paths) or nil
+        -- Tapped, it leads to the group there is
+        if groups().followerOf({ kind = "data", field = ctx.field, value = captured.value,
+            path = ctx.place.path, name = ctx.place.name }) then
+            count = count and T(_("%1 · has a group"), count) or _("has a group")
+        end
+        table.insert(several and items or alone, {
+            text = captured.value,
+            mandatory = count,
+            callback = function() ctx.on_pick(captured.value, captured.paths) end,
+        })
+    end
+    if #alone > 0 then
+        items[#items + 1] = { text = _("In one book each"), bold = true, separator = true, callback = function() end }
+        for _idx, item in ipairs(alone) do items[#items + 1] = item end
+    end
+    local name = ctx.field == "series" and _("Series") or ctx.field == "authors" and _("Authors") or _("Keywords")
+    return {
+        title = T(_("%1 (%2)"), name, #values),
+        subtitle = require("koassistant.books.book_details_ui").placeLabel(ctx.place),
+        items = items,
+    }
+end
+
+--- The series, authors or keywords to pick one from (book_details_ui.lua asks
+--- for it and stays under it).
+--- @param opts table { plugin, ui, field, place = where they were looked for,
+---   books = function -> paths, how many of them are not read yet, on_pick =
+---   function(value, paths), on_more = function, reads the rest }
+function GroupPage.showValues(opts)
+    opts.key, opts.front = opts.field, true
+    openPage("_values", opts, valuesBuild)
+end
+
+--- The rows again: more books were read.
+function GroupPage.refreshValues() refreshPage("_values", GroupPage._values_ctx) end
+
+--- Close it. opts.silent as for the hub.
+function GroupPage.closeValues(opts) closePage("_values", opts) end
 
 return GroupPage

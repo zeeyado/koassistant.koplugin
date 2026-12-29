@@ -1,9 +1,10 @@
--- Groups that keep in step with a folder or a KOReader collection (B105,
--- docs/folder_groups_plan.md section 4): the store's record
+-- Groups that keep in step with a folder, a KOReader collection, or a series, an
+-- author or a keyword that the books name (B105, docs/folder_groups_plan.md
+-- section 4): the store's record
 -- (koassistant/books/book_groups.lua), the look (group_sync.lua), what the
 -- books that join take of the group's settings (group_settings.lua), and the
 -- screens: the ticks when a group is made, the popup, the Group Hub's row and
--- marks, the Groups list, a folder's long press.
+-- marks, the Groups list, a folder's long press, the page a series is picked from.
 --
 -- The folders are invented: the file system, KOReader's collections and the
 -- member books' own settings stand in as tables, everything else is the real
@@ -157,13 +158,15 @@ stub("koassistant.storage.book_store", {
     end,
 })
 local saved_grs = rawget(_G, "G_reader_settings")
-_G.G_reader_settings = { readSetting = function() return nil end, saveSetting = function() end,
+local prefs = {}  -- KOReader's own settings
+_G.G_reader_settings = { readSetting = function(_self, key) return prefs[key] end, saveSetting = function() end,
     flush = function() end, isTrue = function() return false end }
 
 -- The modules that take a stand-in at load come up fresh, and leave with it
 for _idx, name in ipairs({ "koassistant.storage.doc_settings", "koassistant.books.library_scanner",
     "koassistant.ui.book_picker", "koassistant.books.book_groups", "koassistant.books.group_settings",
-    "koassistant.books.group_sync", "koassistant.books.group_page", "koassistant.books.book_groups_ui" }) do
+    "koassistant.books.group_sync", "koassistant.books.group_page", "koassistant.books.book_groups_ui",
+    "koassistant.books.book_details", "koassistant.books.book_details_ui" }) do
     stub(name, nil)
 end
 
@@ -199,13 +202,42 @@ local GroupSettings = require("koassistant.books.group_settings")
 local GroupsUI = require("koassistant.books.book_groups_ui")
 local GroupPage = require("koassistant.books.group_page")
 local BookPicker = require("koassistant.ui.book_picker")
+local BookDetails = require("koassistant.books.book_details")
 local BS = require("koassistant.books.book_settings")
 BookGroups.displayProps = function(path) return (path:match("([^/]+)%.epub$") or path), nil end
+
+-- What KOReader reads in each file (says), what it knows without opening it,
+-- and the child processes that ask: a plain call each
+local says, known, reads = {}, {}, 0
+local reader = { bookinfo = { getDocProps = function(_self, path, _props, cheap)
+    if cheap then return known[path] and says[path] or {} end
+    reads = reads + 1
+    return says[path] or {}
+end } }
+local Waiting = require("koassistant.ui.waiting")
+local saved_child = Waiting.child
+local children, no_process = 0, false
+Waiting.child = function(task)
+    if no_process then return nil end
+    children = children + 1
+    local real = collectgarbage
+    local results = table.pack(task())
+    _G.collectgarbage = real
+    return { ended = function() return true end, results = results, stop = function() end }
+end
 
 local saves, notified = 0, {}
 local mem
 local function fresh()
     mem = {}
+    says, known, reads, children, no_process, prefs = {}, {}, 0, 0, false, { home_dir = "/lib" }
+    local details = {}
+    BookDetails._setStoreForTests({
+        readSetting = function(_self, key) return details[key] end,
+        saveSetting = function(_self, key, value) details[key] = value end,
+        flush = function() end,
+    })
+    package.loaded["koassistant.books.book_details_ui"] = nil  -- (it remembers where was looked last)
     files, dirs, spelled, own = {}, {}, {}, {}
     xrays, ladders = {}, {}
     walks, writes, saves, dirty = 0, 0, 0, 0
@@ -214,6 +246,7 @@ local function fresh()
     ui.stack, ui.shown, ui.no_added_widgets = {}, {}, nil
     GroupPage.close({ silent = true })
     GroupPage.closeList({ silent = true })
+    GroupPage.closeValues({ silent = true })
     BookGroups._setStoreForTests({
         readSetting = function(_self, key) return mem[key] end,
         saveSetting = function(_self, key, value) mem[key] = value end,
@@ -918,8 +951,406 @@ test("a folder without books says so and leads nowhere else", function()
     ok(ui:top()._widget == "ui/widget/infomessage", ui:top()._widget)
 end)
 
+print("")
+print("  [a series, an author or a keyword that the books name]")
+
+-- A list that hangs from a button: tap the line with these words
+local hanging
+plugin.showQuickSettingsPopup = function(_self, _title, items, _close, _on_close, anchor)
+    anchor()
+    hanging = items
+end
+local function pickPlace(text)
+    local texts = {}
+    for _idx, item in ipairs(hanging) do
+        if item.text == text then return item.callback() end
+        texts[#texts + 1] = item.text
+    end
+    error("no line " .. text .. " in: " .. table.concat(texts, " | "), 2)
+end
+-- One step of what was put off, and what that puts off by itself
+local function runSome(steps)
+    for _step = 1, steps do table.remove(later, 1)() end
+end
+local function book(path, props)
+    put(path)
+    says[path] = props
+end
+-- "/lib": two volumes of one series, one of another, and a book of the same author
+local function library()
+    book("/lib/a/Salt.epub", { series = "The Long Sea", series_index = 2, authors = "Ann Lee\nBen Moss", keywords = "sea\nislands" })
+    book("/lib/b/Foam.epub", { series = "The Long Sea", series_index = 1, authors = "Ann Lee", keywords = "Sea" })
+    book("/lib/Alone.epub", { series = "Other", series_index = 1, authors = "Cai Orr" })
+    book("/lib/Plain.epub", { authors = "Ann Lee" })
+end
+local DATA = { plugin = plugin, ui = reader }
+-- A group that goes by that series, with its two volumes
+local function longSea()
+    library()
+    local g = BookGroups.create("The Long Sea")
+    BookGroups.setFollow(g.id, { kind = "data", field = "series", value = "The Long Sea", path = "/lib" })
+    GroupSync.lookAt(g.id, DATA, {}, function() end)
+    runLater()
+    BookGroups.takeNew(g.id)
+    saves, notified, ui.shown = 0, {}, {}
+    return g.id
+end
+-- The page of values with this one tapped
+local function pickValue(field, value)
+    ui:tap(field)
+    runLater()
+    rowOf(GroupPage._values_menu, value).callback()
+end
+
+test("a series picked from the list: its volumes by their numbers, a Series unasked, in sync", function()
+    library()
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ok(ui:top().title:find("New group from series, author or keyword", 1, true), ui:top().title)
+    ok(ui:has("Look in: Home folder ▾"), table.concat(ui:texts(), " | "))
+    ui:tap("Series…")
+    ok(ui:top().text:find("Reading the metadata of your books", 1, true), tostring(ui:top().text))
+    runLater()
+    local page = GroupPage._values_menu
+    eq(ui:top(), page, "the message is gone")
+    eq(page.title, "Series (2)"); eq(page.subtitle, "Home folder")
+    eq(page.item_table[1].text, "The Long Sea"); eq(page.item_table[1].mandatory, "2 books")
+    eq(page.item_table[2].text, "In one book each"); eq(page.item_table[3].text, "Other")
+    eq(page.item_table[3].mandatory, nil)
+    page.item_table[1].callback()
+    eq(ui:top().input, "The Long Sea")
+    eq(ui:top().description, "2 book(s) of this series will be added, in the order of their numbers.")
+    eq(ui:ticks()["Keep in sync with this series: new volumes join by themselves"], true)
+    ui:tap("Save")
+    local g = BookGroups.all()[1]
+    eq(booksOf(g.id), "Foam Salt"); eq(BookGroups.kindOf(g), BookGroups.KIND_SERIES)
+    eq(g.follow.kind, "data"); eq(g.follow.field, "series"); eq(g.follow.value, "The Long Sea")
+    eq(g.follow.path, "/lib"); eq(g.follow.own, nil)
+    eq(notices(), "Added 2 book(s), in the order of their numbers.")
+    eq(GroupPage._values_menu, nil); eq(#ui.stack, 2, "the hub and the notice")
+    eq(GroupPage._menu.title, "The Long Sea")
+    ok(rowOf(GroupPage._menu, 'In sync with the series "The Long Sea"'))
+end)
+
+test("an author: the kind is asked, and a tap outside is Plain; the tick taken out = today's books", function()
+    library()
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    pickValue("Authors…", "Ann Lee")
+    eq(ui:top().description, "3 book(s) by this author will be added.")
+    ui:toggle("Keep in sync with this author: new books join by themselves")
+    ui:tap("Save")
+    ok(ui:has("Project"), "asked")
+    ui:tapOutside()
+    local g = BookGroups.all()[1]
+    eq(BookGroups.kindOf(g), BookGroups.KIND_PLAIN); eq(g.follow, nil)
+    eq(booksOf(g.id), "Foam Salt Plain", "a series' books together, by their numbers")
+end)
+
+test("a keyword written in two ways is one; it goes on being looked for", function()
+    library()
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Keywords…")
+    runLater()
+    eq(GroupPage._values_menu.title, "Keywords (2)")
+    -- (as many books write it so: with the capital, in whatever order they are read)
+    rowOf(GroupPage._values_menu, "Sea").callback()
+    eq(ui:top().description, "2 book(s) with this keyword will be added.")
+    ui:tap("Save"); ui:tap("Project")
+    local g = BookGroups.all()[1]
+    eq(booksOf(g.id), "Foam Salt")
+    book("/lib/New.epub", { keywords = "Tides\nSEA" })
+    GroupSync.lookAt(g.id, DATA, {}, function() end)
+    runLater()
+    eq(booksOf(g.id), "Foam Salt New")
+end)
+
+test("what is read once is not read again: the second list comes without a wait", function()
+    library()
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Series…"); runLater()
+    eq(reads, 4)
+    UIManager:close(GroupPage._values_menu)
+    ui.shown = {}
+    ui:tap("Authors…")
+    eq(ui:top(), GroupPage._values_menu); eq(GroupPage._values_menu.title, "Authors (3)")
+    eq(#ui.shown, 1, "no message for something that is there at once"); eq(reads, 4)
+end)
+
+test("every way back leads one step back, and a value that has a group leads to it", function()
+    local id = longSea()
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    pickValue("Authors…", "Ann Lee")
+    ui:tap("Cancel")
+    eq(ui:top(), GroupPage._values_menu, "from the name to the list")
+    UIManager:close(GroupPage._values_menu)
+    ok(ui:has("Series…"), "from the list to the window")
+    ui:tap("Series…"); runLater()
+    eq(rowOf(GroupPage._values_menu, "The Long Sea").mandatory, "2 books · has a group")
+    rowOf(GroupPage._values_menu, "The Long Sea").callback()
+    eq(GroupPage._ctx.group_id, id); eq(#BookGroups.all(), 1); eq(GroupPage._values_menu, nil)
+    GroupPage.close({ silent = true })
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Cancel")
+    eq(ui:top(), GroupPage._list_menu, "from the window to the Groups list")
+end)
+
+test("nothing to pick from: said, and the window stays", function()
+    put("/lib/One.epub")
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Keywords…"); runLater()
+    eq(ui:top().text, 'No book in "Home folder" has keywords.')
+    UIManager:close(ui:top())
+    ui:tap("Cancel")
+    files, dirs = {}, {}
+    mkdir("/lib")
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Keywords…"); runLater()
+    eq(ui:top().text, 'No books found in "Home folder".')
+    UIManager:close(ui:top())
+    no_process = true
+    ui:tap("Series…")
+    ok(ui:top().text:find("could not be started", 1, true), ui:top().text)
+end)
+
+test("a tap on the message stops: what was read is there to pick, and the rest on a tap", function()
+    for i = 1, 250 do
+        book(string.format("/lib/%03d.epub", i), { series = "Long", series_index = i })
+    end
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Series…")
+    runSome(2)  -- the list of files, and the first two hundred
+    local message = ui:top()
+    UIManager:close(message)
+    message.dismiss_callback()
+    runLater()
+    local page = GroupPage._values_menu
+    eq(page.item_table[1].text, "50 book(s) are not read yet. Tap to go on.")
+    eq(rowOf(page, "Long").mandatory, "200 books")
+    page.item_table[1].callback()
+    runLater()
+    painted(page)
+    eq(page.item_table[1].text, "Long"); eq(page.item_table[1].mandatory, "250 books")
+end)
+
+test("another place to look in: a folder, a collection, remembered for the next time", function()
+    library()
+    put("/other/Else.epub")
+    ReadCollection.coll["to read"] = collection("/lib/a/Salt.epub", "/lib/Alone.epub")
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Look in: Home folder ▾")
+    pickPlace("A collection…")
+    ui:tap("to read (2)")
+    ok(ui:has("Look in: Collection: to read ▾"), table.concat(ui:texts(), " | "))
+    eq(#ui.stack, 1, "one window, not two")
+    pickValue("Series…", "The Long Sea")
+    ui:tap("Save")
+    local g = BookGroups.all()[1]
+    eq(booksOf(g.id), "Salt"); eq(g.follow.name, "to read"); eq(g.follow.path, nil)
+    GroupPage.close({ silent = true })
+    ui.stack = {}
+    GroupsUI.newGroupFromDetailsFlow(DATA)
+    ui:tap("Look in: Collection: to read ▾")
+    pickPlace("Another folder…")
+    pickFolder("/lib/a")
+    ok(ui:has("Look in: a ▾"))
+end)
+
+test("the open book's own series: one row, its books found, the book itself wherever it lies", function()
+    library()
+    book("/cards/Tide.epub", { series = "The Long Sea", series_index = 1.5 })
+    known["/cards/Tide.epub"] = true
+    local row = GroupsUI.seriesRowFor("/cards/Tide.epub", DATA)
+    eq(row.text, 'New group from series "The Long Sea"…')
+    row.callback()
+    ok(ui:top().title:find('New group from series "The Long Sea"', 1, true), ui:top().title)
+    ok(ui:has("Look in: cards ▾"), "its own folder, which the home folder does not hold")
+    ui:tap("Look in: cards ▾")
+    pickPlace("Home folder")
+    ui:tap("Find its books")
+    runLater()
+    eq(ui:top().description, "3 book(s) of this series will be added, in the order of their numbers.")
+    ui:tap("Save")
+    local g = BookGroups.all()[1]
+    eq(booksOf(g.id), "Foam Tide Salt")
+    eq(g.follow.own["/cards/Tide.epub"], true, "never marked as gone from a place it never lay in")
+    -- a group goes by it now: no second suggestion, whatever the group is called
+    BookGroups.rename(g.id, "Renamed")
+    eq(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA), nil)
+    BookGroups.setFollow(g.id, nil)
+    ok(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA))
+    BookGroups.rename(g.id, "the long  sea")
+    eq(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA), nil)
+    eq(GroupsUI.seriesRowFor("/lib/Plain.epub", DATA), nil, "a book that names none")
+end)
+
+test("a new volume goes to the place its number gives it; what was taken out stays out", function()
+    local id = longSea()
+    BookGroups.moveBook(id, "/lib/a/Salt.epub", -1)
+    BookGroups.removeBook(id, "/lib/b/Foam.epub")
+    book("/lib/Spray.epub", { series = "the long sea", series_index = 1 })
+    book("/lib/Brine.epub", { series = "The Long Sea", series_index = 3 })
+    local joined
+    GroupSync.lookAt(id, DATA, {}, function(list) joined = list end)
+    eq(joined, nil, "not at once"); runLater()
+    eq(#joined, 2); eq(booksOf(id), "Spray Salt Brine")
+    eq(BookGroups.newCount(BookGroups.byId(id)), 2)
+    eq(#GroupSync.look(id, DATA), 0, "the look that ends at once leaves such a group alone")
+end)
+
+test("a book that no longer names it says so in the hub; an unread one and one of the reader's own do not", function()
+    local id = longSea()
+    put("/lib/Mine.epub", "/lib/c/Unread.epub")
+    says["/lib/Mine.epub"] = { series = "Other" }
+    GroupSync.lookAt(id, DATA, {}, function() end); runLater()
+    BookGroups.addBook(id, "/lib/Mine.epub")
+    says["/lib/a/Salt.epub"] = { series = "Something else" }
+    BookDetails.forget("/lib/a/Salt.epub")
+    GroupsUI.showGroup(id, { plugin = plugin, ui = reader, front = true })
+    eq(rowOf(GroupPage._menu, "Salt").mandatory, nil, "it changed and was not read yet")
+    runLater()
+    painted(GroupPage._menu)
+    eq(rowOf(GroupPage._menu, "Salt").mandatory, "not in the series")
+    eq(rowOf(GroupPage._menu, "Mine").mandatory, nil)
+    eq(rowOf(GroupPage._menu, "Foam").mandatory, nil)
+    files, dirs = {}, {}
+    GroupsUI.showGroup(id, { plugin = plugin, ui = reader, front = true })
+    runLater()
+    eq(rowOf(GroupPage._menu, "In sync with").mandatory, "not there now")
+end)
+
+test("a hub that was closed meanwhile looks no further, and nothing joins behind the reader's back", function()
+    local id = longSea()
+    book("/lib/Brine.epub", { series = "The Long Sea", series_index = 3 })
+    GroupsUI.showGroup(id, { plugin = plugin, ui = reader, front = true })
+    runSome(1)
+    GroupPage.close({ silent = true })
+    runLater()
+    eq(booksOf(id), "Foam Salt")
+end)
+
+test("a book that is opened joins alone, at its place, with no folder read; another series' does not", function()
+    local id = longSea()
+    book("/lib/Tide.epub", { series = "The Long Sea", series_index = 1.5 })
+    book("/lib/Else.epub", { series = "Other", series_index = 2 })
+    book("/cards/Far.epub", { series = "The Long Sea", series_index = 3 })
+    for path in pairs(files) do known[path] = true end
+    walks = 0
+    for _idx, path in ipairs({ "/lib/Tide.epub", "/lib/Else.epub", "/cards/Far.epub" }) do
+        GroupSync.bookSeen(path, DATA)
+    end
+    eq(booksOf(id), "Foam Tide Salt"); eq(walks, 0)
+    eq(notices(), 'This book joined the group "The Long Sea".')
+end)
+
+test("the popup: where it looks, and another place without losing what came from the first", function()
+    local id = longSea()
+    BookGroups.removeBook(id, "/lib/b/Foam.epub")
+    GroupsUI.showSyncDialog(id, DATA)
+    ok(ui:top().title:find('In sync with the series "The Long Sea"\nNew volumes join at the place their number gives them', 1, true),
+        ui:top().title)
+    eq(#later, 0, "it opens without a look")
+    ui:tap("Look in: Home folder ▾")
+    pickPlace("Another folder…")
+    put("/cards/x.epub")
+    book("/cards/Brine.epub", { series = "The Long Sea", series_index = 3 })
+    pickFolder("/cards")
+    runLater()
+    ok(ui:has("Look in: cards ▾"), table.concat(ui:texts(), " | "))
+    eq(booksOf(id), "Salt Brine"); eq(BookGroups.followOf(id).out["/lib/b/Foam.epub"], true)
+    ui:tap("Take out the 1 book(s) that are gone…")
+    ok(ui:top().text:find('whose metadata no longer names "The Long Sea"', 1, true), ui:top().text)
+    ui:tap("Take out")
+    eq(booksOf(id), "Brine")
+    ui:tap("Stop keeping in sync")
+    eq(BookGroups.followOf(id), nil)
+end)
+
+test("the popup of a place that is away says which, and reads nothing", function()
+    local id = longSea()
+    files, dirs = {}, {}
+    GroupsUI.showSyncDialog(id, DATA)
+    ok(ui:top().title:find('Its books are looked for in "lib", which is not there now', 1, true), ui:top().title)
+    eq(#later, 0)
+    ok(ui:has("Another series, author or keyword…"))
+end)
+
+test("a library renamed on a computer: the books keep their places, none twice", function()
+    local id = longSea()
+    BookGroups.moveBook(id, "/lib/a/Salt.epub", -1)
+    files, dirs = {}, {}
+    book("/books/a/Salt.epub", { series = "The Long Sea", series_index = 2 })
+    book("/books/b/Foam.epub", { series = "The Long Sea", series_index = 1 })
+    local had = package.loaded["koassistant.storage.storage_registry"]
+    package.loaded["koassistant.storage.storage_registry"] = { followFolderMove = function(old, new)
+        BookDetails.updateForFolderMove(old, new)
+        return BookGroups.updateForFolderMove(old, new), false
+    end }
+    GroupsUI.showSyncDialog(id, DATA)
+    ui:tap("Look in: lib ▾")
+    pickPlace("Another folder…")
+    pickFolder("/books")
+    ok(ui:top().title:find('2 of the 2 books from "lib" are in this folder under the same names', 1, true), ui:top().title)
+    ui:tap("Yes, the books keep their places")
+    runLater()
+    package.loaded["koassistant.storage.storage_registry"] = had
+    eq(booksOf(id), "Salt Foam"); eq(BookGroups.followOf(id).path, "/books")
+    ok(ui:has("Look in: books ▾"), table.concat(ui:texts(), " | "))
+end)
+
+test("a group that is there already: what joins is said first, each volume at its place", function()
+    library()
+    local g = BookGroups.create("")
+    BookGroups.addBook(g.id, "/lib/a/Salt.epub")
+    BookGroups.addBook(g.id, "/lib/Plain.epub")
+    GroupsUI.showSyncDialog(g.id, DATA)
+    ui:tap("Choose a series, author or keyword…")
+    pickValue("Series…", "The Long Sea")
+    ok(ui:top().title:find('Keep this group in sync with the series "The Long Sea"?\n1 book(s) of it are not in this group yet. '
+        .. "They join now, each at the place its number gives it.", 1, true), ui:top().title)
+    ui:tap("Cancel")
+    eq(ui:top(), GroupPage._values_menu); eq(BookGroups.followOf(g.id), nil)
+    rowOf(GroupPage._values_menu, "The Long Sea").callback()
+    ui:tap("Keep in sync")
+    eq(booksOf(g.id), "Foam Salt Plain"); eq(BookGroups.byId(g.id).name, "The Long Sea")
+    eq(GroupPage._values_menu, nil)
+    local own_books = BookGroups.followOf(g.id).own
+    eq(own_books["/lib/Plain.epub"], true); eq(own_books["/lib/a/Salt.epub"], nil)
+    -- the window's Cancel comes back to the popup
+    GroupsUI.showSyncDialog(g.id, DATA)
+    ui:tap("Another series, author or keyword…")
+    ui:tap("Cancel")
+    ok(ui:has("Another series, author or keyword…"), table.concat(ui:texts(), " | "))
+end)
+
+test("the Groups list: folders first, and one place that several groups look in is listed once", function()
+    local id = longSea()
+    local g2, g3 = BookGroups.create("By Ann"), BookGroups.create("From folder")
+    BookGroups.setFollow(g2.id, { kind = "data", field = "authors", value = "Ann Lee", path = "/lib" })
+    BookGroups.setFollow(g3.id, { kind = "folder", path = "/lib/a" })
+    book("/lib/Brine.epub", { series = "The Long Sea", series_index = 3, authors = "Ann Lee" })
+    children, notified = 0, {}
+    GroupPage.showList({ plugin = plugin, ui = reader })
+    runLater()
+    painted(GroupPage._list_menu)
+    eq(rowOf(GroupPage._list_menu, "The Long Sea").mandatory, "Series · 3 books · 1 new")
+    eq(rowOf(GroupPage._list_menu, "By Ann").mandatory, "Series · 4 books · 4 new")
+    eq(rowOf(GroupPage._list_menu, "From folder").mandatory, "Series · 1 book · 1 new")
+    eq(notified[1], g3.id); eq(notified[2], id)
+    eq(children, 2, "one list of files, one turn of reading")
+end)
+
+test("a group's own folder flow is not asked about a move of the place a series is looked for in", function()
+    local id = longSea()
+    files, dirs = {}, {}
+    put("/books/a/Salt.epub", "/books/b/Foam.epub")
+    GroupsUI.showSyncDialog(id, DATA)
+    ui:tap("A folder instead…")
+    pickFolder("/books")
+    ok(ui:top().title:find('Keep this group in sync with the folder "books"?', 1, true), ui:top().title)
+end)
+
 -- ------------------------------------------------------------------ cleanup
 fresh()
+Waiting.child = saved_child
 BookGroups._setStoreForTests(nil)
 BookGroups.on_change = nil
 ui:restore()
