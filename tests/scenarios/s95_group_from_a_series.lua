@@ -43,8 +43,8 @@ local function values(button)
 end
 local function count(menu, head) return rowOf(menu, head) and rowOf(menu, head).mandatory end
 
-local salt = volume(LIB .. "/Vane", "Salt", { series = "The Long Sea", series_index = 2, authors = { "Ann Vane" }, keywords = { "sea", "islands" } })
-volume(LIB .. "/Vane", "Foam", { series = "The Long Sea", series_index = 1, authors = { "Ann Vane" }, keywords = { "Sea" } })
+local salt = volume(LIB .. "/Vane", "Salt", { series = "The Long Sea", series_index = 2, authors = { "Ann Vane" }, keywords = { "sea", "islands", "Море" } })
+volume(LIB .. "/Vane", "Foam", { series = "The Long Sea", series_index = 1, authors = { "Ann Vane" }, keywords = { "Sea", "море" } })
 volume(LIB .. "/Vane/Later", "Brine", { series = "The long sea", series_index = 10, authors = { "Ann Vane" } })
 local lamps = volume(LIB .. "/Orr", "Lamps", { series = "Lamps", series_index = 1, authors = { "Cai Orr", "Ann Vane" }, keywords = { "light" } })
 PagedBooks.pdf(LIB .. "/Tolls.pdf", { title = "Tolls", author = "Cai Orr", keywords = "tolls, sea; not this",
@@ -127,6 +127,7 @@ S.settle()
 page = values("Keywords…")
 S.check(rowOf(page, "tolls, sea") and rowOf(page, "not this"), "a PDF's line of keywords is taken apart at its semicolon")
 S.check(count(page, "ea") == "2 books", "a keyword with a small and a capital letter is one")
+S.check(count(page, "Море") == "2 books", "in another script too: " .. tostring(count(page, "Море")))
 S.shot("9_keywords")
 S.closeAll()
 

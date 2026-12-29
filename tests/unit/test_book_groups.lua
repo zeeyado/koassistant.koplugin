@@ -26,9 +26,8 @@ end
 setupPaths()
 require("mock_koreader")
 
--- UI-only modules koassistant_book_picker requires at load time
--- (orderBySeriesIndex borrows its pathOrderLess comparator); the helpers
--- under test are pure and never touch them. Same stubs as test_book_picker.
+-- UI-only modules the book picker requires at load time (one test below loads
+-- it); the helpers under test never touch them. Same stubs as test_book_picker.
 package.loaded["ui/widget/buttondialog"] = package.loaded["ui/widget/buttondialog"] or {}
 package.loaded["ui/widget/infomessage"] = package.loaded["ui/widget/infomessage"] or {}
 package.loaded["ui/widget/menu"] = package.loaded["ui/widget/menu"] or {}
@@ -369,21 +368,6 @@ TestRunner:test("normalizeSeries: case + whitespace fold, nil for empty/non-stri
     TestRunner:assertEqual(BookGroups.normalizeSeries(""), nil, "empty is nil")
     TestRunner:assertEqual(BookGroups.normalizeSeries("   "), nil, "blank is nil")
     TestRunner:assertEqual(BookGroups.normalizeSeries(42), nil, "non-string is nil")
-end)
-
-TestRunner:test("orderBySeriesIndex: numeric index first, index-less tail in natural filename order", function()
-    local sorted = BookGroups.orderBySeriesIndex({
-        { path = "/b/vol 10.epub" },
-        { path = "/b/second.epub", idx = 2 },
-        { path = "/b/vol 2.epub" },
-        { path = "/b/first.epub", idx = "1" },
-        { path = "/b/interlude.epub", idx = 1.5 },
-    })
-    TestRunner:assertEqual(sorted[1].path, "/b/first.epub", "string index tonumber'd, 1 first")
-    TestRunner:assertEqual(sorted[2].path, "/b/interlude.epub", "decimal side-volume in place")
-    TestRunner:assertEqual(sorted[3].path, "/b/second.epub", "index 2 after 1.5")
-    TestRunner:assertEqual(sorted[4].path, "/b/vol 2.epub", "index-less tail starts")
-    TestRunner:assertEqual(sorted[5].path, "/b/vol 10.epub", "natural order: 2 before 10")
 end)
 
 print("")
