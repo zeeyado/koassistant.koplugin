@@ -198,7 +198,7 @@ Tap a category for its entries. Each row has the entry's name in bold, a person'
 <sub>KOAssistant 0.26.0</sub>
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/xray-browse.gif" width="360" alt="The X-Ray opened from Quick Actions: its categories, its people, and one person's page"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+<sub>KOAssistant 0.27.0</sub>
 
 The browsable menu was first inspired by the [X-Ray Plugin for KOReader by 0zd3m1r](https://github.com/0zd3m1r/koreader-xray-plugin). Chapter distribution, linkable connections and local lookup were informed by [Dynamic X-Ray by smartscripts-nl](https://github.com/smartscripts-nl/dynamic-xray), a comprehensive manual X-Ray system with curated character databases, live page markers and a custom histogram widget. KOAssistant differs by building the X-Ray with AI instead of curating it by hand, and by using menus instead of custom widgets, but Dynamic X-Ray showed the value of per-entry chapter tracking and cross-reference linking.
 
