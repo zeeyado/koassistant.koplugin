@@ -4112,8 +4112,8 @@ local SettingsSchema = {
                 {
                     id = "repair_right_to_left",
                     type = "toggle",
-                    text = _("Repair Arabic and Hebrew Text in PDFs"),
-                    help_text = _("Puts Arabic, Persian, Urdu and Hebrew words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page Image lets an AI model read the image of the page. Turn it off if a page reads worse with it."),
+                    text = _("Repair Arabic and RTL Text in PDFs"),
+                    help_text = _("Puts RTL words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page Image lets an AI model read the image of the page. Turn it off if a page reads worse with it."),
                     path = "features.repair_right_to_left",
                     default = true,
                 },

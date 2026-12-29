@@ -329,7 +329,7 @@ Each line opens to a short description with pictures.
 <summary><b>Languages</b>: answers in any language, menus in 26</summary>
 
 - In the reader's language, the book's, or the one a question is written in; one chat can have [another](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#a-chats-own-language).
-- [Arabic, Hebrew](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#right-to-left-scripts) and other right-to-left scripts, in PDFs too. In the wiki: [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
+- [Arabic](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#right-to-left-scripts) and other right-to-left scripts, in PDFs too. In the wiki: [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
 
 <p align="center">
   <picture>
@@ -377,7 +377,7 @@ Each line opens to a short description with pictures.
 - [KOReader's dictionaries](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup) in the small popup, with their buttons; an entry can be [kept as a note](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#keeping-a-definition-from-koreaders-dictionary).
 - [Google Translate](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation#translate-with-google-instead-of-ai) for a sentence or a whole page.
 - [Panels and gestures](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels#koreaders-own-functions-on-a-panel) with KOReader's own functions on them.
-- In PDFs, [margin text](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#selecting-text-in-a-pdf) stays out of a selection, and [Arabic and Hebrew lines](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#arabic-and-hebrew-text-in-pdfs) are read in their order.
+- In PDFs, [margin text](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#selecting-text-in-a-pdf) stays out of a selection, and [RTL](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages#arabic-and-rtl-text-in-pdfs) are read in their order.
 
 <p align="center">
   <picture>

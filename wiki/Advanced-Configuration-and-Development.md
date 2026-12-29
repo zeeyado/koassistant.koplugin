@@ -71,7 +71,7 @@ The debug rows are under **Settings → Advanced → Debug**:
 
 **Settings → Model & Keys → Test Model** checks a connection: it tries the current model with a few small requests, over the endpoint you use (a custom endpoint from `configuration.lua`, the Ollama server in use, a Z.AI, Qwen, Kimi or Bedrock region), and ends on [the model's page](Providers-and-Models#about-this-model), or with the provider's own error ([what it tries](Providers-and-Models#fetching-and-testing-models)).
 
-Two more rows of the Advanced page: **Repair Arabic and Hebrew Text in PDFs** (on by default) is explained in [Languages](Languages#arabic-and-hebrew-text-in-pdfs). **Import Story Guides (BookOrbit)** (off by default) adds **Import a story guide…** to the X-Ray button. It waits here while that work is paused, and [Story guides from BookOrbit](Using-X-Ray#story-guides-from-bookorbit) says why.
+Two more rows of the Advanced page: **Repair Arabic and RTL Text in PDFs** (on by default) is explained in [Languages](Languages#arabic-and-rtl-text-in-pdfs). **Import Story Guides (BookOrbit)** (off by default) adds **Import a story guide…** to the X-Ray button. It waits here while that work is paused, and [Story guides from BookOrbit](Using-X-Ray#story-guides-from-bookorbit) says why.
 
 The **Everything (debug)** export level (**Settings → Saving & Exporting → Content Format**) is not the debug block: it adds every context message (long ones shortened) to the export, but not the settings line or the system prompt.
 
