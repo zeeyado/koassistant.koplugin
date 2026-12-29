@@ -280,6 +280,63 @@ TestRunner:test("a page of events: every line's names, within one line still onc
         "1:Mira Fenn>Mira Fenn | 2:Fenn>Mira Fenn")
 end)
 
+TestRunner:test("a long page: a line is asked only for the names that can be in it (B1194)", function()
+    -- a page of events of a long book: every name stands somewhere on it, and
+    -- a line has one or two of them
+    local data, lines = { characters = {}, timeline = {} }, {}
+    for i = 1, 200 do
+        local name = ("Q%dx"):format(i * 7919 % 100000) .. (i % 2 == 0 and (" V%dy"):format(i * 6101 % 100000) or "")
+        data.characters[i] = { name = name, aliases = i % 5 == 0 and { "Old " .. name } or nil }
+        lines[i] = "The cart of " .. name .. " goes over the ice."
+    end
+    local asked = 0
+    local real = XrayParser.occurrencesIn
+    XrayParser.occurrencesIn = function(...)
+        asked = asked + 1
+        return real(...)
+    end
+    local ok, err = pcall(function()
+        local find = XrayParser.nameFinder(data, table.concat(lines, "\n"), { each_line = true })
+        TestRunner:assertEqual(asked, 0, "the making asks no name of the text one by one")
+        for i, line in ipairs(lines) do
+            local rows = find(line)
+            TestRunner:assertEqual(#rows, 1, line)
+            TestRunner:assertEqual(rows[1].item, data.characters[i], line)
+        end
+    end)
+    XrayParser.occurrencesIn = real
+    if not ok then error(err, 0) end
+    TestRunner:assertTrue(asked < 200 * 4, "not each of 200 lines for each of 200 names: " .. asked)
+end)
+
+TestRunner:test("whether a name stands in a text is answered as a plain search of it answers (B1194)", function()
+    -- few letters, so that parts of a name stand everywhere and twice in it
+    local seed = 99
+    local function rnd(n)
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return math.floor(seed / 65536) % n + 1
+    end
+    local LETTERS = { "a", "a", "b", " ", "é", "ш", "山", "ل" }
+    local function made(n, few)
+        local out = {}
+        for i = 1, n do out[i] = LETTERS[rnd(few and 3 or #LETTERS)] end
+        return table.concat(out)
+    end
+    local there, not_there = 0, 0
+    for round = 1, 60 do
+        local text = made(40 + rnd(200), round % 2 == 0)
+        local probe, hay = XrayParser._textNameProbe(text)
+        for _i = 1, 60 do
+            local name = made(1 + rnd(9), round % 2 == 0)
+            local form = XrayParser.matchNormalize(name):match("^%s*(.-)%s*$")
+            local want = #form > 2 and hay:find(form, 1, true) ~= nil
+            TestRunner:assertEqual(probe(name), want, "[" .. name .. "] in [" .. text .. "]")
+            if want then there = there + 1 else not_there = not_there + 1 end
+        end
+    end
+    TestRunner:assertTrue(there > 500 and not_there > 500, there .. " there, " .. not_there .. " not")
+end)
+
 TestRunner:test("a name inside a longer one is the longer one's", function()
     local data = ferry()
     eq(named(data, { "From the Weir Cottage to the weir." }, { own = data.characters[1] }),

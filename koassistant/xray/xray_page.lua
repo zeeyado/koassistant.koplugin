@@ -229,6 +229,15 @@ function XrayPage.splitBooks(pieces, also, heading)
     return own, books
 end
 
+--- The two buttons that go to a page's first and last screen, for a page
+--- without arrows.
+--- @param window function the page's window (it is built after its buttons)
+--- @return table, table
+function XrayPage.edgeButtons(window)
+    return { text = "⇱", id = "top", callback = function() window():scrollToEdge(false) end },
+        { text = "⇲", id = "bottom", callback = function() window():scrollToEdge(true) end }
+end
+
 --- Opens a page: the chat window over the whole screen, holding the page
 --- (ChatGPTViewer's `full_page`). It follows the reader's view, text size and
 --- alignment, its gear holds the settings, and on a turned screen it is built

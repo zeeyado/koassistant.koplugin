@@ -48,11 +48,12 @@ On the third book of the series, with an X-Ray written for this run:
      KOReader's file browser.
  14. A part of events (B1158): a tap on its row opens a page to read. Every
      event whole under its chapter, what it means small and close under it,
-     the next one after a gap; the names in every event links, each time; from
-     a card on its second page to that entry's page, and ← back to the second
-     page. "As a list": the chapter in bold, the event in two lines under it,
-     names alone picked too; a row's page says who is in it, those names links,
-     with no button for a history or for connections; ← leads to the list.
+     the next one after a gap; ⇲ to its last screen and ⇱ back; the names in
+     every event links, each time; from a card on its second page to that
+     entry's page, and ← back to the second page. "As a list": the chapter in
+     bold, the event in two lines under it, names alone picked too; a row's
+     page says who is in it, those names links, with no button for a history
+     or for connections; ← leads to the list.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -824,9 +825,18 @@ do
     S.check(w ~= nil and wholeScreen(w) and w == XrayBrowser._detail_viewer
         and w._titlebar.title_widget.text == tr("Story Arc") .. " (14)",
         "a tap on the part opens a page (" .. tostring(w and w._titlebar.title_widget.text) .. ")")
-    S.check(table.concat(S.texts(w), " | "):find("← " .. tr("X-Ray") .. " | " .. tr("As a list") .. " | " .. tr("Chat about this"), 1, true) ~= nil,
-        "with three buttons (" .. table.concat(S.texts(w), " | ") .. ")")
+    S.check(table.concat(S.texts(w), " | "):find("← " .. tr("X-Ray") .. " | ⇱ | ⇲ | " .. tr("As a list") .. " | "
+        .. tr("Chat about this"), 1, true) ~= nil, "with five buttons (" .. table.concat(S.texts(w), " | ") .. ")")
     S.check(pageCount(w) > 1, "longer than the screen (" .. pageCount(w) .. " pages)")
+    local first_screen = shown(w)
+    S.tap("⇲", w)
+    UIManager:forceRePaint()
+    S.check(page() == w and pageNumber(w) == pageCount(w) and shown(w):find("Event14:", 1, true) ~= nil,
+        "⇲ leads to its last screen, where the latest event is")
+    S.shot("events_page_end")
+    S.tap("⇱", w)
+    UIManager:forceRePaint()
+    S.check(page() == w and pageNumber(w) == 1 and shown(w) == first_screen, "⇱ back to its first")
     -- how far a word stands under the last line of what is written before it
     local function gapOver(name)
         local prev

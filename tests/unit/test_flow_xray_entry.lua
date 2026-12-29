@@ -2274,7 +2274,13 @@ TestRunner:test("a part of events: a page to read, the names in every event as l
         TestRunner:assertEqual(page._widget, CHAT_WINDOW)
         TestRunner:assertEqual(page.title, "Story Arc (3)", "as its list is called")
         TestRunner:assertEqual(#b.nav_stack, 0, "over the X-Ray's first page")
-        TestRunner:assertEqual(table.concat(pageRows(page), " / "), "← X-Ray | As a list | Chat about this")
+        TestRunner:assertEqual(table.concat(pageRows(page), " / "), "← X-Ray | ⇱ | ⇲ | As a list | Chat about this")
+        local went = {}
+        function page:scrollToEdge(bottom) went[#went + 1] = bottom and "end" or "start" end
+        ui:tap("⇲", page)
+        ui:tap("⇱", page)
+        TestRunner:assertEqual(table.concat(went, " "), "end start", "a way to the page's end and back (B1194)")
+        TestRunner:assertEqual(ui:top(), page, "and it stays open")
         TestRunner:assertEqual(page.text, "1. The Gate\n\nTamsin Vael takes the orchard post from Gil Rook.\n"
             .. "Gil Rook stays on as her teacher.\n\nGil Rook finds the salt line rising.\n\n"
             .. "3. Ice\n\nThe cart goes through the ice with Gil Rook in it.\nThe sacks are lost.")

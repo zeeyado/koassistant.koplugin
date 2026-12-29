@@ -1684,11 +1684,8 @@ function XrayCard.showFullDetail(hit, opts)
     local window
     local buttons = {}
     for _idx, row in ipairs(opts.buttons or {}) do buttons[#buttons + 1] = row end
-    buttons[#buttons + 1] = {
-        { text = "⇱", id = "top", callback = function() window:scrollToEdge(false) end },
-        { text = "⇲", id = "bottom", callback = function() window:scrollToEdge(true) end },
-        { text = _("Close"), id = "close", callback = function() window:onClose() end },
-    }
+    local top, bottom = XrayPage.edgeButtons(function() return window end)
+    buttons[#buttons + 1] = { top, bottom, { text = _("Close"), id = "close", callback = function() window:onClose() end } }
     return XrayPage.show{
         title = (ahead and "\u{26A0} " or "") .. (hit.category_label or hit.name or ""),
         blocks = blocks,

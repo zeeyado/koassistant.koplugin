@@ -232,14 +232,11 @@ end
 local function showStatus(page)
     local blocks = SeriesXray.statusBlocks(page.view)
     if #blocks == 0 then return end
+    local top, bottom = require("koassistant.xray.xray_page").edgeButtons(function() return SeriesPage._window end)
     showText(page, {
         title = _("Current State"),
         blocks = blocks,
-        buttons = { {
-            { text = browser().backText(page.words.page), callback = closeText },
-            { text = "⇱", id = "top", callback = function() SeriesPage._window:scrollToEdge(false) end },
-            { text = "⇲", id = "bottom", callback = function() SeriesPage._window:scrollToEdge(true) end },
-        } },
+        buttons = { { { text = browser().backText(page.words.page), callback = closeText }, top, bottom } },
         describe = function()
             return { kind = "xray", entry = { name = _("Current State"), status = true, several = true } }
         end,

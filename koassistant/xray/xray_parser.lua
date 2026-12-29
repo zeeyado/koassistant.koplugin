@@ -4451,6 +4451,50 @@ function XrayParser.nounsHaveCapitals(text)
     return (words["und"] or words["eine"] or words["ein"] or words["ist"]) == true
 end
 
+-- The four bytes of `s` from `at` on, as one number
+local function gramAt(s, at)
+    local a, b, c, d = s:byte(at, at + 3)
+    return ((a * 256 + b) * 256 + c) * 256 + d
+end
+
+--- Every four bytes in a row that a text holds, with the place each first
+--- stands at: all of a name's are there, or the name is not.
+--- @param s string
+--- @return table { [gramAt] = at }
+local function gramsOf(s)
+    local first_at = {}
+    local b1, b2, b3 = 0, 0, 0
+    local byte = string.byte
+    for i = 1, #s do
+        local b = byte(s, i)
+        if i >= 4 then
+            local gram = ((b1 * 256 + b2) * 256 + b3) * 256 + b
+            first_at[gram] = first_at[gram] or i - 3
+        end
+        b1, b2, b3 = b2, b3, b
+    end
+    return first_at
+end
+
+--- "Does this stand in the text?" for many names against one text. The same
+--- answer as hay:find(form, 1, true) (inside a word too: no word boundaries),
+--- for one pass over the text: a name is searched for only when each four
+--- bytes of it are there, and from the first place where all of them can be.
+--- @param hay string a text as the matcher reads it (matchNormalize), as `form` is
+--- @return function has(form) -> boolean
+local function formProbe(hay)
+    local first_at = gramsOf(hay)
+    return function(form)
+        local from = 1
+        for i = 1, #form - 3 do
+            local at = first_at[gramAt(form, i)]
+            if not at then return false end
+            from = math.max(from, at - i + 1)
+        end
+        return hay:find(form, from, true) ~= nil
+    end
+end
+
 --- Finds the entries of an X-Ray that a page of text names, each where the
 --- page first names it: an entry's page shows those names as links. Names
 --- match as in the book (the one matcher, with the reader's own names and
@@ -4491,6 +4535,7 @@ function XrayParser.nameFinder(data, text, opts)
     local own = opts and opts.own
     local linked = opts and opts.linked or {}
     local hay = XrayParser.matchNormalize(text)
+    local has = formProbe(hay)
     local words = {}
     for _idx, piece in ipairs(XrayParser.finePieces(hay)) do words[piece.text] = true end
     -- German texts are left at the names listed
@@ -4498,6 +4543,7 @@ function XrayParser.nameFinder(data, text, opts)
     local categories = XrayParser.getCategories(data)
     local named, capitals, others = {}, false, false
     local bearers = {} -- (words of the page: who has it as first or last name)
+    local listed_as = {} -- (every form of those named: 1 = an entry's, 0 = a carried name's alone)
     local listed = 0 -- (how many the X-Ray lists so far: an entry's place in it)
     local function look(item, key, label, stub_idx)
         local set = not TEXT_MATCH_EXCLUDED[key] and XrayParser.matchTermSet(item)
@@ -4506,16 +4552,19 @@ function XrayParser.nameFinder(data, text, opts)
         local who = { item = item, set = set, category_key = key, category_label = label, stub_idx = stub_idx,
             n = listed }
         for _idx, form in ipairs(set.all) do
-            if hay:find(form, 1, true) then
+            if has(form) then
                 named[#named + 1] = who
                 capitals = capitals or set.caps ~= nil
                 others = others or item ~= own
+                for _idx2, one in ipairs(set.all) do
+                    listed_as[one] = math.max(listed_as[one] or 0, stub_idx and 0 or 1)
+                end
                 break
             end
         end
         if german or key ~= "characters" and key ~= "key_figures" then return end
         for form, short in pairs(shortNames(item, set, key == "characters")) do
-            if words[form] or form:find("%p") and hay:find(form, 1, true) then
+            if words[form] or form:find("%p") and has(form) then
                 bearers[form] = bearers[form] or {}
                 table.insert(bearers[form], { who = who, short = short })
             end
@@ -4550,9 +4599,7 @@ function XrayParser.nameFinder(data, text, opts)
         for _idx, b in ipairs(list) do
             if b.short.first then first = first == nil and b or false end
         end
-        for _idx, who in ipairs(named) do
-            if who.set.source[form] and (list[1].who.stub_idx or not who.stub_idx) then return nil end
-        end
+        if listed_as[form] == 1 or listed_as[form] and list[1].who.stub_idx then return nil end
         if #list == 1 then return not list[1].short.doubt and list[1] or nil end
         return first or nil
     end
@@ -4574,15 +4621,54 @@ function XrayParser.nameFinder(data, text, opts)
         end
         return false
     end
-    local alone = {} -- (the words found by themselves, with whom each means)
+    -- What the lines are asked for: the names listed, then the words that stand
+    -- by themselves (`word`), with whom each means
+    local asked = {}
+    for i, who in ipairs(named) do asked[i] = { who = who, set = who.set } end
     for form, list in pairs(bearers) do
         local b = bearerOf(form, list)
-        if b and writtenAsName(b.short.word) then
-            alone[#alone + 1] = { who = b.who, set = { all = { form }, caps = { [form] = 1 } } }
+        if b then
+            asked[#asked + 1] = { who = b.who, set = { all = { form }, caps = { [form] = 1 } }, word = b.short.word }
         end
     end
-    if not others and #alone == 0 then return nil end
-    capitals = capitals or #alone > 0
+    -- (that reads every entry: asked once, and only of a word a line has by
+    -- itself, for most last names of a page stand in full names alone)
+    local function isName(a)
+        if a.is_name == nil then a.is_name = writtenAsName(a.word) end
+        return a.is_name
+    end
+    for i = #named + 1, #asked do others = others or isName(asked[i]) end
+    if not others then return nil end
+    capitals = capitals or #asked > #named
+    -- ... each under what its forms begin with, so that a line is asked only
+    -- for those that can be in it (a form of three bytes: every line)
+    local by_start, always = {}, {}
+    for i, a in ipairs(asked) do
+        for _idx, form in ipairs(a.set.all) do
+            local list = always
+            if #form >= 4 then
+                local start = gramAt(form, 1)
+                by_start[start] = by_start[start] or {}
+                list = by_start[start]
+            end
+            list[#list + 1] = i
+        end
+    end
+    local function askedOf(norm)
+        local out, seen = {}, {}
+        local function take(list)
+            for _idx, i in ipairs(list or {}) do
+                if not seen[i] then
+                    seen[i] = true
+                    out[#out + 1] = i
+                end
+            end
+        end
+        take(always)
+        for gram in pairs(gramsOf(norm)) do take(by_start[gram]) end
+        table.sort(out) -- (in the order they were read, whatever pairs says)
+        return out
+    end
 
     -- Whether a form is part of the full name of the page's own entry or of
     -- one it is connected with
@@ -4658,16 +4744,11 @@ function XrayParser.nameFinder(data, text, opts)
         local norm, ranges = XrayParser.normalizePieces(pieces)
         local keep = capitals and XrayParser.normalizePieces(pieces, true) or nil
         local found = {}
-        for _idx, who in ipairs(named) do
-            for _idx2, o in ipairs(XrayParser.occurrencesIn(norm, who.set, nil, keep)) do
-                o.who = who
-                found[#found + 1] = o
-            end
-        end
-        for _idx, a in ipairs(alone) do
+        for _idx, i in ipairs(askedOf(norm)) do
+            local a = asked[i]
             for _idx2, o in ipairs(XrayParser.occurrencesIn(norm, a.set, nil, keep)) do
-                if standsAlone(keep, o[1], o[2]) then
-                    o.who, o.alone = a.who, true
+                if not a.word or standsAlone(keep, o[1], o[2]) and isName(a) then
+                    o.who, o.alone = a.who, a.word and true
                     found[#found + 1] = o
                 end
             end
@@ -4743,9 +4824,8 @@ local INDEX_EXCLUDED_CATEGORIES = {
 local DORMANT_INDEX_CAP = 300
 
 --- "Can this name occur in the text?" for many names against one text (B394
---- slice 4): the text is normalized once and every 4-byte sequence in it
---- recorded, so a name is searched for only when its first four bytes are
---- there at all. Thousands of carried names against a book-sized slice cost
+--- slice 4): the text is normalized once, and a name as it is asked for
+--- (formProbe). Thousands of carried names against a book-sized slice cost
 --- one pass over the text plus a handful of searches. A plain substring test
 --- (no word boundaries): a few names too many in the index are harmless, a
 --- missing one loses its bridge.
@@ -4754,14 +4834,7 @@ local DORMANT_INDEX_CAP = 300
 --- @return string hay The text as the matcher reads it
 local function textNameProbe(text)
     local hay = XrayParser.matchNormalize(text)
-    local grams = {}
-    local b1, b2, b3 = 0, 0, 0
-    local byte = string.byte
-    for i = 1, #hay do
-        local b = byte(hay, i)
-        if i >= 4 then grams[((b1 * 256 + b2) * 256 + b3) * 256 + b] = true end
-        b1, b2, b3 = b2, b3, b
-    end
+    local has = formProbe(hay)
     return function(name)
         if type(name) ~= "string" or name == "" then return false end
         local norm
@@ -4771,12 +4844,7 @@ local function textNameProbe(text)
             norm = trimSpaces(XrayParser.matchNormalize(name))
         end
         -- The matcher's own floor: a name of two bytes or fewer never matches
-        if #norm <= 2 then return false end
-        if #norm >= 4 then
-            local c1, c2, c3, c4 = byte(norm, 1, 4)
-            if not grams[((c1 * 256 + c2) * 256 + c3) * 256 + c4] then return false end
-        end
-        return hay:find(norm, 1, true) ~= nil
+        return #norm > 2 and has(norm)
     end, hay
 end
 XrayParser._textNameProbe = textNameProbe

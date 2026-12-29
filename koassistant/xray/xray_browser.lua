@@ -2973,8 +2973,10 @@ function XrayBrowser:showEvents(category, place)
         self_ref:_dismissDetail(viewer)
         self_ref._direct_entry_exit = nil
     end
+    -- (a long book's page has a hundred screens, the latest events on the last)
+    local top, bottom = XrayPage.edgeButtons(function() return viewer end)
     local buttons = {
-        { text = backText(_("X-Ray")), callback = leave },
+        { text = backText(_("X-Ray")), callback = leave }, top, bottom,
         { text = _("As a list"), callback = function()
             leave()
             -- (as it is now: an update may have written the X-Ray anew under the page)
@@ -2982,7 +2984,7 @@ function XrayBrowser:showEvents(category, place)
         end },
     }
     if self.metadata.plugin and self.metadata.configuration then
-        buttons[3] = { text = _("Chat about this"), callback = function()
+        buttons[#buttons + 1] = { text = _("Chat about this"), callback = function()
             self_ref:chatAboutItem(XrayPage.made(blocks), entry)
         end }
     end
@@ -3678,16 +3680,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         table.insert(row, { text = "◀", callback = navigatePrev })
         table.insert(row, { text = "▶", callback = navigateNext })
     else
-        table.insert(row, {
-            text = "⇱",
-            id = "top",
-            callback = function() viewer:scrollToEdge(false) end,
-        })
-        table.insert(row, {
-            text = "⇲",
-            id = "bottom",
-            callback = function() viewer:scrollToEdge(true) end,
-        })
+        row[2], row[3] = XrayPage.edgeButtons(function() return viewer end)
     end
 
     -- The page's buttons, row by row: the reader's own (rows of the entry's
