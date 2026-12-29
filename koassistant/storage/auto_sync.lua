@@ -91,9 +91,7 @@ look = function()
     CloudSync.sync(plugin, { quiet = true, done = function(report)
         if report.why or report.stopped then is_saved = true end
         -- (on macOS KOReader stands still for a server that does not answer: not every time)
-        if report.why and not ((report.why == "unreached" or report.why == "busy") and CloudSync.in_child) then
-            refused_at = os.time()
-        end
+        if report.why and not (CloudSync.isShort(report.why) and CloudSync.in_child) then refused_at = os.time() end
     end })
 end
 

@@ -636,11 +636,14 @@ end
 --- @param action_id string The action ID
 --- @param field string The field name to update
 --- @param value any The value to set
+--- @param of table|nil the entry this is about, as it was read: where another result lies there by
+---   now (made anew, or on another device), nothing is written
 --- @return boolean success
-function ActionCache.updateField(document_path, action_id, field, value)
+function ActionCache.updateField(document_path, action_id, field, value, of)
     if not document_path or not action_id or not field then return false end
     local cache = loadCache(document_path)
     if not cache[action_id] then return false end
+    if of and cache[action_id].result ~= of.result then return false end
     cache[action_id][field] = value
     return saveCache(document_path, cache)
 end

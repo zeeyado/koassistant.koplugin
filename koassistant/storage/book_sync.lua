@@ -160,6 +160,34 @@ function BookSync.learn(codes)
     BookSync.saveDevice()
 end
 
+--- A book, or a folder, was moved or renamed in KOReader: what is noted here by its path goes
+--- along, or the next sync would know nothing of it. (What waits for one is in an index, which
+--- moves with the others: StorageRegistry.indexKeys)
+function BookSync.followMove(old_path, new_path)
+    local movedPath = require("koassistant.storage.doc_settings").movedPath
+    local state, is_noted = deviceState(), false
+    local function follow(list)
+        local moved = {}
+        for path, value in pairs(list) do
+            local here = movedPath(path, old_path, new_path)
+            if here then moved[here], list[path] = value, nil end
+        end
+        for here, value in pairs(moved) do list[here] = value end
+        return moved
+    end
+    -- (a record that still says the old path means this book. A code can be looked up again: for
+    -- it alone the file is not written, once for each of many books)
+    for path, known in pairs(state.codes) do
+        if movedPath(path, old_path, new_path) then state.gone[path] = known[1] end
+    end
+    for here in pairs(follow(state.codes)) do state.gone[here] = nil end
+    local choice = state.choice or {}
+    for _idx, list in ipairs({ state.notebooks, choice.books or {}, choice.picked or {} }) do
+        is_noted = next(follow(list)) ~= nil or is_noted
+    end
+    if is_noted then BookSync.saveDevice() end
+end
+
 -- { [path] = true }: what something was written about here since its last sync. For what
 -- the reader is told alone (cloud_sync.lua, state): a sync looks at the files themselves
 local WAITING = "koassistant_sync_waiting"
@@ -204,15 +232,20 @@ function BookSync.saveWaiting(waits)
     if changed then G_reader_settings:saveSetting(WAITING, waiting) end
 end
 
---- After a look at every book: a book that is gone waits for nothing.
+--- After a look at every book: a book that is gone waits for nothing. One on a card that is
+--- out does.
 function BookSync.forgetGone()
+    local function isGone(path)
+        return not (STORE_CODES[path] or exists(path)
+            or require("koassistant.books.folder_settings").mayBeOut(path))
+    end
     local waiting, gone = G_reader_settings:readSetting(WAITING) or {}, {}
     for path in pairs(waiting) do
-        if not (STORE_CODES[path] or exists(path)) then gone[path] = false end
+        if isGone(path) then gone[path] = false end
     end
     BookSync.saveWaiting(gone)
     for path in pairs(deviceState().notebooks) do
-        if not exists(path) then deviceState().notebooks[path] = nil end
+        if isGone(path) then deviceState().notebooks[path] = nil end
     end
 end
 
@@ -921,23 +954,51 @@ end
 
 function Parts.notebooks.knows(id) return id == NOTEBOOK end
 
--- Whether an X-Ray of the book is being made. A build writes both, the list and the X-Ray it
--- installs from it; an update that comes back to another X-Ray than it left is thrown away, and
--- was paid for. (Which book an answer in a window is about is not known here)
-local function building(path)
-    if _G.KOAssistantStreaming then return true end
+-- { [a run] = { path = its book, ids = { [record] = true } } }: answers on their way that are to
+-- be saved with a book. (Weak: a run that ends without a word, a question of it left unanswered,
+-- holds nothing for long)
+local making = setmetatable({}, { __mode = "k" })
+
+--- An answer is on its way that is to be saved with a book: what lies there under its name stays
+--- as it is until then, on every way out of here. The answer is made from it, and is written
+--- over whatever lies there then: one that another device had made would be lost.
+--- @param names table keys of ActionCache; "xray" = the X-Ray, with its versions built ahead
+--- @return function to be called once it is saved, or is not to come
+function BookSync.holdResults(path, names)
+    local run, ids = {}, {}
+    for _idx, name in ipairs(names) do
+        if name == "xray" then ids[XRAY], ids[LADDER] = true, true else ids["r:" .. name] = true end
+    end
+    making[run] = { path = path, ids = ids }
+    return function() making[run] = nil end
+end
+
+-- The records of a book that are being made. A build in checkpoints writes both, the list and the
+-- X-Ray it installs from it, and has its pauses
+local function beingMade(path)
+    local out = {}
+    if STORE_CODES[path] then return out end
+    local samePath = require("koassistant.storage.doc_settings").samePath
+    for _run, held in pairs(making) do
+        if samePath(held.path, path) then
+            for id in pairs(held.ids) do out[id] = true end
+        end
+    end
     local XrayAuto = require("koassistant.xray.xray_auto")
     local build = XrayAuto.ladderBuild()
     local file = build and build.file or XrayAuto.isInFlight() and XrayAuto.inFlightFile()
-    return file and require("koassistant.storage.doc_settings").samePath(file, path) or false
+    if file and samePath(file, path) then out[XRAY], out[LADDER] = true, true end
+    return out
 end
 
 function Parts.ahead.inUse(path)
-    return { [LADDER] = not STORE_CODES[path] and building(path) or nil }
+    return { [LADDER] = beingMade(path)[LADDER] }
 end
 
 function Parts.results.inUse(path)
-    return { [XRAY] = not STORE_CODES[path] and building(path) or nil }
+    local out = beingMade(path)
+    out[LADDER] = nil
+    return out
 end
 
 -- ── What a device remembers ──────────────────────────────────────────────────
@@ -1086,7 +1147,7 @@ function BookSync.store(path, part, memory, opts)
     local ctx = { path = path, left = {}, names = to_cloud, known = known }
     local store = { memory = known and known.mark and known or nil, how = waysOf(kind, ctx) }
     local busy, stamp, written = {}, nil, nil
-    -- (of an X-Ray that is being made all waits)
+    -- (of a result that is being made all waits)
     local is_sent = kind.goes_in_use
     store.how.keeps = function(id) return is_sent and busy[id] end
     function store.read()

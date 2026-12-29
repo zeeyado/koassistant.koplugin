@@ -715,6 +715,10 @@ TestRunner:test("nothing is restored while a sync, a background task or an X-Ray
             module[name] = was
         end
         TestRunner:assertTrue(tap():find("A restore point is created first", 1, true) ~= nil)
+        -- one that began behind the question: asked again at the reader's yes
+        ui.sync.makeWay = function() return false end
+        ui:tap("Restore")
+        TestRunner:assertEqual(ui:top().text:match("^[^.]+%."), "A sync is in progress.")
         for _idx, asked in ipairs(manager.asked) do TestRunner:assertEqual(asked, "clean", "the lists alone") end
     end)
 end)

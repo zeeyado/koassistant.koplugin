@@ -290,6 +290,14 @@ local function hasSomething(dir)
     return ok and found == true
 end
 
+--- Whether what is not at its path may only be on a card that is out: the folder
+--- it lay in is not there either, or is empty.
+--- @param path string of a book or a folder
+function FolderSettings.mayBeOut(path)
+    local parent = path:match("^(.+)/[^/]*$")
+    return not (parent and isDirectory(parent) and hasSomething(parent))
+end
+
 --- A folder with settings that is not there any more while the folder it lay
 --- in is (so no card is out): renamed, moved or deleted outside KOReader, and
 --- its settings reach nobody. Named once; one that came back may be named again.
@@ -301,9 +309,8 @@ function FolderSettings.takeGone()
     for _idx, folder in ipairs(sortedKeys(content.folders)) do
         if isDirectory(folder) then
             if content.asked[folder] then content.asked[folder], changed = nil, true end
-        elseif not gone and not content.asked[folder] then
-            local parent = folder:match("^(.+)/[^/]*$")
-            if parent and isDirectory(parent) and hasSomething(parent) then gone = folder end
+        elseif not gone and not content.asked[folder] and not FolderSettings.mayBeOut(folder) then
+            gone = folder
         end
     end
     if gone then content.asked[gone], changed = true, true end

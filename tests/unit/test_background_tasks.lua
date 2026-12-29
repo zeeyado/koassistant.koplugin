@@ -1619,7 +1619,8 @@ local function runnerLines()
         'local Constants = require("koassistant.core.constants")',
         src:sub(from, to),
         'return { offerBackground = offerBackground, sameResultOnItsWay = sameResultOnItsWay,',
-        '    savedResultPlace = savedResultPlace, notSavedReason = notSavedReason, runIsAway = runIsAway }',
+        '    savedResultPlace = savedResultPlace, notSavedReason = notSavedReason, runIsAway = runIsAway,',
+        '    holdResults = holdResults }',
     }, "\n")
     runner_lines = assert(load(chunk, "=dialogs.lua, the offer's lines"))()
     return runner_lines
@@ -1648,6 +1649,46 @@ local function atTheWindow(r)
     local merged = require("koassistant.core.config_helper"):mergeWithDefaults(r.temp_config, "custom_test")
     return BackgroundTasks.offerOf(merged)
 end
+
+TestRunner:test("what a run's answer is to be saved as, for a sync to leave alone: every name it is written under, and no more", function()
+    local R, held = runnerLines(), nil
+    local saved_sync = package.loaded["koassistant.storage.book_sync"]
+    package.loaded["koassistant.storage.book_sync"] = { holdResults = function(path, names)
+        held = path .. ": " .. table.concat(names, " ")
+        return "let go"
+    end }
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local kept_keys = { ActionCache.ANALYZE_CACHE_KEY, ActionCache.SUMMARY_CACHE_KEY }
+    ActionCache.ANALYZE_CACHE_KEY, ActionCache.SUMMARY_CACHE_KEY = "_analyze_cache", "_summary_cache"
+    local section = { _section_scope = { cache_key = "_summary_section:One", label = "One" } }
+    for _idx, case in ipairs({
+        { { RECAP, {}, BOOK, BOOK }, "recap recap" },
+        { { { id = "xray", cache_as_xray = true, use_response_caching = true }, {}, BOOK, BOOK }, "xray xray" },
+        { { { id = "analyze_full_document", cache_as_analyze = true }, {}, BOOK, nil }, "_analyze_cache" },
+        { { { id = "x", cache_as_summary = true, use_response_caching = true }, {}, BOOK, BOOK }, "_summary_cache x" },
+        { { { id = "summary_section" }, section, BOOK, nil }, "_summary_section:One" },
+        { { { id = "merge", cache_as_xray = nil }, {}, BOOK, nil, true }, "xray" },
+        { { { id = "explain" }, {}, BOOK, nil, false } },   -- (nothing is saved)
+        { { RECAP, {}, nil, nil } },                        -- (no book)
+    }) do
+        held = nil
+        local let_go = R.holdResults(table.unpack(case[1], 1, 5))
+        TestRunner:assertEqual(held, case[2] and BOOK .. ": " .. case[2] or nil, tostring(case[2]))
+        TestRunner:assertEqual(let_go, case[2] and "let go" or nil)
+    end
+    ActionCache.ANALYZE_CACHE_KEY, ActionCache.SUMMARY_CACHE_KEY = kept_keys[1], kept_keys[2]
+    package.loaded["koassistant.storage.book_sync"] = saved_sync
+    -- from before the runner reads what the answer goes on from, until the run's own completion is through
+    local dialogs = source("koassistant/ui/dialogs.lua")
+    local from = assert(dialogs:find("\nhandlePredefinedPrompt = function(", 1, true))
+    local taken = dialogs:find("message_data._let_go = holdResults(", from, true)
+    local reads = dialogs:find("function() return ActionCache.get(cache_file, prompt.id) end)", from, true)
+    local ends = dialogs:find("if message_data._let_go then message_data._let_go() end", from, true)
+    local completes = dialogs:find("on_complete(history, temp_config)", from, true)
+    TestRunner:assertTrue(taken and reads and taken < reads, "held before the base is read")
+    TestRunner:assertTrue(ends and completes and completes < ends
+        and ends < dialogs:find("local function sendQuery()", from, true), "and let go when all is written")
+end)
 
 TestRunner:test("the hand-off runs: offered, sent away from its window, saved, told, and View opens it by its place", function()
     fresh()

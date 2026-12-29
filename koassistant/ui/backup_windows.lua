@@ -416,10 +416,16 @@ local function showBackup(plugin, manager, backup, back, from_cloud)
         -- to what was. (Older backups do not say whose they are)
         local device = type(manifest.device) == "table" and manifest.device.id
         local merge = device ~= nil and device ~= false and device ~= BookSync.thisDevice().id
-        foot[3] = goOn(_("Restore"), ticked, function(dialog)
+        -- (asked again at the reader's yes: a sync can begin by itself behind the question)
+        local function isFree()
             local why = busy()
-            if why then return say(why) end
+            if why then say(why) end
+            return why == nil
+        end
+        foot[3] = goOn(_("Restore"), ticked, function(dialog)
+            if not isFree() then return end
             confirm(_("Restore the selected items?\n\nA restore point is created first, so that this can be undone."), _("Restore"), function()
+                if not isFree() then return end
                 UIManager:close(dialog)
                 bring(plugin, manager, backup, { kinds = ticked, merge = merge, old = isOld(manifest) })
             end)

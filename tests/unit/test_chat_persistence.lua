@@ -998,6 +998,21 @@ TestRunner:test("control_state roundtrips through general chat save", function()
     TestRunner:assertTrue(cs.web_search == false, "web_search false survives")
 end)
 
+TestRunner:test("all chats of a store deleted: the sync between devices hears of it, as of one", function()
+    resetStorage()
+    local BookSync = require("koassistant.storage.book_sync")
+    local touched, heard = BookSync.touched, {}
+    local mgr = ChatHistoryManager:new()
+    mgr:saveGeneralChat(makeChatData({ id = "gone_1" }))
+    mgr:saveLibraryChat(makeChatData({ id = "gone_2", document_path = "__LIBRARY_CHATS__" }))
+    BookSync.touched = function(path, kind) heard[#heard + 1] = path .. " " .. kind end
+    TestRunner:assertEqual(mgr:deleteAllChatsForDocument("__GENERAL_CHATS__"), 1, "general")
+    TestRunner:assertEqual(mgr:deleteAllChatsForDocument("__LIBRARY_CHATS__"), 1, "library")
+    TestRunner:assertEqual(mgr:deleteAllChatsForDocument("__GENERAL_CHATS__"), 0, "none left")
+    BookSync.touched = touched
+    TestRunner:assertEqual(table.concat(heard, ", "), "__GENERAL_CHATS__ chats, __LIBRARY_CHATS__ chats", "heard")
+end)
+
 os.rename = real_rename -- luacheck: ignore 122
 
 -- ============================================================

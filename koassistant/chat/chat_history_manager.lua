@@ -557,6 +557,7 @@ function ChatHistoryManager:deleteAllChatsForDocument(document_path)
             local settings = LuaSettings:open(self.GENERAL_CHAT_FILE)
             settings:saveSetting("chats", {})
             settings:flush()
+            require("koassistant.storage.book_sync").touched(document_path, "chats")
             for _idx, chat in ipairs(chats) do leaveBackground(chat.id) end
         end
         logger.info("Deleted " .. count .. " general chats")
@@ -568,6 +569,7 @@ function ChatHistoryManager:deleteAllChatsForDocument(document_path)
             local settings = LuaSettings:open(self.LIBRARY_CHAT_FILE)
             settings:saveSetting("chats", {})
             settings:flush()
+            require("koassistant.storage.book_sync").touched(document_path, "chats")
             for _idx, chat in ipairs(chats) do leaveBackground(chat.id) end
         end
         logger.info("Deleted " .. count .. " library chats")

@@ -12744,7 +12744,7 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
             document_path = file,
             on_save_state = file and function(state)
               local ActionCache = require("koassistant.artifacts.action_cache")
-              ActionCache.updateField(file, cache_key, "quiz_state", state)
+              ActionCache.updateField(file, cache_key, "quiz_state", state, cached_entry)
             end,
             on_delete = on_delete,
             info_text = info_text,
@@ -22586,6 +22586,13 @@ function AskGPT:patchDocSettingsForChatIndex()
   DocSettings._original_updateLocation = DocSettings.updateLocation
 
   DocSettings.updateLocation = function(old_path, new_path, copy)
+    -- KOReader's "Move book metadata": the book stays where it is, and in every list of ours. The
+    -- files of ours beside it follow when they are read next (StorageRegistry.migrateSidecarFile)
+    if new_path == old_path then
+      DocSettings._original_updateLocation(old_path, new_path, copy)
+      require("koassistant.storage.book_store").invalidate(old_path)
+      return
+    end
     local old_sidecar_dir = DocSettings:getSidecarDir(old_path)
 
     if new_path then
@@ -22697,6 +22704,7 @@ function AskGPT:patchDocSettingsForChatIndex()
 
     if new_path and not copy then
       require("koassistant.chat.chat_history_manager").lastOpenedMoved(old_path, new_path)
+      require("koassistant.storage.book_sync").followMove(old_path, new_path)
       -- The links other books' X-Rays keep to a moved book (merges, carried
       -- entries, background lines; B504): re-keyed in one background sweep
       -- once the moves settle

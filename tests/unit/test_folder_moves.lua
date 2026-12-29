@@ -53,7 +53,8 @@ end)
 -- The walk: every module it calls recorded, over a fake settings store
 local MOCKED = { "koassistant.books.book_groups", "koassistant.books.folder_settings",
     "koassistant.images.image_generator", "koassistant.chat.chat_history_manager",
-    "koassistant.storage.book_store", "koassistant.xray.xray_merge", "koassistant.storage.storage_registry" }
+    "koassistant.storage.book_store", "koassistant.xray.xray_merge", "koassistant.storage.storage_registry",
+    "koassistant.storage.book_sync" }
 local saved_loaded = {}
 for _idx, name in ipairs(MOCKED) do
     saved_loaded[name] = package.loaded[name]
@@ -78,6 +79,7 @@ package.loaded["koassistant.books.folder_settings"] = {
 package.loaded["koassistant.images.image_generator"] = { updateIndexForMove = record("images") }
 package.loaded["koassistant.chat.chat_history_manager"] = { lastOpenedMoved = record("last_chat") }
 package.loaded["koassistant.storage.book_store"] = { invalidateUnder = record("store") }
+package.loaded["koassistant.storage.book_sync"] = { followMove = record("sync") }
 package.loaded["koassistant.xray.xray_merge"] = { noteMoved = record("links") }
 local Registry = require("koassistant.storage.storage_registry")
 
@@ -128,6 +130,7 @@ TestRunner:test("the indexes re-key every book inside; groups, pictures, store m
     TestRunner:assertEqual(seen.images[5], true, "pictures by the folder")
     TestRunner:assertEqual(seen.last_chat[2], "/b/Saga", "Continue Last Chat's book, too (B660)")
     TestRunner:assertEqual(seen.last_chat[3], "/b/Done")
+    TestRunner:assertEqual(seen.sync[2] .. " " .. seen.sync[3], "/b/Saga /b/Done", "what the next sync has to know")
     TestRunner:assertEqual(seen.links[2], "/b/Saga", "the sweep: old folder")
     TestRunner:assertEqual(seen.links[3], "/b/Done", "the sweep: new folder")
     TestRunner:assertEqual(seen.links[4], true, "the sweep: as a folder")

@@ -37,7 +37,9 @@ if not has_lfs then
     return true
 end
 
-local DIR = string.format("/tmp/koa_cloud_backup_%d_%d", os.time(), math.random(1, 1e9))
+local DIR = os.tmpname()
+os.remove(DIR)
+DIR = DIR .. "_cloud_backup"
 local STAND_INS = { "ffi/sha2", "libs/libkoreader-lfs", "koassistant.storage.book_sync", "koassistant.storage.cloud_sync",
     "koassistant.storage.backup_manager", "koassistant.storage.cloud_backup", "koassistant.ui.waiting",
     "koassistant.ui.background_tasks", "koassistant.ui.backup_windows", "ui/trapper", "ui/uimanager",

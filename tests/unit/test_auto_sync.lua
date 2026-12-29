@@ -104,6 +104,7 @@ local CloudSync = {
     folder = function() return device.folder end,
     isRunning = function() return cloud.runs ~= nil end,
     isWriting = function() return cloud.writes == true end,
+    isShort = function(why) return why == "unreached" or why == "answered 503" end,
     hurry = function(seconds) cloud.hurried[#cloud.hurried + 1] = seconds .. (cloud.runs and " while it runs" or "") end,
 }
 local function finish(report)
@@ -310,15 +311,17 @@ TestRunner:test("after a refusal an hour goes by, or until the reader's own sync
         pass(0)
         TestRunner:assertEqual(cloud.syncs, 3, why .. ", after the reader's own")
     end
-    -- a server that is not reached refuses nothing. Where KOReader stands still for each request it
+    -- what passes by itself refuses nothing. Where KOReader stands still for each request the server
     -- is not asked every time
     for in_child, syncs in pairs({ [true] = 2, [false] = 1 }) do
-        fresh()
-        CloudSync.in_child, cloud.ends = in_child, { why = "unreached" }
-        AutoSync.saved()
-        pass(30)
-        AutoSync.beforeSleep()
-        TestRunner:assertEqual(cloud.syncs, syncs, tostring(in_child))
+        for _idx, why in ipairs({ "unreached", "answered 503" }) do
+            fresh()
+            CloudSync.in_child, cloud.ends = in_child, { why = why }
+            AutoSync.saved()
+            pass(30)
+            AutoSync.beforeSleep()
+            TestRunner:assertEqual(cloud.syncs, syncs, why .. " " .. tostring(in_child))
+        end
     end
 end)
 
@@ -391,6 +394,13 @@ function BookSync.waiting() return {} end
 
 LOADED["koassistant.storage.cloud_sync"] = nil
 local Real = require("koassistant.storage.cloud_sync")
+TestRunner:test("what passes by itself is told to nobody and rests for nothing; a server that asks for a pause gets one", function()
+    for why, is_short in pairs({ unreached = true, busy = true, ["answered 500"] = true, ["answered 503"] = true, broke_off = true,
+            pause = false, refused = false, full = false, ["answered 418"] = false }) do
+        TestRunner:assertEqual(Real.isShort(why) == true, is_short, why)
+    end
+    TestRunner:assertEqual(Real.isShort(nil) == true, false)
+end)
 local SyncJoin = require("koassistant.storage.sync_join")
 local LIST = "koassistant_books.lua"
 
@@ -398,7 +408,7 @@ local LIST = "koassistant_books.lua"
 local server, children
 local provider = { type = "webdav", run = function(done) server.signed_in = true; done() end }
 function provider.downloadFile(url, file)
-    server.asked[#server.asked + 1] = "get " .. url:match("[^/]+$")
+    server.asked[#server.asked + 1], server.account = "get " .. url:match("[^/]+$"), provider.base
     local text = server.files[url:match("[^/]+$")]
     if not text then return 404 end
     local f = assert(io.open(file, "w"))
@@ -459,7 +469,8 @@ local function begin(o)
         return reportOf()
     end
 end
-Real.run = function(job) return run(job) end
+local function runs(job) return run(job) end
+Real.run = runs
 local function sync(opts)
     local ended
     opts = opts or {}
@@ -604,6 +615,78 @@ TestRunner:test("Cancel: what comes from the cloud is dropped at once, what is o
     end
 end)
 
+TestRunner:test("a sync that is stopped knows it in the middle of a file, before that file is joined", function()
+    for name, stop in pairs({ ["turned off"] = Real.turnOff, ["a restore"] = Real.makeWay }) do
+        begin()
+        local said = {}
+        server.takes = 5
+        run = function(job)
+            said[1] = tostring(job.isStopped())
+            job.door.put("x1", "text")
+            said[2] = tostring(job.isStopped())
+            return reportOf({ stopped = true, looked = false })
+        end
+        quietly()
+        pass(1)
+        stop()
+        pass(10)
+        TestRunner:assertEqual(table.concat(said, " "), "false true", name)
+    end
+end)
+
+TestRunner:test("KOReader is closed while a book's file goes up: the next sync looks at every book", function()
+    begin()
+    local look = run
+    run, server.takes = function(job) job.begins(); job.door.put("x1", "text") end, 1000
+    quietly()
+    pass(5)
+    TestRunner:assertEqual(device.saved .. " " .. tostring(device.folder.wrote ~= "w1"), "1 true", "noted before the file goes")
+    -- the next start of KOReader
+    tasks, run, server.takes, ran = {}, look, 1, nil
+    LOADED["koassistant.storage.cloud_sync"] = nil
+    Real = require("koassistant.storage.cloud_sync")
+    Real.run, Real.in_child = runs, true
+    quietly()
+    pass(5)
+    TestRunner:assertEqual(#ran, 6)
+    -- one that came to its end: the list has its mark, and the next looks at what is new alone
+    begin()
+    run = look
+    quietly()
+    pass(5)
+    TestRunner:assertEqual(device.saved, 1, "(once in an hour in any case)")
+    run = function(job) look(job); job.begins(); return reportOf({ wrote = "w1" }) end
+    quietly()
+    pass(5)
+    TestRunner:assertEqual(device.saved .. " " .. device.folder.wrote, "3 w1")
+end)
+
+TestRunner:test("a Wi-Fi with a login page answers with that page: it is no file of ours, and nothing is written over", function()
+    for _idx, page in ipairs({ "<!DOCTYPE html><html><body>Please log in</body></html>", "\239\187\191\r\n <html></html>" }) do
+        begin()
+        server.files[LIST] = page
+        run = function(job)
+            local file, why = SyncJoin.fetch(job.door, LIST, {})
+            return reportOf({ looked = file ~= nil, why = why })
+        end
+        local ended = quietly()
+        pass(5)
+        TestRunner:assertEqual(ended().why .. " " .. words() .. "|" .. tostring(device.folder.trouble), "unreached |nil")
+        TestRunner:assertEqual(server.files[LIST], page)
+    end
+end)
+
+TestRunner:test("KOReader's own Cloud storage, open meanwhile: it keeps its account, and the sync has ours", function()
+    begin()
+    local its_window = { address = "https://another" }
+    provider.base, Real.in_child = its_window, false  -- (in a child process it is another KOReader's)
+    quietly()
+    pass(5)
+    TestRunner:assertEqual(server.account.address, "https://a")
+    TestRunner:assertTrue(provider.base == its_window)
+    provider.base = nil
+end)
+
 TestRunner:test("the reader's Sync Now goes before one nobody asked for, and waits for its upload", function()
     begin()
     run, server.takes = files("put", "put", "put"), 20
@@ -710,6 +793,15 @@ TestRunner:test("what the reader is told of one nobody asked for: what came, and
     quietly()
     pass(5)
     TestRunner:assertEqual(words(), "")
+    -- (what the reader's own Sync Now has to say waits for them)
+    sync()
+    pass(60)
+    TestRunner:assertEqual(words(), "<message>")
+    screen_state.screen_saver_mode = false
+    pass(6)
+    TestRunner:assertEqual(#screen, 2)
+    pass(60)
+    TestRunner:assertEqual(#screen, 2, "said once")
 end)
 
 TestRunner:test("turned off, or another folder picked, while it runs: it ends, and what it saw counts for nothing", function()

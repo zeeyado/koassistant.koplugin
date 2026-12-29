@@ -217,6 +217,17 @@ TestRunner:test("updateField(quiz_state) round-trips nested tables", function()
     TestRunner:assertEqual(entry.quiz_state.phase, "review", "phase")
 end)
 
+TestRunner:test("updateField for the entry that was read: another result under its name by now gets nothing of it", function()
+    assert(ActionCache.set(DOC_PATH, "quiz", '{"questions":["mine"]}', 1.0, { model = "m" }))
+    local mine = ActionCache.get(DOC_PATH, "quiz")
+    assert(ActionCache.updateField(DOC_PATH, "quiz", "quiz_state", { current_index = 2 }, mine))
+    TestRunner:assertEqual(ActionCache.get(DOC_PATH, "quiz").quiz_state.current_index, 2)
+    -- (a sync brought another device's, while this one's window was open)
+    assert(ActionCache.set(DOC_PATH, "quiz", '{"questions":["another"]}', 1.0, { model = "m" }))
+    TestRunner:assertEqual(ActionCache.updateField(DOC_PATH, "quiz", "quiz_state", { current_index = 3 }, mine), false)
+    TestRunner:assertEqual(ActionCache.get(DOC_PATH, "quiz").quiz_state, nil)
+end)
+
 TestRunner:test("the saved page's position rides a checkpoint, a promotion, the archive and a restore (B503)", function()
     local XP = "/body/DocFragment[7]/body/p[3]/text().0"
     assert(ActionCache.pushXrayLadderRung(DOC_PATH, { result = '{"rung": 1}', progress_decimal = 0.4,

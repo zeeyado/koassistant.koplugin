@@ -3791,9 +3791,10 @@ local function isUserCancel(err) return Constants.isUserCancel(err) end
 
 -- The place a run saves its answer at, as Background tasks names it: the kind
 -- ("xray" for the book's own X-Ray, "artifact" for every other saved answer),
--- the key of the place, and the section's scope for a run on a section. Nil
--- for a run that saves nothing with a book. ONE reader of that rule, for the
--- offer and for the refusal of a second run of the same result.
+-- the key of the place, the section's scope for a run on a section, and the name
+-- it is saved under (ActionCache's key; "xray"). Nil for a run that saves nothing
+-- with a book. ONE reader of that rule, for the offer, for the refusal of a second
+-- run of the same result, and for what a sync leaves alone meanwhile.
 local function savedResultPlace(action, features, cache_file, cache_enabled)
     if not (action and cache_file) then return nil end
     local scope = features and (features._section_scope or features._section_xray)
@@ -3802,7 +3803,7 @@ local function savedResultPlace(action, features, cache_file, cache_enabled)
             or action.cache_as_analyze or action.cache_as_summary) then
         return nil
     end
-    if action.cache_as_xray and not scope then return "xray", cache_file, nil end
+    if action.cache_as_xray and not scope then return "xray", cache_file, nil, "xray" end
     -- (the analysis and the summary are listed, opened and deleted under the
     -- name of the place other actions read them from)
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -3811,7 +3812,19 @@ local function savedResultPlace(action, features, cache_file, cache_enabled)
         or (action.cache_as_summary and ActionCache.SUMMARY_CACHE_KEY)
         or action.id
     if not name then return nil end
-    return "artifact", require("koassistant.ui.background_tasks").artifactKey(cache_file, name), scope
+    return "artifact", require("koassistant.ui.background_tasks").artifactKey(cache_file, name), scope, name
+end
+
+-- What a run's answer is to be saved as stays as it is until then: a sync between
+-- devices brings no other one there (BookSync.holdResults).
+-- @param is_merge boolean an AI merge: its maker writes the X-Ray (its completion)
+-- @return function|nil to be called when the run is through
+local function holdResults(action, features, cache_file, cache_enabled, is_merge)
+    if not cache_file then return nil end
+    local names = { (select(4, savedResultPlace(action, features, cache_file, cache_enabled))) }
+    if cache_enabled then names[#names + 1] = action.id end
+    if is_merge then names[#names + 1] = "xray" end
+    return #names > 0 and require("koassistant.storage.book_sync").holdResults(cache_file, names) or nil
 end
 
 -- The result a run is about to make is on its way already, from a run the
@@ -5803,6 +5816,9 @@ if prune_book_text then
     local cache_file = per_book_file
     if temp_config then temp_config._cache_file = cache_file end
     local cache_enabled = prompt and prompt.use_response_caching and cache_file
+    -- (from here on, since what is there now can be what the answer goes on from)
+    message_data._let_go = holdResults(prompt, config.features, cache_file, cache_enabled,
+        message_data._merge_payload ~= nil)
 
     -- A deferred rebuild leaves the outgoing X-Ray on disk while the new one is
     -- generated (round 25) — it must never be read as an incremental base
@@ -7310,6 +7326,8 @@ if prune_book_text then
                 on_complete(nil, err or "Unknown error")
             end
         end
+        -- (an AI merge was written in its completion)
+        if message_data._let_go then message_data._let_go() end
     end
 
     -- Wrap the API call so it can be deferred by the large extraction warning dialog
@@ -14861,7 +14879,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             document_path = quiz_file,
                             on_save_state = quiz_saved and function(state)
                                 local ActionCache = require("koassistant.artifacts.action_cache")
-                                ActionCache.updateField(quiz_file, quiz_cache_key, "quiz_state", state)
+                                ActionCache.updateField(quiz_file, quiz_cache_key, "quiz_state", state, quiz_saved)
                             end,
                             on_delete = quiz_delete,
                             info_text = quiz_info,

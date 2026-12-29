@@ -892,6 +892,7 @@ TestRunner:test("three devices, whatever they do and wherever a sync breaks off:
             end
         end
     end
+    math.randomseed()  -- (chance again, for whoever comes after)
 end)
 
 here = nil

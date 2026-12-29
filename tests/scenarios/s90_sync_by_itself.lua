@@ -11,11 +11,18 @@ B1  the first sync here
 A2  a chat goes on, and the book is closed: that is sent
 B2  without a connection nothing is asked; once there is one, one line says what came. A
     device that says only that it woke up; a book that closes
+A3  a recap is made here
+B3  the other device makes one that reaches further
+A4  a sync comes while this device's recap is being written: it is left alone until it is saved,
+    and both are kept. The reader clears all chats while others are on their way here: the sync,
+    which is turned off by that, touches nothing any more
+B4  the other device has its chats still
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
 if not SITTING then
-    dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){ steps = { "A1", "B1", "A2", "B2" } }
+    dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){
+        steps = { "A1", "B1", "A2", "B2", "A3", "B3", "A4", "B4" } }
 end
 
 -- ── One sitting ─────────────────────────────────────────────────────────────
@@ -31,6 +38,7 @@ local time = require("ui/time")
 local Event = require("ui/event")
 local CloudSync = require("koassistant.storage.cloud_sync")
 local SyncJoin = require("koassistant.storage.sync_join")
+local ActionCache = require("koassistant.artifacts.action_cache")
 CloudSync.in_child = true
 local FERRY = "The Ferry"
 local OURS = S.HOME .. "/koassistant_sync"
@@ -74,6 +82,25 @@ local function isListed()
     return entry ~= nil and entry.parts.chats == SyncJoin.decode(C.read(chatsFile())).mark
 end
 local function told() return (H.said():gsub("\n+", " / ")) end
+-- One more chat of the open book in the cloud, from a device that is not here
+local function fromAnother(id)
+    local data = SyncJoin.decode(C.read(chatsFile()))
+    data.records[id] = { id = id, title = "From a third device", timestamp = os.time(),
+        messages = { { role = "user", content = "Q" }, { role = "assistant", content = "A" } } }
+    data.mark = SyncJoin.newMark()
+    table.insert(data.seen, 1, data.mark)
+    C.write(chatsFile(), SyncJoin.encode(data))
+    local list = H.list()
+    list.books[H.codeOf(FERRY)].parts.chats = data.mark
+    C.write("koassistant_books.lua", SyncJoin.encode(list))
+end
+local function recap()
+    local entry = ActionCache.get(S.book(FERRY), "recap")
+    return entry and entry.result or "none"
+end
+local function saveRecap(text, progress)
+    assert(ActionCache.set(S.book(FERRY), "recap", text, progress, { model = "claude-haiku-5-5", used_book_text = true }))
+end
 
 local steps = {}
 
@@ -123,15 +150,7 @@ function steps.A1()
     S.check(told():find("Sync cancelled.", 1, true) ~= nil and chatsThere() == "a1 a2" and isListed() and not H.inCloud("A ferry is"),
         "Cancel in the middle of an upload: that file arrives whole and the list has it, the next one does not go: " .. told())
     S.closeAll()
-    local data = SyncJoin.decode(C.read(chatsFile()))
-    data.records.c1 = { id = "c1", title = "From a third device", timestamp = os.time(),
-        messages = { { role = "user", content = "Q" }, { role = "assistant", content = "A" } } }
-    data.mark = SyncJoin.newMark()
-    table.insert(data.seen, 1, data.mark)
-    C.write(chatsFile(), SyncJoin.encode(data))
-    local list = H.list()
-    list.books[H.codeOf(FERRY)].parts.chats = data.mark
-    C.write("koassistant_books.lua", SyncJoin.encode(list))
+    fromAnother("c1")
     slow("GET", 20)
     C.asked()
     S.plugin:syncNow()
@@ -256,6 +275,98 @@ function steps.B2()
     S.ui:onHome()
     turns("a book that closes", function() return isIdle() and chatsThere():find("b2", 1, true) ~= nil end)
     S.check(lfs.attributes(OURS) == nil, "and nothing is left on the device")
+end
+
+function steps.A3()
+    S.open(FERRY)
+    turns("the sync at the start", function() return #C.asked() > 0 end)
+    turns("its end", isIdle)
+    saveRecap("UNTIL THE LANDING", 0.1)
+    turns("the recap goes by itself", function() return isIdle() and H.inCloud("UNTIL THE LANDING") ~= nil end)
+end
+
+function steps.B3()
+    S.open(FERRY)
+    turns("what came", function() return isIdle() and recap() == "UNTIL THE LANDING" end)
+    saveRecap("UNTIL THE LAST FERRY", 0.9)
+    H.chat("b3", "The last ferry has gone.")
+    turns("both go", function() return isIdle() and H.inCloud("UNTIL THE LAST FERRY") ~= nil
+        and chatsThere():find("b3", 1, true) ~= nil end)
+end
+
+function steps.A4()
+    C.offline = true
+    S.open(FERRY)
+    S.settle(12)
+    S.ui:handleEvent(Event:new("GotoPage", math.floor(S.ui.document:getPageCount() * 0.6)))
+    S.settle()
+    S.closeAll()
+    -- (the last step before the network: the answer is given when the test says so)
+    local answer
+    require("koassistant.tools.book_tool_runner").queryWith = function(_query, _messages, _config, done) answer = done end
+    local NetworkMgr = require("ui/network/manager")
+    for _idx, name in ipairs({ "runWhenConnected", "runWhenOnline" }) do NetworkMgr[name] = function(_self, run) run() end end
+    S.plugin:executeBookLevelAction("recap")
+    S.settle()
+    S.tap({ "^Update" })
+    S.settle()
+    if not answer then
+        S.tap("Allow once")
+        S.settle()
+    end
+    S.check(answer ~= nil, "Update Recap: its request is on its way")
+    -- KOReader made the connection for it, and the sync comes with that
+    C.offline = false
+    event("NetworkConnected")
+    turns("the sync", function() return isIdle() and H.chatsOf(FERRY):find("b3", 1, true) ~= nil end)
+    S.check(recap() == "UNTIL THE LANDING", "meanwhile a sync comes: it brings the chats, and leaves the recap alone that is being written: " .. recap())
+    answer(true, "UNTIL THE ORCHARD")
+    S.settle()
+    S.check(recap() == "UNTIL THE ORCHARD", "the answer is there, and saved")
+    S.closeAll()
+    turns("the next sync", function() return isIdle() and recap() == "UNTIL THE LAST FERRY" end)
+    local pins = require("koassistant.artifacts.pinned_manager").getPinnedForDocument(S.book(FERRY))
+    S.check(#pins == 1 and pins[1].result == "UNTIL THE ORCHARD" and pins[1].name == "Recap (other version)",
+        "then the one that reaches further shows, and this device's is kept as a pinned answer")
+
+    -- Clear all chat history turns the sync off first. The file arrives while they are deleted (the
+    -- child process holds its answer back until then)
+    fromAnother("c2")
+    local before, file, asked, deleting = chatsThere(), chatsFile(), S.RUN .. "/asked_for_chats", S.RUN .. "/deleting"
+    C.slow = function(method, name)
+        if method ~= "GET" or name ~= file then return nil end
+        assert(io.open(asked, "w")):close()
+        for _i = 1, 2000 do
+            if lfs.attributes(deleting) then break end
+            ffiutil.usleep(10000)
+        end
+        return 0.01
+    end
+    S.plugin:syncNow()
+    turns("the chats are on their way here", function() return lfs.attributes(asked) ~= nil end)
+    local Manager = require("koassistant.chat.chat_history_manager")
+    local deleteAll = Manager.deleteAllChats
+    Manager.deleteAllChats = function(...)
+        assert(io.open(deleting, "w")):close()
+        local out = { deleteAll(...) }
+        ffiutil.usleep(500000)
+        return unpack(out)
+    end
+    S.plugin:clearAllChatHistory()
+    Manager.deleteAllChats = deleteAll
+    turns("the end of the sync", isIdle)
+    S.check(H.chatsOf(FERRY) == "" and CloudSync.folder() == nil, "all chats are cleared on this device, and its sync is off")
+    S.check(chatsThere() == before, "in the cloud folder every one of them is there still: " .. chatsThere())
+end
+
+function steps.B4()
+    S.open(FERRY)
+    turns("the sync at the start", function() return #C.asked() > 0 end)
+    turns("its end", isIdle)
+    S.check(H.chatsOf(FERRY):find("a1 a2", 1, true) ~= nil and H.chatsOf(FERRY):find("c2", 1, true) ~= nil,
+        "the other device has all of its chats: " .. H.chatsOf(FERRY))
+    local pins = require("koassistant.artifacts.pinned_manager").getPinnedForDocument(S.book(FERRY))
+    S.check(recap() == "UNTIL THE LAST FERRY" and #pins == 1, "and both recaps")
 end
 
 steps[SITTING]()

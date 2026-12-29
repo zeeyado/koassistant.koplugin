@@ -442,7 +442,8 @@ local called = 0
 stand(package.loaded, "koassistant.storage.auto_sync", { saved = function() called = called + 1 end })
 local kept = {}
 stand(_G, "G_reader_settings", {
-    readSetting = function(_self, key) return kept[key] end, saveSetting = function(_self, key, value) kept[key] = value end,
+    readSetting = function(_self, key, default) if kept[key] == nil then return default end return kept[key] end,
+    saveSetting = function(_self, key, value) kept[key] = value end, flush = function() end,
 })
 local out_of_it = {}  -- { [path or kind] = true }: what the reader does not sync
 stand(SyncChoice, "goes", function(path, kind) return not (out_of_it[path] or out_of_it[kind]) end)
@@ -587,19 +588,107 @@ TestRunner:test("what is written here while the file is on its way: seen by this
     BookSync.device().folder = nil
 end)
 
-TestRunner:test("an X-Ray is left alone while one of the book is made, or any answer arrives: it may be about it", function()
+TestRunner:test("an X-Ray is left alone while one of the book is made: built, updated, or an answer for it on its way", function()
     local cases = { none = {}, build = { builds = VOL2 }, update = { updates = VOL2 }, ["another book's"] = { builds = GONE, updates = GONE },
-        answer = { streams = true } }
+        answer = { VOL2, "xray" }, ["an answer for another book's"] = { GONE, "xray" }, ["an answer for another result"] = { VOL2, "quiz" } }
     for name, case in pairs(cases) do
-        held = { entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(VOL2), progress_decimal = 0.2, timestamp = 1 } }, pins = {}, rungs = {} }
-        memory, doing.builds, doing.updates, _G.KOAssistantStreaming = { parts = {} }, case.builds, case.updates, case.streams
+        held = { entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(VOL2), progress_decimal = 0.2, timestamp = 1 } }, pins = {},
+            rungs = { { result = xrayJSON(VOL2), progress_decimal = 0.2, timestamp = 1 } } }
+        memory, doing.builds, doing.updates = { parts = {} }, case.builds, case.updates
+        local letGo = case[1] and BookSync.holdResults(case[1], { case[2] }) or function() end
         local cloud = cloudOf({ ["r:recap"] = { result = "Until the landing.", progress_decimal = 0.4, timestamp = 1 } })
         local _r, _why, store = exchange(cloud, VOL2, "results")
-        local is_left = case.streams or case.builds == VOL2 or case.updates == VOL2 or false
+        local is_left = case.builds == VOL2 or case.updates == VOL2 or name == "answer"
         TestRunner:assertEqual(tostring(cloud.has("x:xray") == nil) .. " " .. tostring(store.in_use), tostring(is_left) .. " " .. tostring(is_left), name)
         TestRunner:assertTrue(held.entries.recap ~= nil, name .. ": the other results come")
+        local versions = cloudOf({})
+        exchange(versions, VOL2, "ahead")
+        TestRunner:assertEqual(versions.has("ladder") == nil, is_left, name .. ": its versions built ahead go with it")
+        letGo()
+        doing.builds, doing.updates = nil, nil
+        exchange(cloud, VOL2, "results")
+        TestRunner:assertTrue(cloud.has("x:xray") ~= nil, name .. ": and after it")
     end
-    doing.builds, doing.updates, _G.KOAssistantStreaming = nil, nil, nil
+end)
+
+TestRunner:test("a result an answer is on its way for: what another device made of it comes when it is saved, and both stay", function()
+    held = { entries = { recap = { result = "To 10.", progress_decimal = 0.1, timestamp = 1 } }, pins = {}, rungs = {} }
+    memory = { parts = {} }
+    local cloud = cloudOf({})
+    exchange(cloud, VOL2, "results")
+    local function there(text, progress, mark)
+        local records = SyncJoin.decode(cloud.text).records
+        records["r:recap"] = { result = text, progress_decimal = progress, timestamp = 5 }
+        cloud.text = SyncJoin.encode({ mark = mark, seen = { mark, SyncJoin.decode(cloud.text).mark }, records = records })
+    end
+    there("The other device's, to 90.", 0.9, "m5")
+    local letGo = BookSync.holdResults(VOL2, { "recap" })
+    local _r, _why, store = exchange(cloud, VOL2, "results")
+    TestRunner:assertEqual(held.entries.recap.result .. " " .. tostring(store.in_use) .. " " .. memory.parts.results.stamp, "To 10. true again")
+    TestRunner:assertEqual(cloud.has("r:recap").result, "The other device's, to 90.", "and nothing is written over there")
+    -- the answer, made from what lay here
+    held.entries.recap = { result = "To 60.", progress_decimal = 0.6, timestamp = 6 }
+    letGo()
+    exchange(cloud, VOL2, "results")
+    TestRunner:assertEqual(held.entries.recap.result .. " " .. held.pins[1].result, "The other device's, to 90. To 60.")
+    -- one whose run ended without a word holds nothing for long
+    BookSync.holdResults(VOL2, { "recap" })
+    collectgarbage(); collectgarbage()
+    TestRunner:assertEqual(next(results.inUse(VOL2)), nil)
+end)
+
+TestRunner:test("a book, or its folder, is moved or renamed: what was noted by its path goes along", function()
+    local device, saves = BookSync.device(), 0
+    local dir = HOME .. "/Series"
+    os.execute("mkdir -p '" .. dir .. "/deep'")
+    stand(BookSync, "saveDevice", function() saves = saves + 1 end)
+    local movedPath = function(path, old, new)
+        if path == old then return new end
+        return path:sub(1, #old + 1) == old .. "/" and new .. path:sub(#old + 1) or nil
+    end
+    stand(package.loaded["koassistant.storage.doc_settings"], "movedPath", movedPath)
+    local one, two, other = dir .. "/one.epub", dir .. "/deep/two.epub", HOME .. "/Series 2/three.epub"
+    device.codes[one], device.codes[two], device.codes[other] = { "c1", 1, 1 }, { "c2", 1, 1 }, { "c3", 1, 1 }
+    -- the codes alone can be looked up again: for them the file is not written
+    BookSync.followMove(one, dir .. "/One.epub")
+    TestRunner:assertEqual(saves .. " " .. device.codes[dir .. "/One.epub"][1] .. " " .. tostring(device.codes[one]) .. " " .. device.gone[one],
+        "0 c1 nil c1", "what still names it by the old path means this book")
+    one = dir .. "/One.epub"
+    device.notebooks[two] = { "deleted" }
+    device.choice = { mode = "chosen", books = { [one] = true, [other] = true }, picked = { [one] = { true }, [dir] = true, [other] = { false } } }
+    device.gone[HOME .. "/New/deep/two.epub"] = "of another book that lay there"
+    BookSync.followMove(dir, HOME .. "/New")
+    TestRunner:assertEqual(saves, 1)
+    local new_one, new_two = HOME .. "/New/One.epub", HOME .. "/New/deep/two.epub"
+    TestRunner:assertEqual(device.notebooks[new_two][1] .. " " .. tostring(device.notebooks[two]), "deleted nil")
+    TestRunner:assertEqual(tostring(device.choice.books[new_one]) .. " " .. tostring(device.choice.books[one]), "true nil")
+    TestRunner:assertEqual(tostring(device.choice.picked[new_one][1]) .. " " .. tostring(device.choice.picked[HOME .. "/New"])
+        .. " " .. tostring(device.choice.picked[one]), "true true nil")
+    TestRunner:assertEqual(device.codes[new_two][1] .. " " .. tostring(device.gone[new_two]) .. " " .. device.gone[two], "c2 nil c2")
+    TestRunner:assertEqual(device.codes[other][1] .. " " .. tostring(device.choice.picked[other][1]), "c3 false", "a folder named alike")
+    device.notebooks, device.choice = {}, nil
+end)
+
+TestRunner:test("a card that is out during a sync of all books: what waits for its books waits on; a book that is gone is forgotten", function()
+    local device = BookSync.device()
+    local card, gone = HOME .. "/card", HOME .. "/Deleted.epub"
+    os.execute("mkdir -p '" .. card .. "'")  -- (the place it is put at, empty)
+    local on_it = { card .. "/on.epub", card .. "/Books/deep.epub" }
+    kept.koassistant_sync_waiting = { [on_it[1]] = true, [on_it[2]] = true, [gone] = true }
+    device.notebooks = { [on_it[1]] = { "deleted" }, [gone] = { "deleted" } }
+    device.choice = { picked = { [on_it[2]] = { true }, [card .. "/Books"] = true, [gone] = { true }, [VOL2] = { true } } }
+    device.choice_changed = "m1"
+    BookSync.forgetGone()
+    SyncChoice.settled("m1")
+    TestRunner:assertEqual(count(BookSync.written()) .. " " .. tostring(BookSync.written()[gone]), "2 nil")
+    TestRunner:assertEqual(tostring(device.notebooks[on_it[1]] ~= nil) .. " " .. tostring(device.notebooks[gone]), "true nil")
+    TestRunner:assertEqual(count(device.choice.picked) .. " " .. tostring(device.choice.picked[on_it[2]][1]) .. " "
+        .. tostring(device.choice.picked[VOL2]) .. " " .. tostring(device.choice_changed), "2 true nil nil")
+    device.choice_changed = "m2"
+    device.choice.picked = { [VOL2] = { true } }
+    SyncChoice.settled("m2")
+    TestRunner:assertEqual(device.choice.picked, nil, "all of it was heard")
+    device.notebooks, device.choice = {}, nil
 end)
 
 TestRunner:test("something was saved: noted for the book, and the sync by itself hears of what is synced", function()
@@ -623,9 +712,10 @@ TestRunner:test("something was saved: noted for the book, and the sync by itself
     TestRunner:assertEqual(touched(VOL2, "results"), "0 false 0")
     out_of_it = {}
     -- a book that is gone waits for nothing
-    kept.koassistant_sync_waiting = { [VOL2] = true, [GONE] = true }
+    local gone = HOME .. "/Gone.epub"
+    kept.koassistant_sync_waiting = { [VOL2] = true, [gone] = true }
     BookSync.forgetGone()
-    TestRunner:assertEqual(tostring(BookSync.written()[VOL2]) .. " " .. tostring(BookSync.written()[GONE]), "true nil")
+    TestRunner:assertEqual(tostring(BookSync.written()[VOL2]) .. " " .. tostring(BookSync.written()[gone]), "true nil")
     device.folder = nil
 end)
 

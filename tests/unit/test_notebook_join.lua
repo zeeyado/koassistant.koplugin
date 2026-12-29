@@ -258,6 +258,7 @@ local function runs(n, opts, check)
         local ok, why = pcall(check, count, written, taken_out, devices[1].text, has[1])
         if not ok then error("seed " .. seed .. ": " .. tostring(why) .. "\n" .. first .. "\n" .. devices[1].text) end
     end
+    math.randomseed()  -- (chance again, for whoever comes after)
 end
 
 TestRunner:test("three devices, many lives: all have the same, each piece once, and only what somebody took out is gone", function()

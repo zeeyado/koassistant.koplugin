@@ -130,7 +130,15 @@ end
 function SyncChoice.settled(mark)
     local device = bookSync().device()
     if device.choice_changed ~= mark then return end
-    device.choice_changed, picks().picked = nil, nil
+    -- (the word on what is on a card that is out waits for the card)
+    local left = {}
+    for path, word in pairs(picks().picked or {}) do
+        if not require("libs/libkoreader-lfs").attributes(path, "mode")
+                and require("koassistant.books.folder_settings").mayBeOut(path) then
+            left[path] = word
+        end
+    end
+    device.choice_changed, picks().picked = nil, next(left) and left or nil
 end
 
 --- Back to what is shipped for all books, on a device whose sync has ended (a fresh start).

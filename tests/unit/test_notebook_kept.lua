@@ -271,6 +271,10 @@ package.loaded["koassistant.images.image_generator"] = { updateIndexForMove = fu
 package.loaded["koassistant.books.book_groups"] = { updateForMove = function() end }
 local noted_moves = {}
 package.loaded["koassistant.xray.xray_merge"] = { noteMoved = function(a, b) noted_moves[#noted_moves + 1] = { a, b } end }
+local followed, forgotten = {}, {}
+package.loaded["koassistant.storage.book_sync"] = { followMove = function(a, b) followed[#followed + 1] = { a, b } end }
+package.loaded["koassistant.storage.book_store"].invalidate = function(path) forgotten[#forgotten + 1] = path end
+package.loaded["koassistant.chat.chat_history_manager"] = { lastOpenedMoved = function() end }
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, function(s) return s end,
     function(s, ...)
         local args = { ... }
@@ -289,6 +293,33 @@ print("\n  [" .. "the delete hook (main.lua, cut from the source)" .. "]")
 TestRunner:test("the hook is installed over KOReader's own function, which still runs", function()
     truthy(hook ~= nil and hook ~= DocSettings._original_updateLocation, "the hook stands in")
     truthy(DocSettings._koassistant_patched, "and is marked installed")
+end)
+
+TestRunner:test("a book moved, copied, or its metadata moved to KOReader's place for it: every list of ours has it", function()
+    local path, sdr = book("moves", "A Book That Moves", "")
+    write(sdr .. "/koassistant_cache.lua", "return {}")
+    local new_path = BOOKS .. "/moved.epub"
+    mkdir(BOOKS .. "/moved.sdr")
+    local function reset()
+        grs_store.koassistant_chat_index = { [path] = { count = 2 } }
+        followed, forgotten, noted_moves, original_calls = {}, {}, {}, {}
+    end
+    local function indexed() return tostring(grs_store.koassistant_chat_index[path] ~= nil) .. " "
+        .. tostring(grs_store.koassistant_chat_index[new_path] ~= nil) end
+    -- "Move book metadata" (filemanagerbookinfo.lua): the same path twice
+    reset()
+    hook(path, path)
+    TestRunner:assertEqual(indexed() .. " " .. #original_calls .. " " .. #followed .. " " .. #noted_moves, "true false 1 0 0", "it stays where it is")
+    TestRunner:assertEqual(forgotten[1], path, "and its files are looked for anew")
+    TestRunner:assertEqual(exists(sdr .. "/koassistant_cache.lua"), true)
+    reset()
+    hook(path, new_path, true)
+    TestRunner:assertEqual(indexed() .. " " .. #followed .. " " .. #noted_moves, "true true 0 0", "a copy")
+    reset()
+    hook(path, new_path)
+    TestRunner:assertEqual(indexed(), "false true")
+    TestRunner:assertEqual(#followed .. " " .. followed[1][1] .. " " .. followed[1][2], "1 " .. path .. " " .. new_path, "the sync hears of it")
+    TestRunner:assertEqual(#noted_moves, 1, "and the X-Rays that name it")
 end)
 
 TestRunner:test("a deleted book: its notebook is kept, its other files go, the reader is told once", function()

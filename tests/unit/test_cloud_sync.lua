@@ -199,6 +199,8 @@ local function newDevice(books)
 end
 -- `device.picked`: { [path] = true or { the answer } } what the reader picked something for there
 -- since its last sync, `all` = something for all books
+-- `device.stopped` = the reader stops the sync, in the middle of a request too; `device.begun` =
+-- what was asked before the first file of a book was
 -- @param pause function|nil as job.pause; it raises "killed" where the app ends in the middle
 -- @param only string|nil one of the device's books, as when it is opened
 -- @return table|nil the report
@@ -222,7 +224,12 @@ local function sync(device, cloud, pause, only)
             return SyncChoice.saidOf(path), pick == true
         end,
         dropped = device.dropped, wrote = device.wrote, change = change,
-        pause = pause or function() return true end })
+        begins = function() device.begun = table.concat(cloud.asked, ",") end,
+        isStopped = function() return device.stopped == true end,
+        pause = function(...)
+            if device.stopped then return false end
+            return not pause or pause(...)
+        end })
     if not ok then
         if not tostring(r):find("killed", 1, true) then error(r, 0) end
         for _idx, key in ipairs(IN_DEVICE) do device[key] = copy(device.disk[key]) end
@@ -319,6 +326,17 @@ TestRunner:test("stopped by the reader: what was done stays, the next sync does 
     TestRunner:assertEqual(waits(r), "")
     r = sync(a, cloud, function() return false end)
     TestRunner:assertEqual(waits(r), "- ", "stopped before it had looked at a book: nothing is known")
+end)
+
+TestRunner:test("before the first file of a book goes, the device notes that the list may lack something; with nothing to do it does not", function()
+    local cloud, a = newCloud(), newDevice(twoBooks())
+    sync(a, cloud)
+    a.begun = nil
+    sync(a, cloud)
+    TestRunner:assertEqual(a.begun, nil)
+    a.books["/a/one"].c3 = "new"
+    sync(a, cloud)
+    TestRunner:assertEqual(a.begun, "get " .. LIST)
 end)
 
 TestRunner:test("a connection that goes ends the sync; the next one sends the rest", function()
@@ -423,6 +441,48 @@ TestRunner:test("an upload whose answer never came: the list names it, and it ca
     cloud.no_answer, a.said["/a/one"], a.picked["/a/one"] = nil, false, { false }
     sync(a, cloud)
     TestRunner:assertEqual(filesIn(cloud) .. " " .. tostring(list(cloud).one), "books general_chats two_chats nil")
+end)
+
+-- (the reader clears all chats, which turns the sync off first; or a backup is brought back)
+TestRunner:test("stopped while a file is on its way: it is joined with nothing any more, and nothing goes", function()
+    local FILE = "koassistant_one_chats.lua"
+    local cases = { ["it comes"] = { "get", FILE }, ["the list comes"] = { "get", LIST },
+        ["another device wrote it a moment before: a second round"] = { "put", FILE },
+        ["another device wrote the list a moment before"] = { "put", LIST } }
+    for name, case in pairs(cases) do
+        local way, of = case[1], case[2]
+        local cloud, a, b = newCloud(), newDevice(twoBooks()), newDevice({ ["/b/one"] = {}, ["/b/two"] = {} })
+        sync(a, cloud); sync(b, cloud)
+        TestRunner:assertEqual(b.books["/b/one"].c1, "x")
+        a.books["/a/one"].c3 = "new"
+        sync(a, cloud)
+        if way == "put" and of == FILE then b.books["/b/one"].c4 = "mine" end
+        if of == LIST then b.said["/b/two"], b.picked["/b/two"], b.choice_changed = false, { false }, "m" end
+        local get, put = cloud.door.get, cloud.door.put
+        local function stopped()
+            b.stopped, b.books["/b/one"], b.books["/b/two"] = true, {}, {}
+        end
+        cloud.door.get = function(file, ...)
+            local answer = table.pack(get(file, ...))
+            if way == "get" and file == of then stopped() end
+            return table.unpack(answer, 1, answer.n)
+        end
+        cloud.door.put = function(file, ...)
+            if way == "put" and file == of and not b.stopped then
+                stopped()
+                return "changed"
+            end
+            return put(file, ...)
+        end
+        local function inThere(file) return SyncJoin.fingerprint(SyncJoin.decode(cloud.files[file].text)) end
+        local there, listed = inThere(FILE), inThere(LIST)
+        local r = sync(b, cloud)
+        TestRunner:assertEqual(tostring(r.stopped) .. " " .. tostring(r.why), "true nil", name)
+        TestRunner:assertEqual(next(b.books["/b/one"]) or next(b.books["/b/two"]), nil, name .. ": nothing comes")
+        TestRunner:assertEqual(inThere(FILE), there, name .. ": nothing goes")
+        TestRunner:assertEqual(inThere(LIST), listed, name .. ": nor into the list")
+        TestRunner:assertEqual(filesIn(cloud), "books general_chats one_chats two_chats", name)
+    end
 end)
 
 TestRunner:test("a file goes up and the connection is gone before the list hears of it: the next sync knows that the list may lack it", function()
@@ -1102,6 +1162,7 @@ TestRunner:test("three devices, whatever they do: they end with one answer, the 
             TestRunner:assertTrue(chat[1].books[chat[2]][chat[3]] ~= nil, "life " .. life .. ": " .. chat[3] .. " is still there")
         end
     end
+    math.randomseed()  -- (chance again, for whoever comes after)
 end)
 
 TestRunner:test("what the reader takes out stays out, whatever comes back: a device that has heard of it uploads nothing of it", function()
@@ -1190,6 +1251,7 @@ TestRunner:test("what the reader takes out stays out, whatever comes back: a dev
             end
         end
     end
+    math.randomseed()
 end)
 
 TestRunner:test("how things stand: a sign on Sync Now, and the same in words", function()
@@ -1266,7 +1328,9 @@ local BACKUPS = "/KOA/koassistant_backups"
 -- that is not there is an empty one, or `empty` = the error for both), "dropbox" (one number for
 -- all it does not take, its folders come by themselves)
 local sizes = {}  -- the files on this device
-local DIR = string.format("/tmp/koa_cloud_sync_%d_%d", os.time(), math.random(1, 1e9))
+local DIR = os.tmpname()
+os.remove(DIR)
+DIR = DIR .. "_cloud_sync"
 local network  -- { connected, online, asked = how often KOReader opened its window about Wi-Fi }
 local places   -- the folders that were made
 local function newServer(kind)
@@ -1282,7 +1346,9 @@ local function newServer(kind)
         if NetworkMgr:willRerunWhenOnline(function() s.run(go) end) then return end
         asks("sign in")
         if s.on_sign_in then s.on_sign_in() end
-        if not s.no_sign_in then go() end
+        -- (`no_sign_in` = what its request for a key is answered; KOReader says nothing of it)
+        local _one, code = require("socket.http").request({ code = s.no_sign_in or 200 })
+        if code == 200 and not s.no_sign_in then go() end
     end
     local function filesIn(path)
         for file in pairs(s.files) do if file:match("^" .. path .. "/[^/]+$") then return true end end
@@ -1360,6 +1426,12 @@ local function newServer(kind)
     function s.downloadFile(path, file)
         asks("get")
         if s.get == "half" then sizes[file] = 1 return 200 end
+        if s.get == "a login page" then
+            local f = assert(io.open(file, "w"))
+            f:write("\r\n<!DOCTYPE html><html><body>Welcome to our Wi-Fi</body></html>")
+            f:close()
+            return 200
+        end
         if s.get == "?" then return nil end  -- (an FTP server's reason that is no number is lost)
         if s.get then return s.get end
         if not s.files[path] then return 404 end
@@ -1400,6 +1472,7 @@ local function withDoor(run, kind)
                 return nil, "213 " .. (how.way == "counted" and as_text and how.size + 2 or how.size)
             end,
         },
+        ["socket.http"] = { request = function(how) return 1, how.code end },
         ["ui/network/manager"] = {
             isConnected = function() return network.connected end, isOnline = function() return network.online end,
             willRerunWhenConnected = function(_s, again)
@@ -1477,6 +1550,18 @@ TestRunner:test("no list: why, though KOReader's says nothing of it", function()
         TestRunner:assertEqual(told(door.list()), "nil broke_off", "the folder is there")
         server.folders[BACKUPS], server.list = true, BACKUPS
         TestRunner:assertEqual(told(door.list()), "nil broke_off", "it is there, and does not say what is in it")
+    end)
+end)
+
+TestRunner:test("the login page of a Wi-Fi is no empty folder: nothing is sent there and called uploaded", function()
+    withDoor(function(door, server)
+        server.folders[BACKUPS], sizes["/here/a.koa"], server.get = true, 7, "a login page"
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")) .. " " .. table.concat(server.asked, " "), "nil unreached list get")
+        server.get, server.asked = nil, {}
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")) .. " " .. table.concat(server.asked, " "), "true nil list get put",
+            "a folder that is empty")
+        server.asked = {}
+        TestRunner:assertEqual(#door.list() .. " " .. table.concat(server.asked, " "), "1 list", "one with a backup is known by it")
     end)
 end)
 
@@ -1597,8 +1682,15 @@ TestRunner:test("Dropbox: signs in when something is to be done, never opens a w
         TestRunner:assertEqual(tostring(door.open()) .. " " .. table.concat(server.asked, " "), "true sign in")
         server.put = 409
         TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "nil not_taken", "it makes its folders itself: that is not the reason")
-        server.no_sign_in = true
-        TestRunner:assertEqual(told(door.open()), "nil refused")
+        -- (a login that is not valid any more is the reader's to put right; the rest passes)
+        local request = require("socket.http").request
+        for _idx, case in ipairs({ { 400, "refused" }, { 401, "refused" }, { "timeout", "unreached" }, { 503, "answered 503" },
+                { 429, "pause" } }) do
+            server.no_sign_in = case[1]
+            TestRunner:assertEqual(told(door.open()), "nil " .. case[2], tostring(case[1]))
+        end
+        TestRunner:assertTrue(require("socket.http").request == request, "KOReader's request is as it was")
+        server.no_sign_in = "closed"
         server.on_sign_in = function() network.online, network.connected = false, false end
         TestRunner:assertEqual(told(door.open()), "nil unreached", "the connection went away meanwhile")
         TestRunner:assertEqual(network.asked, 0)
