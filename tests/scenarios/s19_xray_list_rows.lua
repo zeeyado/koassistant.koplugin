@@ -411,7 +411,7 @@ S.check(hit and not hit.entry.list_row and words(hit) == "  Tamsin Vael|Cast"
     "the lookup's list across X-Rays is KOReader's own list again (" .. words(hit) .. ")")
 S.closeAll()
 -- Compact: the name at the list's size, as many described rows as two lines allow
-S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Names Only" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Names only" } })
 S.menuTap("Compact (more entries on a page)")
 S.closeMenu()
 menu = openXray()
@@ -463,7 +463,7 @@ S.check(two_seen >= menu.perpage - 1 and two_ok, "every row's name and descripti
     .. two_seen .. " rows)")
 S.closeAll()
 
-S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Two Lines" } })
+S.menuPath({ "KOAssistant", "X-Ray", "Lists & Entry Pages", { "^Entry Lists: Two lines" } })
 S.menuTap("Roomy (a larger name, a line of description)")
 S.closeMenu()
 menu = openXray()

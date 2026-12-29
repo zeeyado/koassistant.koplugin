@@ -48,9 +48,11 @@ ActionCache.set(first, "xray", FICTION, 0.1, { model = "test", used_book_text = 
 S.check(ActionCache.parsedXrayFor(first).data.type == "fiction", "(the open book has an X-Ray of the type Fiction)")
 
 -- ── 1. The open book's own settings ─────────────────────────────────────────
+-- (a book's X-Ray row opens X-Ray Settings, with the Type on its page New X-Rays; a group's its own rows)
 local function pickType(option)
     S.tap({ "^X%-Ray" })
-    S.tap({ "^New X%-Ray type" })
+    if S.find("New X-Rays…") then S.tap("New X-Rays…") end
+    S.tap({ "^Type: " })
     S.tap({ option })
     S.settle()
 end

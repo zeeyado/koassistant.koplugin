@@ -87,11 +87,12 @@ local function plugin(o)
     local store = { features = o.features or {}, custom_actions = o.custom }
     local p = { calls = {}, ui = {
         document = o.book and { file = "/books/a novel.epub" } or nil,
-        gestures = o.no_gestures and nil or {
+        gestures = {
             ges_mode = "gesture_reader",
             settings = { data = { gesture_reader = o.reader or {}, gesture_fm = o.fm or {} }, flush = function() end },
         },
     } }
+    if o.no_gestures then p.ui.gestures = nil end
     p.settings = {
         data = store,
         readSetting = function(_self, key) return store[key] end,
