@@ -10,6 +10,13 @@ local Constants = require("koassistant.core.constants")
 
 local ModelLists = require("koassistant.request.model_lists")
 
+-- A row that opens a list of its own (B1080): "Preset: Reference", the value for all books
+local function xrayRow(id, name)
+    return function(plugin)
+        return T(_("%1: %2"), name, require("koassistant.books.xray_settings").valueForAll(plugin, id))
+    end
+end
+
 -- Helper: radio options for an image-generation model picker
 -- ("default" = first entry of the provider's image model list)
 -- The three values of a kind of data (B395): the seven switches keep their
@@ -1099,6 +1106,7 @@ local SettingsSchema = {
                             id = "xray_auto_update",
                             type = "toggle",
                             text = _("Automatic X-Ray (all books)"),
+                            book_text = _("Automatic X-Ray"), -- (its name about one book)
                             path = "features.xray_auto_update",
                             default = false,
                             help_text = _("Keep the X-Rays you started up to date as you read: in checkpoints about a chapter apart, with the next one always ready ahead of you. When you reach it, the X-Ray switches to it at once and the one after starts building. Books with no X-Ray are left alone: start one from the X-Ray popup with \"In checkpoints, as I read (automatic)\", or switch a book to Automatic individually (X-Ray popup or Book Settings → X-Ray → Automatic X-Ray), which works even with this off; a per-book Off always wins.\n\nSpend guards: a wait before a checkpoint that was declined, failed or cancelled is tried again, WiFi only, and the book's text allowed for the book, or a trusted provider (a book on Ask is asked once); background runs extract book text and use API tokens without a per-request tap. Leave off if every request should be explicit."),
@@ -1156,7 +1164,8 @@ local SettingsSchema = {
                         {
                             id = "xray_default_preset_picker",
                             type = "action",
-                            text = _("Preset"),
+                            name = _("Preset"),
+                            text_func = xrayRow("xray_default_preset_picker", _("Preset")),
                             callback = "showXrayDefaultPresetPicker",
                             keep_menu_open = true,
                             help_text = _("One tap for the three settings below it: the categories a new X-Ray tracks, whether it keeps Current State (the section that says where things stand), and how much each entry says. Who's who is the shortest and cheapest (the cast, one line each, no Current State); Characters only gives the cast a few sentences each; Reference is the default (people, places, ideas and terms); Everything adds the story arc; Light companion and Deep study change the depth as well. Each setting can still be changed on its own; the preset then reads Custom. A book can pick its own preset in Book Settings and a group in its Group Settings. Applies when an X-Ray is built or rebuilt."),
@@ -1164,7 +1173,8 @@ local SettingsSchema = {
                         {
                             id = "xray_default_categories_picker",
                             type = "action",
-                            text = _("Categories"),
+                            name = _("Categories"),
+                            text_func = xrayRow("xray_default_categories_picker", _("Categories")),
                             callback = "showXrayDefaultCategoriesPicker",
                             keep_menu_open = true,
                             help_text = _("Which categories a new X-Ray tracks by default: people, places, ideas and terms unless changed here. The timeline (the story arc, or the key developments of a nonfiction book) can be added, and people alone is the lightest. The last checkbox, Current State, is the section that says where things stand (Current Position in nonfiction, the Conclusion of a whole-book X-Ray): every update rewrites it, so an X-Ray without it has shorter updates. Applies when an X-Ray is built or rebuilt; individual books can pick their own categories in Book Settings."),
@@ -1172,7 +1182,8 @@ local SettingsSchema = {
                         {
                             id = "xray_default_depth_picker",
                             type = "action",
-                            text = _("Depth"),
+                            name = _("Depth"),
+                            text_func = xrayRow("xray_default_depth_picker", _("Depth")),
                             callback = "showXrayDefaultDepthPicker",
                             keep_menu_open = true,
                             help_text = _("How much each X-Ray entry says by default. Light: one line per entry, only recurring figures and turning points, about half the cost. Standard: a few sentences per entry, everything the reader meets. Deep: longer entries, every figure and development, richer connections. Applies when an X-Ray is built or rebuilt; checkpoints and updates keep the depth the X-Ray was started with. Individual books can pick their own depth in Book Settings."),
@@ -1180,7 +1191,8 @@ local SettingsSchema = {
                         {
                             id = "xray_carried_entries_picker",
                             type = "action",
-                            text = _("Entries from Other Books"),
+                            name = _("Entries from Other Books"),
+                            text_func = xrayRow("xray_carried_entries_picker", _("Entries from Other Books")),
                             callback = "showXrayDefaultCarriedPicker",
                             keep_menu_open = true,
                             help_text = _("In a series or project group, entries from the group's other books that have not appeared in the open book yet are carried along (in a series: from the earlier books only). They always have their own list (\"From earlier books\", \"From other books\" or \"From the group\"). This sets whether they are also listed inside the X-Ray's own categories, after the book's own entries, with the book each one comes from beside it (the default), or on that list only. A group can set this for all its books in its Group Settings, and a book in Book Settings. It changes the lists only: nothing is sent and no X-Ray is rebuilt."),
@@ -1218,8 +1230,8 @@ local SettingsSchema = {
                             end,
                         },
                         {
-                            -- Whether names are marked, and how often. (A book keeps
-                            -- the two apart: Book Settings, Underlined names & cards)
+                            -- Whether names are marked, and how often: one list for all
+                            -- books and for one (koassistant/books/xray_settings.lua)
                             id = "passive_marking",
                             type = "dropdown",
                             text = _("Underline Names"),
@@ -1284,7 +1296,7 @@ local SettingsSchema = {
                             of = { "xray_show_ahead_entities", "xray_ahead_card" },
                             options = {
                                 { label = _("Off"), set = { xray_show_ahead_entities = false } },
-                                { label = _("Name only, tap to show a one-line description"), short = _("Name only, tap to show"),
+                                { label = _("Name only, tap to show a one-line description"), short = _("Name only"),
                                     set = { xray_show_ahead_entities = true, xray_ahead_card = "name" } },
                                 { label = _("First sentence right away"), short = _("First sentence"),
                                     set = { xray_show_ahead_entities = true, xray_ahead_card = "entry" } },
@@ -1294,51 +1306,39 @@ local SettingsSchema = {
                         },
                         {
                             id = "xray_card_length",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Card Shows: %1"),
-                                    require("koassistant.books.book_settings").xrayCardLengthLabel(f.xray_card_length))
-                            end,
+                            type = "dropdown",
+                            text = _("Card Shows"),
                             path = "features.xray_card_length",
                             default = "sentence",
                             options = {
-                                { value = "sentence", text = _("First sentence only") },
-                                { value = "full", text = _("Whole entry") },
+                                { value = "sentence", label = _("First sentence only"), short = _("First sentence") },
+                                { value = "full", label = _("Whole entry") },
                             },
                             help_text = _("How much of an entry its card shows. First sentence keeps the card to one line that says who or what it is, with the entry's page a tap away. Whole entry shows the entry's own text: its description and what its page has under it, such as its Significance (swipe to scroll it). The cards of names from later pages have their own setting. Can be overridden per book."),
                         },
                         {
                             id = "xray_card_connections",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Connections on the Card: %1"),
-                                    require("koassistant.books.book_settings").xrayCardLineLabel(f.xray_card_connections or "always"))
-                            end,
+                            type = "dropdown",
+                            text = _("Connections on the Card"),
                             path = "features.xray_card_connections",
                             default = "always",
                             options = {
-                                { value = "always", text = _("Always") },
-                                { value = "full", text = _("With the whole entry") },
-                                { value = "never", text = _("Never") },
+                                { value = "always", label = _("Always") },
+                                { value = "full", label = _("With the whole entry") },
+                                { value = "never", label = _("Never") },
                             },
                             help_text = _("The small line under the card's text that names who the entry is connected with; a tap on a name there shows that entry's card. With the whole entry: only on a card that shows it (see Card Shows). A card that is too tall for its place leaves the line out by itself."),
                         },
                         {
                             id = "xray_card_names",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Other Names on the Card: %1"),
-                                    require("koassistant.books.book_settings").xrayCardLineLabel(f.xray_card_names or "full"))
-                            end,
+                            type = "dropdown",
+                            text = _("Other Names on the Card"),
                             path = "features.xray_card_names",
                             default = "full",
                             options = {
-                                { value = "always", text = _("Always") },
-                                { value = "full", text = _("With the whole entry") },
-                                { value = "never", text = _("Never") },
+                                { value = "always", label = _("Always") },
+                                { value = "full", label = _("With the whole entry") },
+                                { value = "never", label = _("Never") },
                             },
                             help_text = _("The small line \"Other names: ...\" under the name on the card. With the whole entry: only on a card that shows it (see Card Shows). The entry's own page always has it."),
                         },
@@ -1405,23 +1405,14 @@ local SettingsSchema = {
                         },
                         {
                             id = "xray_marking_families",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.xray_marking_families or "all"
-                                local labels = {
-                                    all = _("All"),
-                                    people = _("People Only"),
-                                    people_places = _("People & Places"),
-                                }
-                                return T(_("Names to Underline: %1"), labels[mode] or mode)
-                            end,
+                            type = "dropdown",
+                            text = _("Names to Underline"),
                             path = "features.xray_marking_families",
                             default = "all",
                             options = {
-                                { value = "all", text = _("All names") },
-                                { value = "people", text = _("People only") },
-                                { value = "people_places", text = _("People and places") },
+                                { value = "all", label = _("All names") },
+                                { value = "people", label = _("People only") },
+                                { value = "people_places", label = _("People and places") },
                             },
                             help_text = _("Which kinds of X-Ray entries have their names underlined on the page. People covers characters and key figures; places adds locations."),
                             on_change = function(new_value, plugin)
@@ -1436,63 +1427,46 @@ local SettingsSchema = {
                         {
                             -- What a tap on X-Ray does (AskGPT:_xrayTapOpens)
                             id = "xray_button_opens",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("X-Ray Button Opens: %1"),
-                                    f.xray_button_opens == "popup" and _("The Popup") or _("The X-Ray"))
-                            end,
+                            type = "dropdown",
+                            text = _("X-Ray Button Opens"),
                             path = "features.xray_button_opens",
                             default = "xray",
                             options = {
-                                { value = "xray", text = _("The X-Ray itself, once the book has one") },
-                                { value = "popup", text = _("The popup (View, updates, versions, sections)") },
+                                { value = "xray", label = _("The X-Ray itself, once the book has one"), short = _("The X-Ray") },
+                                { value = "popup", label = _("The popup (View, updates, versions, sections)"), short = _("The popup") },
                             },
                             help_text = _("What a tap on X-Ray opens, in Quick Actions, in the chat window's actions and from a gesture, once the book has an X-Ray. The X-Ray itself opens at once: updating, versions and Section X-Rays are in its menu (☰), and a long press on the button still offers the popup. The popup has View first, then those rows. A book with no X-Ray always gets the popup, where you build one."),
                         },
                         {
                             id = "xray_entry_lists",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local picked = f.xray_entry_lists
-                                return T(_("Entry Lists: %1"),
-                                    picked == "names" and _("Names Only")
-                                    or picked == "compact" and _("Compact")
-                                    or picked == "two_lines" and _("Two Lines")
-                                    or _("Roomy"))
-                            end,
+                            type = "dropdown",
+                            text = _("Entry Lists"),
                             path = "features.xray_entry_lists",
                             default = "roomy",
                             options = {
-                                { value = "roomy", text = _("Roomy (a larger name, a line of description)") },
-                                { value = "two_lines", text = _("Two lines of description") },
-                                { value = "compact", text = _("Compact (more entries on a page)") },
-                                { value = "names", text = _("Names only") },
+                                { value = "roomy", label = _("Roomy (a larger name, a line of description)"), short = _("Roomy") },
+                                { value = "two_lines", label = _("Two lines of description"), short = _("Two lines") },
+                                { value = "compact", label = _("Compact (more entries on a page)"), short = _("Compact") },
+                                { value = "names", label = _("Names only") },
                             },
                             help_text = _("How the X-Ray's lists show their entries: a category's page (Cast, World, Ideas and the others), search results and the lists Look up in X-Ray opens. Roomy writes each name larger and in bold, with the start of its description underneath (for an entry found by a word of its description, the sentence with that word) and space around each entry. Two lines shows more of each description and fewer entries on a page. Compact keeps the name at the list's size and fits the most described entries on a page. Names only shows one line per entry, with its role or its category at the end of the row. A list of events (Story Arc, Key Developments) always shows each event's chapter in bold and the event in two lines under it."),
                         },
                         {
                             id = "xray_appearances_rows",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.xray_appearances_rows or "compact"
-                                return T(_("Mentions by Chapter Rows: %1"),
-                                    mode == "follow_toc" and _("KOReader ToC Settings") or _("Compact"))
-                            end,
+                            type = "dropdown",
+                            text = _("Mentions by Chapter Rows"),
                             path = "features.xray_appearances_rows",
                             default = "compact",
                             options = {
-                                { value = "compact", text = _("Compact (20 rows per page)") },
-                                { value = "follow_toc", text = _("Follow KOReader's ToC settings") },
+                                { value = "compact", label = _("Compact (20 rows per page)"), short = _("Compact") },
+                                { value = "follow_toc", label = _("Follow KOReader's ToC settings"), short = _("KOReader's ToC settings") },
                             },
                             help_text = _("How many rows stand on a page in Mentions by Chapter, in the X-Ray browser. Compact fits 20 rows per page; the other option follows KOReader's own Table of Contents items-per-page and font-size settings."),
                         },
                         {
                             id = "xray_versions_kept",
                             type = "spinner",
-                            text = _("X-Ray Versions to Keep"),
+                            text = _("Earlier Versions to Keep"),
                             path = "features.xray_versions_kept",
                             default = 5,
                             min = 0,
@@ -1517,19 +1491,14 @@ local SettingsSchema = {
                         },
                         {
                             id = "xray_entry_connections",
-                            type = "radio",
-                            name = _("Entry Page Connections"),
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                return T(_("Entry Page Connections: %1"),
-                                    f.xray_entry_connections == "names" and _("Name Buttons") or _("One Button"))
-                            end,
+                            type = "dropdown",
+                            text = _("Entry Page Connections"),
                             path = "features.xray_entry_connections",
                             foot = { "xray_connection_buttons" },
                             default = "button",
                             options = {
-                                { value = "button", text = _("One button that opens their list") },
-                                { value = "names", text = _("Also a button for each, by name") },
+                                { value = "button", label = _("One button that opens their list"), short = _("One button") },
+                                { value = "names", label = _("Also a button for each, by name"), short = _("Name buttons") },
                             },
                             help_text = _("How an X-Ray entry's page offers the entries it is connected to. One button: Connections opens their list in a popup, each with what connects the two. Name buttons: the page also draws a button for each connected entry, as many as Connection Buttons per Entry allows. Also in the gear menu of an entry's page."),
                         },

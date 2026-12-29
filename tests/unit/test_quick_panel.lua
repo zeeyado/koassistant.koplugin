@@ -128,22 +128,9 @@ local function rowTexts(dialog)
     return out
 end
 
-TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Settings row as a row of another menu", function()
+TestRunner:test("one Settings row as a row of another menu", function()
     reset()
     local p = plugin()
-    local dialog = QuickPanel.show(p, "xray_settings_menu", { rows = function()
-        return {
-            { top = true, { text = "Automatic X-Ray: Off", callback = function() end } },
-            { top = true, { text = "Spoiler protection: On", callback = function() end } },
-            { { text = "Underlined names & cards…", callback = function() end } },
-        }
-    end })
-    TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-        "Automatic X-Ray: Off / Spoiler protection: On / == / X-Ray Button Opens: The X-Ray ▾ / Entry Lists: Roomy ▾"
-            .. " / Mentions by Chapter Rows: Compact ▾ / == / Underlined names & cards… / == / All Settings… + Close")
-    -- a panel with no top row starts with its first group, as before
-    TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1],
-        "X-Ray Button Opens: The X-Ray ▾")
     -- a page's own setting in that page's menu: the Settings row's words and its list
     local row = QuickPanel.row(p, "xray_entry_lists")
     TestRunner:assertEqual(row.text, "Entry Lists: Roomy ▾")
@@ -157,103 +144,6 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
     TestRunner:assertEqual(done, 1, "every exit of the list tells the page")
     TestRunner:assertEqual(QuickPanel.row(p, "no_such_row"), nil)
     TestRunner:assertEqual(QuickPanel.row(p, "xray_auto_update"), nil, "a switch is no list")
-    -- the X-Ray button's popup has the panel as its one settings row, with an X-Ray and without
-    local main = read("main.lua")
-    local _a, doors = main:gsub('self_ref:showFeaturePanel%("xray_settings_menu", { file = sx_file', "")
-    TestRunner:assertEqual(doors, 2, "both forms of the popup open the panel")
-    local _b, marks = main:gsub('_%("Underlined names & cards…"%)', "")
-    TestRunner:assertEqual(marks, 1, "the marks' row is the panel's alone")
-    local _c, autos = main:gsub('T%(_%("Automatic X%-Ray: %%1"%)', "")
-    TestRunner:assertEqual(autos, 1, "and so is this book's Automatic X-Ray")
-end)
-
-TestRunner:test("the X-Ray's panel: the book's own rows with their values, and none that does nothing for the book", function()
-    -- main.lua's builder of the panel's rows, cut from the source and run on
-    -- stand-ins for the book's settings
-    local main = read("main.lua")
-    local body = main:match("\nfunction AskGPT:_xrayPanelRows%(file, redraw, close%)\n(.-)\nend\n")
-    TestRunner:assertTrue(body ~= nil, "the panel's rows are one function of main.lua")
-    local build = assert((loadstring or load)(
-        "local _, T = ...\nreturn function(self, file, redraw, close)\n" .. body .. "\nend"))(
-        function(text) return text end, require("ffi/util").template)
-    local BS, SDS = "koassistant.books.book_settings", "koassistant.storage.doc_settings"
-    local saved_bs, saved_sds = package.loaded[BS], package.loaded[SDS]
-    local opened = {}
-    local function door(name)
-        return function(opts) opened[#opened + 1] = { name = name, opts = opts } end
-    end
-    local stored, protected = {}, true
-    package.loaded[BS] = {
-        xrayAutoLabel = function() return "Off" end,
-        -- (the words of Book Settings' own row: test_work_type.lua)
-        spoilerRowText = function() return "Spoiler protection: Follow global (On)" end,
-        xrayUpdatesLabel = function()
-            return protected and "Follow my position (protected)" or "Newest first"
-        end,
-        showXrayAutoPicker = door("auto"), showSpoilerFree = door("spoiler"),
-        showXrayUpdatesPicker = door("updates"), showXrayConfig = door("book"),
-    }
-    package.loaded[SDS] = {
-        resolve = function(file) return file and { readSetting = function(_self, key) return stored[key] end } or nil end,
-        samePath = function(a, b) return a == b end,
-    }
-    local ok, err = pcall(function()
-        local function panel(doc, file)
-            local redrawn, closes = 0, 0
-            local p = {
-                ui = doc and { document = doc } or nil,
-                settings = { readSetting = function() return {} end },
-            }
-            local rows = build(p, file, function() redrawn = redrawn + 1 end, function() closes = closes + 1 end)
-            local top, rest = {}, {}
-            for _i, row in ipairs(rows) do
-                local into = row.top and top or rest
-                into[#into + 1] = row[1].text
-            end
-            return rows, table.concat(top, " / "), table.concat(rest, " / "),
-                function() return redrawn, closes end
-        end
-        -- the open book: all three, then the doors
-        local rows, top, rest, counts = panel({ file = "/b/open.epub", info = {} }, nil)
-        TestRunner:assertEqual(top, "Automatic X-Ray: Off / Spoiler protection: Follow global (On)"
-            .. " / X-Ray updates: Follow my position (protected)")
-        TestRunner:assertEqual(rest, "Underlined names & cards… / This Book's X-Ray…")
-        -- X-Ray updates: the panel closes, the book's picker opens, and every exit of it draws the panel again
-        rows[3][1].callback()
-        local last = opened[#opened]
-        TestRunner:assertEqual(last.name, "updates")
-        TestRunner:assertEqual(last.opts.document_path, "/b/open.epub", "the book the panel was opened for")
-        local redrawn, closes = counts()
-        TestRunner:assertTrue(closes == 1 and redrawn == 0, "the panel closed first")
-        last.opts.on_close()
-        TestRunner:assertEqual((counts()), 1, "back to the panel")
-        -- protection off: the pick itself
-        protected = false
-        local _r, top_off = panel({ file = "/b/open.epub", info = {} }, nil)
-        TestRunner:assertTrue(top_off:find("X-Ray updates: Newest first", 1, true) ~= nil, top_off)
-        protected = true
-        -- a book in pages (a PDF) has the same (B956)
-        local _r2, top_paged = panel({ file = "/b/open.pdf", info = { has_pages = true } }, nil)
-        TestRunner:assertEqual(top_paged, top)
-        -- another book than the open one (the Book Hub, a list of results): no
-        -- Automatic X-Ray row (it needs the open book), the other two for that book
-        local rows_closed, top_closed = panel({ file = "/b/open.pdf", info = { has_pages = true } }, "/b/other.epub")
-        TestRunner:assertEqual(top_closed, "Spoiler protection: Follow global (On)"
-            .. " / X-Ray updates: Follow my position (protected)")
-        rows_closed[2][1].callback()
-        TestRunner:assertEqual(opened[#opened].opts.document_path, "/b/other.epub")
-        -- with no book at all: no rows
-        TestRunner:assertEqual(#build({ settings = { readSetting = function() return {} end } }, nil,
-            function() end, function() end), 0)
-    end)
-    package.loaded[BS], package.loaded[SDS] = saved_bs, saved_sds
-    if not ok then error(err, 0) end
-    -- one function words the value for the panel and for Book Settings' own screen
-    local _n, labels = main:gsub('BookSettings%.xrayUpdatesLabel%(', "")
-    TestRunner:assertEqual(labels, 1, "the panel's row")
-    local book = read("koassistant/books/book_settings.lua")
-    local _m, pickers = book:gsub('BookSettings%.showXrayUpdatesPicker%(', "")
-    TestRunner:assertEqual(pickers, 2, "the picker's definition and Book Settings' row: no second copy of it")
 end)
 
 TestRunner:test("Select from Page Image's panel: what it is, this book's long press, its model; a pick from the model list draws it again (B1099, B1100)", function()
@@ -325,8 +215,8 @@ TestRunner:test("Select from Page Image's own row: the open book's long press, f
     end)
     package.loaded[BS], package.loaded[SDS] = saved_bs, saved_sds
     if not ok then error(err, 0) end
-    local own = main:match("function AskGPT:featurePanelRows%(screen_id, file%)(.-)\nend\n")
-    TestRunner:assertTrue(own:find('elseif screen_id == "select_from_page_settings" then', 1, true) ~= nil
+    local own = main:match("function AskGPT:featurePanelRows%(screen_id%)(.-)\nend\n")
+    TestRunner:assertTrue(own:find('if screen_id == "select_from_page_settings" then', 1, true) ~= nil
         and own:find("self_ref:_pagePickPanelRows(redraw, close)", 1, true) ~= nil)
 end)
 
@@ -366,9 +256,6 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (the saved answers' switch is on the Settings screen alone: set once)
         minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size minimal_popup_actions"
             .. " dictionary_in_popup",
-        -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
-        -- own rows are the caller's)
-        xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",
         -- (Select from Page Image's: the model; the long press on the open book's page is the caller's row)
         select_from_page_settings = "picture_model",
     }
@@ -762,13 +649,13 @@ TestRunner:test("the wiring: one way to a feature's panel, and the Settings wind
     TestRunner:assertTrue(opener ~= nil, "the opener is there")
     TestRunner:assertTrue(opener:find('require("koassistant.ui.quick_panel").show(self, screen_id, {', 1, true) ~= nil)
     TestRunner:assertTrue(opener:find("on_settings = opts.on_settings", 1, true) ~= nil)
-    TestRunner:assertTrue(opener:find("rows = self:featurePanelRows(screen_id, opts.file)", 1, true) ~= nil
+    TestRunner:assertTrue(opener:find("rows = self:featurePanelRows(screen_id)", 1, true) ~= nil
         and opener:find("aboutScreen(screen_id)", 1, true) ~= nil, "with the feature's own rows and the tile's sentence")
     TestRunner:assertTrue(read("koassistant/ui/panel_tiles.lua"):find("plugin:featurePanelRows(tile.panel)", 1, true) ~= nil,
         "the tile's long press takes the same rows")
     -- those rows, run: the book's own languages on the two screens that are about a language, with a book open alone
-    local body = main:match("\nfunction AskGPT:featurePanelRows%(screen_id, file%)\n(.-)\nend\n")
-    local own = assert((loadstring or load)("local _ = ...\nreturn function(self, screen_id, file)\n" .. body .. "\nend"))(
+    local body = main:match("\nfunction AskGPT:featurePanelRows%(screen_id%)\n(.-)\nend\n")
+    local own = assert((loadstring or load)("local _ = ...\nreturn function(self, screen_id)\n" .. body .. "\nend"))(
         function(text) return text end)
     local open = { ui = { document = {} } }
     for _i, screen_id in ipairs({ "translate_settings", "dictionary_settings" }) do
@@ -777,7 +664,6 @@ TestRunner:test("the wiring: one way to a feature's panel, and the Settings wind
         TestRunner:assertEqual(#rows .. " " .. rows[1].group .. " " .. rows[1][1].text, "1 1 Language for This Book…")
     end
     TestRunner:assertEqual(own(open, "minimal_popup_settings"), nil, "the Minimal Popup's are the Settings rows alone")
-    TestRunner:assertTrue(own({ ui = {} }, "xray_settings_menu") ~= nil, "the X-Ray's are asked whatever is open")
     -- a popup's own menu: the popup's one opener, handed the screen (the dictionary popup names its own)
     local popup_src = read("koassistant/ui/minimal_popup.lua")
     TestRunner:assertTrue(popup_src:find('return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {', 1, true) ~= nil,

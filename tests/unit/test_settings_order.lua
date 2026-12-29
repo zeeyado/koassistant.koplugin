@@ -171,7 +171,11 @@ TestRunner:test("a short panel holds rows of its own page, in groups, and few of
             truthy(many <= 6, one.page.id .. " has " .. many)
         end
     end
-    eq(panels, 5, "Text from the picture of a page, the dictionary, Translate, the Minimal Popup, X-Ray")
+    eq(panels, 4, "Text from the picture of a page, the dictionary, Translate, the Minimal Popup")
+    -- a window of its own in the panel's place, over the page's rows
+    local page = Schema:getItemById("xray_settings_menu")
+    eq(page.quick, nil)
+    eq(type(require(page.window).show), "function")
 end)
 
 print("\n  [What names a place in the settings]")
@@ -361,7 +365,7 @@ TestRunner:test("each row says its name and its value; as shipped it says what t
     end
     eq(table.concat(shipped, " | "), table.concat({
         "Auto-save Chats: All chats", "Open Entries As: Footnote panel", "Underline Names: After 10 unseen pages",
-        "Recap Reminder: Off", "Show Highlighted Text: Only when short", "Names from Later Pages: Name only, tap to show",
+        "Recap Reminder: Off", "Show Highlighted Text: Only when short", "Names from Later Pages: Name only",
     }, " | "))
     local p = plugin({ enable_recap_reminder = true, recap_reminder_days = 1 })
     eq(SettingsManager:createMenuItem(p, Schema:getItemById("recap_reminder"), Schema).text_func(), "Recap Reminder: After 1 day")

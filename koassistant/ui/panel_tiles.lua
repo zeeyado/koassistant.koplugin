@@ -648,14 +648,7 @@ local SETTINGS = {
         settings = "how_the_ai_answers",
         on = function(ctx) return BookSettings().resolveSpoilerPosture(bookOf(ctx), ctx.features).protected end,
         value = function(ctx)
-            local posture = BookSettings().resolveSpoilerPosture(bookOf(ctx), ctx.features)
-            local label = onOff(posture.protected)
-            if posture.reason == "book" then return withPlace(ctx, label, BookSettings().KEY_SPOILER_FREE) end
-            if posture.reason == "type" then
-                return T(_("%1 (Type: %2)"), label, require("koassistant.books.work_type").label(posture.type))
-            end
-            if posture.reason == "finished" then return label .. _(" (book finished)") end
-            return label
+            return BookSettings().spoilerValue(bookOf(ctx), ctx.features)
         end,
     },
     {

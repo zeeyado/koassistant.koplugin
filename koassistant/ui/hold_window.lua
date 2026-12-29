@@ -75,6 +75,8 @@ end
 --             something else opens in the place of both
 --   back      function|nil: shows that again, once the settings are closed
 --   on_close  function(changed)|nil: changed = something was set, or may have been
+--   closes    string|nil: the foot's last button, where closing leads back to the window
+--             this one was opened from ("Back"; nil = Close)
 -- What a row has of the window (`win`):
 --   redraw()     after a change, and at the end of what a row had opened: the
 --                window again, with the values as they are now (once: a row's own
@@ -156,7 +158,7 @@ function HoldWindow.show(spec)
             foot[#foot + 1] = { text = spec.edit and _("Edit…") or _("All Settings…"),
                 callback = function() leave(page) end }
         end
-        foot[#foot + 1] = { text = _("Close"), id = "close", callback = function()
+        foot[#foot + 1] = { text = spec.closes or _("Close"), id = "close", callback = function()
             hide()
             over()
         end }

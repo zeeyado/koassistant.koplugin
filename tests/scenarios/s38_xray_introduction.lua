@@ -197,7 +197,7 @@ case(0.50, false, { who = "protection off" })
 case(0.01, false, { who = "protection off", rebuild = true })
 -- … unless the book's X-Ray is set to follow the reader's place
 ds:saveSetting(BookSettings.KEY_XRAY_PROMOTION, "position")
-S.check(S.plugin:_xrayFollowsPlace(), "protection off, X-Ray updates on Follow my position")
+S.check(S.plugin:_xrayFollowsPlace(), "protection off, X-Ray Shows on Up to my position")
 case(0.01, true, { who = "protection off, following the place" })
 case(0.28, false, { who = "protection off, following the place" })
 ds:delSetting(BookSettings.KEY_SPOILER_FREE)

@@ -1267,9 +1267,12 @@ end)
 
 -- (proposed with B1067, on the list the maintainer said "ok carry on" to on 2026-12-25)
 TestRunner:test("the popup's corner menu: how much this card shows, where that is a choice, and the picker its other doors open (B1106)", function()
-    local BookSettings = require("koassistant.books.book_settings")
-    local picker, saved = nil, BookSettings.showXrayMarkingPicker
-    BookSettings.showXrayMarkingPicker = function(opts) picker = opts end
+    -- (the row's words and its list: test_xray_settings.lua)
+    local XraySettings = require("koassistant.books.xray_settings")
+    local picker, saved = nil, XraySettings.row
+    XraySettings.row = function(plugin, id, file)
+        return { text = id .. " ▾", pick = function(o) picker = { plugin = plugin, file = file, on_pick = o.on_pick } end }
+    end
     local rungs = ActionCache.getXrayLadder(DOC)
     local ok, err = pcall(touched, function()
         cards("popup", function(style, now)
@@ -1286,25 +1289,23 @@ TestRunner:test("the popup's corner menu: how much this card shows, where that i
                 TestRunner:eq(#rows .. " " .. #rows[1], "1 1")
                 picker = nil
                 rows[1][1].callback()
-                assert(picker.plugin == plugin and picker.ui == ui and picker.document_path == DOC and picker.on_pick == again,
+                assert(picker.plugin == plugin and picker.file == DOC and picker.on_pick == again,
                     "of the card's book, and a pick shows the card again")
-                return m.title .. ": " .. rows[1][1].text .. " (" .. picker.kind .. ")"
+                return m.title .. ": " .. rows[1][1].text
             end
             ferryTown()
-            TestRunner:eq(menu("Osric Fenn"), "Osric Fenn: Card Shows: First sentence ▾ (card_length)")
-            TestRunner:eq(menu("Osric Fenn", { card_length = "full" }), "Osric Fenn: Card Shows: Whole entry ▾ (card_length)")
+            TestRunner:eq(menu("Osric Fenn"), "Osric Fenn: xray_card_length ▾")
             TestRunner:eq(menu("Osric Fenn", { plugin = false }), "Osric Fenn: -", "nothing to write a setting with")
             -- a checkpoint past the reader's place: its cards have a setting of their own
             assert(ActionCache.saveXrayLadder(DOC, { { progress_decimal = 0.7, timestamp = 1700000700,
                 result = assert(XrayParser.serialize({ characters = { person("Hester Lune", nil, "Walks the salt line.") } })) } }))
-            TestRunner:eq(menu("Hester Lune", nil, 0.5), "Hester Lune: Cards for Later Names: Name only, tap to show ▾ (ahead_card)")
-            TestRunner:eq(menu("Hester Lune", { ahead_card = "entry" }, 0.5), "Hester Lune: Cards for Later Names: First sentence ▾ (ahead_card)")
+            TestRunner:eq(menu("Hester Lune", nil, 0.5), "Hester Lune: upcoming_entities ▾")
             TestRunner:eq(menu("Hester Lune", nil, 0.1), "Hester Lune: -", "far ahead: the name alone, however the card is set")
             put({ characters = { OLD, ELIAS } })
             TestRunner:eq(menu("the Keeper"), "the Keeper: -", "several, each in short, whatever is set")
         end)
     end)
-    BookSettings.showXrayMarkingPicker = saved
+    XraySettings.row = saved
     ActionCache.saveXrayLadder(DOC, rungs)
     if not ok then error(err, 0) end
 end)

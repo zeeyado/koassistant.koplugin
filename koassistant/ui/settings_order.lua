@@ -20,6 +20,8 @@ and a page's `words` are
                     from another one ("Note Content (Translate)")
     quick           the rows of its short panel, in their groups (quick_panel.lua): what a
                     reader changes while reading, never what is set once
+    window          in its place: the module whose show(plugin, opts) is that panel, a window
+                    of its own over the page's rows (the X-Ray's: books/xray_settings.lua)
 
 The rules (test_settings_order): every row of the schema has one home here, or in the
 list of a row that stands for it (`of`, `foot`: settings_schema.lua); what a tap opens
@@ -150,8 +152,7 @@ SettingsOrder.SETTINGS = {
         door("kept_answer_popup"), door("dictionary_in_popup"), "dict_popup_buttons",
     }),
     page("xray_settings_menu", {
-        text = _("X-Ray"), emoji = "\u{1FAAA}",
-        quick = { { "xray_button_opens", "xray_entry_lists", "xray_appearances_rows" } },
+        text = _("X-Ray"), emoji = "\u{1FAAA}", window = "koassistant.books.xray_settings",
     }, {
         "xray_auto_update", door("spoiler_free_chat"),
         page("xray_new", { text = _("New X-Rays") }, {
@@ -162,7 +163,7 @@ SettingsOrder.SETTINGS = {
         }),
         page("xray_marks_and_cards", { text = _("Underlined Names & Cards") }, {
             "passive_marking", "xray_marking_families", "xray_marking_tap", "xray_selection_intercept",
-            "upcoming_entities", "exact_hits", "xray_card_length", "xray_card_connections", "xray_card_names",
+            "upcoming_entities", LINE, "exact_hits", "xray_card_length", "xray_card_connections", "xray_card_names",
         }),
         page("xray_lists", { text = _("Lists & Entry Pages") }, {
             "xray_button_opens", "xray_entry_lists", "xray_carried_entries_picker", "xray_appearances_rows",

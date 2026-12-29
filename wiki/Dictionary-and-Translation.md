@@ -22,7 +22,7 @@ A word you cannot select, on a scanned page or in a PDF whose text comes out as 
 
 If the book has an X-Ray and the word you look up (or the text you select) is exactly an entry's name, or one of its other names, KOAssistant opens that entry instead of the dictionary or the highlight menu, ahead of any bypass action you set. Anything that does not match falls through to your normal behavior, and a very long press at the end of a selection always brings back KOReader's plain highlight menu. KOReader's own **Dictionary** row in that menu opens KOReader's dictionary for the word, X-Ray entry or not.
 
-What opens is the entry's card (a footnote panel by default, or a floating popup next to the word), with the entry's page one tap away, or, if you prefer, the entry's page at once. It is on by default. Set it for all books under **Settings → X-Ray → Underlined Names & Cards** (**Open X-Ray Entry on Text Selection**, **Open Entries As**), or per book in Book Settings → X-Ray or under **X-Ray Settings…** (the X-Ray popup and the X-Ray browser's menu), **Underlined names & cards…**. See [Using X-Ray](Using-X-Ray#selecting-a-name).
+What opens is the entry's card (a footnote panel by default, or a floating popup next to the word), with the entry's page one tap away, or, if you prefer, the entry's page at once. It is on by default. Set it for all books under **Settings → X-Ray → Underlined Names & Cards** (**Open X-Ray Entry on Text Selection**, **Open Entries As**), or per book under **Underlined Names & Cards…** in the [X-Ray Settings window](Using-X-Ray#the-x-ray-settings-window). See [Using X-Ray](Using-X-Ray#selecting-a-name).
 
 ## The buttons in KOReader's dictionary window
 

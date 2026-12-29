@@ -824,12 +824,13 @@ do
         S.settle()
         UIManager:forceRePaint()
     end
-    local function shows(length) return T(tr("Card Shows: %1"), BookSettings.xrayCardLengthLabel(length)) .. " ▾" end
+    local SHORT = { sentence = tr("First sentence"), full = tr("Whole entry") }
+    local function shows(length) return T(tr("%1: %2"), tr("Card Shows"), SHORT[length]) .. " ▾" end
     -- the row of the menu on top, then the other choice in the picker it opens
     local function pick(from, to)
         S.tap(shows(from))
-        S.check(S.top().title == tr("Card Shows"), "its picker (" .. tostring(S.top().title) .. ")")
-        S.tap({ BookSettings.xrayCardLengthLabel(to) .. "$" })
+        S.check(tostring(S.top().title):match("^[^\n]+") == tr("Card Shows"), "its picker (" .. tostring(S.top().title) .. ")")
+        S.tap({ (to == "full" and tr("Whole entry") or tr("First sentence only")) .. "$" })
         return S.top()
     end
     S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })

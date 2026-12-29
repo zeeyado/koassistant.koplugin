@@ -212,7 +212,7 @@ TestRunner:test("the protection row names the state in effect and its cause", fu
     TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "finished" }),
         "Spoiler protection: Off (book finished) ▾", "off because the book is finished")
     TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "global", hold = true }),
-        "Spoiler protection: Off (X-Ray updates follow your position) ▾", "off, and the book's X-Ray held at the position all the same")
+        "Spoiler protection: Off (the X-Ray follows your position) ▾", "off, and the book's X-Ray held at the position all the same")
 end)
 
 TestRunner:test("the title and the status line say what is shown", function()

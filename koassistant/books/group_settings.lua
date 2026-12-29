@@ -862,12 +862,16 @@ function GroupSettings.show(opts)
         row(T(_("%1: %2"), GroupSettings.keyLabel(BS.KEY_SYNC), value(BS.KEY_SYNC)), picker(BS.showSyncPicker))
     end
     else
-    row(T(_("Automatic X-Ray: %1"), value(BS.KEY_XRAY_AUTO)),
+    -- (under the names of X-Ray Settings)
+    local function xrayRow(id, text, fn)
+        row(T(_("%1: %2"), require("koassistant.books.xray_settings").name(id, true), text), fn)
+    end
+    xrayRow("xray_auto_update", value(BS.KEY_XRAY_AUTO),
         picker(BS.showXrayAutoPicker, { on_change = reopen, on_cancel = reopen }))
     -- B383: one tap for the three dials below
     local preset, preset_set = BS.resolveXrayPreset(facade, features)
-    row(T(_("New X-Ray preset: %1"),
-            preset_set and followed(BS.XRAY_PRESET_KEYS, BS.xrayPresetLabel(preset)) or _("not set")),
+    xrayRow("xray_default_preset_picker",
+        preset_set and followed(BS.XRAY_PRESET_KEYS, BS.xrayPresetLabel(preset)) or _("not set"),
         picker(BS.showXrayPresetPicker))
     -- One row for both keys of "What to track": the categories and the
     -- status block (B271), edited in the same picker
@@ -875,17 +879,17 @@ function GroupSettings.show(opts)
     if facade:readSetting(BS.KEY_XRAY_STATUS) == "off" then
         group_track = T(_("%1, no Current State"), group_track)
     end
-    row(T(_("New X-Ray categories: %1"), group_track), picker(BS.showXrayCategoriesPicker))
-    row(T(_("New X-Ray depth: %1"), value(BS.KEY_XRAY_DEPTH)), picker(BS.showXrayDepthPicker))
+    xrayRow("xray_default_categories_picker", group_track, picker(BS.showXrayCategoriesPicker))
+    xrayRow("xray_default_depth_picker", value(BS.KEY_XRAY_DEPTH), picker(BS.showXrayDepthPicker))
     -- The Type decides it: a second door to it
     local _shape, shape_layer = BS.resolveXrayType(facade, {})
-    row(T(_("New X-Ray type: %1"), typeText(shape_layer ~= nil, BS.xrayTypeRowLabel)), picker(BS.showTypePicker))
-    row(T(_("X-Ray instructions: %1"), value(BS.KEY_XRAY_INSTRUCTIONS)), picker(BS.showXrayInstructions))
+    xrayRow("default_type", typeText(shape_layer ~= nil, BS.xrayTypeRowLabel), picker(BS.showTypePicker))
+    xrayRow("xray_instructions", value(BS.KEY_XRAY_INSTRUCTIONS), picker(BS.showXrayInstructions))
     -- B394 slice 5: a series is read with one rhythm. The checkpoint spacing
     -- of the group's books (each book still falls back to its own
     -- recommended spacing while this is not set)
     if plugin and plugin._showXraySpacingPicker then
-        row(T(_("Checkpoint spacing: %1"), value(BS.KEY_XRAY_SPACING)), function()
+        xrayRow("xray_spacing", value(BS.KEY_XRAY_SPACING), function()
             closeDialog()
             plugin:_showXraySpacingPicker{
                 ds = facade,
@@ -902,7 +906,7 @@ function GroupSettings.show(opts)
     end
     -- #116 (B393): a series that is one continuous story lists the carried
     -- entries inside the categories for every member
-    row(T(_("Entries from other books: %1"), value(BS.KEY_XRAY_CARRIED)), picker(BS.showXrayCarriedPicker))
+    xrayRow("xray_carried_entries_picker", value(BS.KEY_XRAY_CARRIED), picker(BS.showXrayCarriedPicker))
     end
     if on_main then
     local langs = 0

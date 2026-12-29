@@ -251,7 +251,7 @@ end
 ---   plugin, configuration,
 ---   describe = function: what the page is, for a chat about words selected
 ---     in it (koassistant/ui/window_chat.lua),
----   after_settings = function: called when the X-Ray Settings panel, opened
+---   after_settings = function: called when X-Ray Settings, opened
 ---     from the page's gear, closes,
 ---   gear_rows = function(close): this page's own settings, rows of its gear's
 ---     menu under that one (`close` closes the menu), or nil,

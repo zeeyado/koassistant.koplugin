@@ -53,19 +53,42 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 
 ### X-Ray
 
+**X-Ray** opens the [X-Ray Settings window](Using-X-Ray#the-x-ray-settings-window): what this book's X-Ray does now, then the four pages of Settings → X-Ray. What a book can have of its own there:
+
 | Setting | Choices | Notes |
 |---|---|---|
+| **X-Ray Shows** | The newest version / Up to my position | whether the X-Ray may show a checkpoint ahead of your position while spoiler protection is off; picking Up to my position also brings an X-Ray that is ahead back to where you are. Switching to an earlier version by hand makes it follow your position too, until you build a new version or switch to the newest one. While spoiler protection is on, the row reads **Up to my position (protected)** and your pick is kept for when it is off |
+| **Spoiler Protection** | Follow global / On / Off | the same setting as the headline row |
 | **Automatic X-Ray** | Follow global / On / Off | one switch for background upkeep of this book's X-Ray. On covers the first build too, whatever the global setting, and confirms how many background requests it needs before starting; Off always wins |
-| **X-Ray updates** | Newest first / Follow my position | whether the X-Ray may show a checkpoint ahead of your position while spoiler protection is off; picking Follow my position also brings an X-Ray that is ahead back to where you are. Switching to an earlier version by hand makes it follow your position too, until you build a new version or switch to the newest one. While spoiler protection is on, the row reads **Follow my position (protected)** and your pick is kept for when it is off. The same row is in the [X-Ray Settings panel](Using-X-Ray#the-x-ray-settings-panel) |
-| **Build up to** | Whole book / To the end of a section… (open book; **Up to a page…** in one without a table of contents) | how far the automatic build goes |
-| **New X-Ray preset** | Follow global / Who's who / Characters only / Characters and story / Reference / Everything / Light companion / Deep study | sets the categories, Current State and the depth in one tap; reads Custom when they match no preset |
-| **New X-Ray type** | the text's **Type**, as in the headline row | what an X-Ray you build or rebuild from then on holds, with the Type that says so ("Nonfiction (Type: Article)"); Automatic lets the AI decide between fiction and nonfiction; updates keep the kind the X-Ray has; a pick that asks for another kind than the open book's X-Ray offers to build it again ([Using X-Ray](Using-X-Ray#type)) |
-| **New X-Ray depth** | Follow global / Light / Standard / Deep | how much each entry says in an X-Ray you build or rebuild from then on, and in section X-Rays; checkpoints and updates keep the depth the X-Ray started with |
-| **New X-Ray categories** | Follow global / a checkbox for each category (one stays checked), and the **Current State** checkbox | the categories (People & characters, Places, Themes & ideas, Terms & vocabulary, Timeline & development) and the Current State section for this book's future X-Rays and section X-Rays; the row lists what is ticked |
-| **X-Ray instructions** | free text; only the first 2,000 characters are sent | what this book's X-Ray should do your way: names, spelling, who gets an entry. Read at every build and every update, so a change counts from the next one ([Using X-Ray](Using-X-Ray#your-own-instructions)) |
-| **Entries from other books** | Follow global / In their categories too / Separate list only | where the entries carried from a group's other books are listed in this book's X-Ray browser; a display choice, nothing is sent |
-| **Checkpoint spacing** | Recommended / every 2.5% to 50% | how far apart the background checkpoints land |
-| **Underline names**, **How often to underline**, **Names to underline**, **Tap underlined names to open**, **Names from later pages**, **Cards for later names**, **Card shows**, **Open X-Ray entry on text selection**, **Open entries as** | Follow global / the global row's choices | nine rows: whether names are underlined, at every mention or at the first only, which names, whether a tap opens them, names from later pages, what the card of such a name shows first, how much of an entry a card shows, whether selecting a name opens its entry, and how an entry opens (Footnote panel, Floating popup, The entry's page) |
+
+Under **New X-Rays…**:
+
+| Setting | Choices | Notes |
+|---|---|---|
+| **Preset** | Follow global / Who's who / Characters only / Characters and story / Reference / Everything / Light companion / Deep study | sets the categories, Current State and the depth in one tap; reads Custom when they match no preset |
+| **Categories** | Follow global / a checkbox for each category (one stays checked), and the **Current State** checkbox | the categories (People & characters, Places, Themes & ideas, Terms & vocabulary, Timeline & development) and the Current State section for this book's future X-Rays and section X-Rays; the row lists what is ticked |
+| **Depth** | Follow global / Light / Standard / Deep | how much each entry says in an X-Ray you build or rebuild from then on, and in section X-Rays; checkpoints and updates keep the depth the X-Ray started with |
+| **Type** | the text's **Type**, as in the headline row | what an X-Ray you build or rebuild from then on holds, with the Type that says so ("Nonfiction (Type: Article)"); Automatic lets the AI decide between fiction and nonfiction; updates keep the kind the X-Ray has; a pick that asks for another kind than the open book's X-Ray offers to build it again ([Using X-Ray](Using-X-Ray#type)) |
+| **Instructions** | free text; only the first 2,000 characters are sent | what this book's X-Ray should do your way: names, spelling, who gets an entry. Read at every build and every update, so a change counts from the next one ([Using X-Ray](Using-X-Ray#your-own-instructions)) |
+
+Under **Building & Updates…**:
+
+| Setting | Choices | Notes |
+|---|---|---|
+| **Checkpoint Spacing** | Recommended / every 2.5% to 50% | how far apart the background checkpoints land |
+| **Build Up To** | Whole book / To the end of a section… (open book; **Up to a page…** in one without a table of contents) | how far the automatic build goes |
+
+Under **Underlined Names & Cards…**:
+
+| Setting | Choices | Notes |
+|---|---|---|
+| **Underline Names**, **Names to Underline**, **Tap Underlined Names to Open**, **Open X-Ray Entry on Text Selection**, **Names from Later Pages**, **Open Entries As**, **Card Shows** | Follow global / the choices for all books | seven rows: whether names are underlined and how often, which names, whether a tap opens them, whether selecting a name opens its entry, names from later pages and what their card shows first, how an entry opens (Footnote panel, Floating popup, The entry's page), and how much of an entry a card shows |
+
+Under **Lists & Entry Pages…**:
+
+| Setting | Choices | Notes |
+|---|---|---|
+| **Entries from Other Books** | Follow global / In the lists too / Separate list only | where the entries carried from a group's other books are listed in this book's X-Ray browser; a display choice, nothing is sent |
 
 Everything these rows control is explained on [Using X-Ray](Using-X-Ray).
 

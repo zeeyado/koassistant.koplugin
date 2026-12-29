@@ -5,7 +5,7 @@
 --     when they reach a further checkpoint.
 --   * A version they build after that is shown as soon as it is built where
 --     nothing is protected, and so is the newest once nothing further is left.
---   * Their own pick, X-Ray updates: Follow my position, stands through both.
+--   * Their own pick, X-Ray Shows: Up to my position, stands through both.
 -- main.lua's own functions, cut from the source, on a stand-in plugin with the
 -- dialogs recorded (tests/lib/ui_recorder.lua); the versions are real files in
 -- a temp folder, written and read by ActionCache, the book's settings a table.

@@ -2614,7 +2614,6 @@ TestRunner:test("B956: every gate of the build asks the one answer, and none loo
     _xrayEstablishmentSteps = "XrayAuto.buildsCheckpoints(self.ui.document)",
     _fireXrayAutoCheckpoints = "XrayAuto.buildsCheckpoints(self.ui.document)",
     _onXrayAutoTurnedOn = ".buildsCheckpoints(self.ui.document)",
-    _xrayPanelRows = "if open_here then",
     _showXrayCreationChooser = "XrayAuto.automaticOn(doc, self.ui.doc_settings, features)",
     _refreshXrayAutoState = ".automaticOn(",
     _pauseXrayAutoAfterStop = "XrayAuto.automaticOn(self.ui.document, self.ui.doc_settings, features)",

@@ -190,7 +190,7 @@ function UI.protectionLabel(state)
     elseif state.reason == "finished" then
         value = _("Off (book finished)")
     elseif state.hold then
-        value = _("Off (X-Ray updates follow your position)")
+        value = _("Off (the X-Ray follows your position)")
     else
         value = _("Off")
     end

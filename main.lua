@@ -4386,15 +4386,12 @@ end
 -- A feature's own rows among its Settings screen's (QuickPanel.rows, `own`), for
 -- the window a long press on its tile opens and for showFeaturePanel alike: with a
 -- book open the languages' screens end their first group with that book's own
--- languages; the X-Ray's has _xrayPanelRows; Select from Page Image's begins with the long
--- press on a page of the open book.
--- @param file string|nil the book the X-Ray's rows are about (default: the open one)
+-- languages; Select from Page Image's begins with the long press on a page of the open
+-- book. (The X-Ray's settings are a window of their own: koassistant/books/xray_settings.lua.)
 -- @return function(redraw, close)|nil
-function AskGPT:featurePanelRows(screen_id, file)
+function AskGPT:featurePanelRows(screen_id)
   local self_ref = self
-  if screen_id == "xray_settings_menu" then
-    return function(redraw, close) return self_ref:_xrayPanelRows(file, redraw, close) end
-  elseif screen_id == "select_from_page_settings" then
+  if screen_id == "select_from_page_settings" then
     return function(redraw, close) return self_ref:_pagePickPanelRows(redraw, close) end
   elseif (screen_id == "translate_settings" or screen_id == "dictionary_settings")
       and self.ui and self.ui.document then
@@ -4417,7 +4414,7 @@ end
 -- sentence (koassistant/ui/panel_tiles.lua).
 -- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
 --   on_settings = All Settings… was tapped, back = those settings were closed,
---   file = the book the X-Ray's panel was opened for (default: the open book) }
+--   file = the book the X-Ray's settings are opened for (default: the open book) }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
   return require("koassistant.ui.quick_panel").show(self, screen_id, {
@@ -4425,7 +4422,8 @@ function AskGPT:showFeaturePanel(screen_id, opts)
     on_settings = opts.on_settings,
     back = opts.back,
     about = require("koassistant.ui.panel_tiles").aboutScreen(screen_id),
-    rows = self:featurePanelRows(screen_id, opts.file),
+    rows = self:featurePanelRows(screen_id),
+    file = opts.file,
   })
 end
 
@@ -4449,82 +4447,6 @@ function AskGPT:_pagePickPanelRows(redraw, close)
       })
     end,
   } } }
-end
-
--- The X-Ray panel's own rows, around the Settings screen's (how the lists
--- look). First the switches of the book the panel was opened for: Automatic
--- X-Ray (for the open book alone, as at its
--- other doors), spoiler protection, and X-Ray updates (which built version the
--- X-Ray shows), each with its value and its own picker. Last the
--- doors to what has a screen of its own: the marks and lookups, and the
--- book's X-Ray screen (updates, checkpoints, what a new X-Ray contains).
--- @param file string|nil the book (default: the open one)
-function AskGPT:_xrayPanelRows(file, redraw, close)
-  local self_ref = self
-  local BookSettings = require("koassistant.books.book_settings")
-  local SafeDocSettings = require("koassistant.storage.doc_settings")
-  local doc = self.ui and self.ui.document
-  file = file or (doc and doc.file)
-  local rows = {}
-  local ds = file and SafeDocSettings.resolve(file, self.ui)
-  if not ds then return rows end
-  local features = self.settings:readSetting("features") or {}
-  local open_here = doc and doc.file and SafeDocSettings.samePath(doc.file, file)
-  if open_here then
-    rows[#rows + 1] = { top = true, {
-      text = T(_("Automatic X-Ray: %1"), BookSettings.xrayAutoLabel(ds, features)),
-      callback = function()
-        close()
-        BookSettings.showXrayAutoPicker({
-          plugin = self_ref, ui = self_ref.ui, document_path = file,
-          on_change = function()
-            self_ref:_refreshXrayAutoState()
-            redraw()
-          end,
-          on_cancel = redraw,
-        })
-      end,
-    } }
-  end
-  rows[#rows + 1] = { top = true, {
-    text = BookSettings.spoilerRowText(ds, features),
-    callback = function()
-      close()
-      BookSettings.showSpoilerFree({
-        plugin = self_ref, ui = self_ref.ui, document_path = file,
-        target_override = "book", on_close = redraw,
-      })
-    end,
-  } }
-  -- Which built version the X-Ray shows: the newest, or the one at the
-  -- reader's place (under spoiler protection that one whatever the pick, and
-  -- the row says so).
-  rows[#rows + 1] = { top = true, {
-    text = T(_("X-Ray updates: %1"), BookSettings.xrayUpdatesLabel(ds, features)),
-    callback = function()
-      close()
-      BookSettings.showXrayUpdatesPicker({
-        plugin = self_ref, ui = self_ref.ui, document_path = file, on_close = redraw,
-      })
-    end,
-  } }
-  rows[#rows + 1] = { {
-    text = _("Underlined names & cards…"),
-    callback = function()
-      close()
-      self_ref:_showXrayMarkingQuickSettings({ file = file, back = redraw })
-    end,
-  } }
-  rows[#rows + 1] = { {
-    text = _("This Book's X-Ray…"),
-    callback = function()
-      close()
-      BookSettings.showXrayConfig({
-        plugin = self_ref, ui = self_ref.ui, document_path = file, on_close = redraw,
-      })
-    end,
-  } }
-  return rows
 end
 
 -- (buildDictionaryLanguageMenu lives further down, next to the gesture handler
@@ -9048,7 +8970,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
     -- P6 group rows (only non-empty groups render)
     addGroupRow(nc_sec_rows, nc_sec_label, nc_sec_title)
     addGroupRow(nc_ver_rows, _("Versions…"), _("Versions"))
-    -- (this book's Automatic X-Ray is a row of the X-Ray Settings panel, the
+    -- (this book's Automatic X-Ray is a row of X-Ray Settings, the
     -- row below; the posture line stays here: it is the X-Ray's state)
     if self.ui and self.ui.doc_settings and self.ui.document then
       -- §5 (51c): one-line posture hint, tap-through to the spoiler picker —
@@ -9328,7 +9250,7 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
       local XrayRows = require("koassistant.xray.xray_rows")
       addGroupRow(mf_rows, XrayRows.linkMergeLabel(), XrayRows.linkMergeTitle())
     end
-    -- (this book's Automatic X-Ray is a row of the X-Ray Settings panel, the
+    -- (this book's Automatic X-Ray is a row of X-Ray Settings, the
     -- row below; the posture line stays here: it is the X-Ray's state)
     if self.ui and self.ui.doc_settings and doc then
       -- §5 (51c): one-line posture hint, tap-through to the spoiler picker —
@@ -13961,7 +13883,7 @@ function AskGPT:_xrayPosture()
 end
 
 --- Whether the open book's X-Ray follows its reader's place: under spoiler
---- protection, or by the book's own pick (X-Ray updates: Follow my position).
+--- protection, or by the book's own pick (X-Ray Shows: Up to my position).
 --- @return boolean
 function AskGPT:_xrayFollowsPlace()
   return self:_xrayPosture() ~= "full"
@@ -14205,7 +14127,7 @@ end
 
 --- The hold of an older version installed by hand ends by itself (B1078): the
 --- reader has built a new version since, or no checkpoint reaches further than
---- the X-Ray they have. Their own pick (X-Ray updates) stays.
+--- the X-Ray they have. Their own pick (X-Ray Shows) stays.
 --- @param built boolean|nil true = a version the reader started has just landed
 function AskGPT:_settleXrayInstallHold(file, built)
   local ds = require("koassistant.storage.doc_settings").resolve(file, self.ui)
@@ -19735,189 +19657,6 @@ function AskGPT:syncXrayMarks()
   end
 end
 
---- Slice-2 quick settings (X-Ray popup "Underlined names & cards…"): SELF-REBUILDING
---- — every change re-shows this dialog with fresh labels instead of dumping
---- the reader back at the main popup (device 2026-08-14). Consolidation P2
---- (2026-08-16): the four MARKING rows open the canonical two-layer pickers
---- (BookSettings.showXrayMarkingPicker) landed on the book tab — per-field
---- Follow-global rows, Global one tap away; the old tap-cycles are gone. The
---- lookup rows (selection intercept, card) stay global-only tap-cycles.
---- opts.back reopens whatever launched this.
-function AskGPT:_showXrayMarkingQuickSettings(opts)
-  local self_ref = self
-  local features = self.settings:readSetting("features") or {}
-  local BookSettings = require("koassistant.books.book_settings")
-  local ds
-  if opts and opts.file then
-    ds = require("koassistant.storage.doc_settings").resolve(opts.file, self.ui)
-  elseif self.ui and self.ui.doc_settings then
-    ds = self:_openBookDS()
-  end
-  local marking = BookSettings.resolveXrayMarking(ds, features)
-  local function scopeTag(book_key)
-    if ds and ds:readSetting(book_key) ~= nil then return _("book") end
-    return _("global")
-  end
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  -- Tap-cycle row (the two global-only lookup settings below)
-  local function row(text, change_fn, resync_fn)
-    return {{ text = text, callback = function()
-      UIManager:close(dialog)
-      change_fn()
-      self_ref.settings:flush()
-      if resync_fn then resync_fn() else self_ref:syncXrayMarks() end
-      self_ref:_showXrayMarkingQuickSettings(opts)
-    end }}
-  end
-  -- Marking row: opens the canonical picker for one marking key, book tab
-  -- first (this popup is book-scoped chrome, like Book Settings)
-  local function pickerRow(text, kind)
-    return {{ text = text, callback = function()
-      UIManager:close(dialog)
-      BookSettings.showXrayMarkingPicker({
-        plugin = self_ref, ui = self_ref.ui,
-        document_path = opts and opts.file or nil,
-        kind = kind, target_override = "book",
-        on_close = function() self_ref:_showXrayMarkingQuickSettings(opts) end,
-      })
-    end }}
-  end
-  local buttons = {}
-  table.insert(buttons, pickerRow(
-    T(_("Underline names: %1 (%2)"),
-      marking.enabled and _("On") or _("Off"),
-      scopeTag(BookSettings.KEY_XRAY_MARKING)), "enabled"))
-  if marking.enabled then
-    table.insert(buttons, pickerRow(
-      T(_("How often to underline: %1 (%2)"),
-        BookSettings.xrayMarkingDensityLabel(marking.density),
-        scopeTag(BookSettings.KEY_XRAY_MARKING_DENSITY)), "density"))
-    table.insert(buttons, pickerRow(
-      T(_("Names to underline: %1 (%2)"),
-        BookSettings.xrayMarkingFamiliesLabel(marking.families),
-        scopeTag(BookSettings.KEY_XRAY_MARKING_FAMILIES)), "families"))
-    table.insert(buttons, pickerRow(
-      T(_("Tap underlined names to open: %1 (%2)"),
-        marking.tap and _("On") or _("Off"),
-        scopeTag(BookSettings.KEY_XRAY_MARKING_TAP)), "tap"))
-  end
-  -- Names from Later Pages (device round 3, maintainer: same pattern as the other
-  -- marking keys) — ahead-checkpoint entities in marking/lookup/cards (dash
-  -- marks, identification only). Book override > global via the canonical
-  -- picker like its siblings; outside the marking-gated group since lookup
-  -- and cards consult it even with passive marking off.
-  table.insert(buttons, pickerRow(
-    T(_("Names from later pages: %1 (%2)"),
-      marking.ahead and _("On") or _("Off"),
-      scopeTag(BookSettings.KEY_XRAY_AHEAD)), "ahead"))
-  -- B269: what upcoming-entity cards show (sub-dial of the peek)
-  if marking.ahead then
-    table.insert(buttons, pickerRow(
-      T(_("Cards for later names: %1 (%2)"),
-        BookSettings.xrayAheadCardLabel(marking.ahead_card),
-        scopeTag(BookSettings.KEY_XRAY_AHEAD_CARD)), "ahead_card"))
-  end
-  -- The long-press layer (independent of marking): a held selection that
-  -- exactly matches an entity opens it, everything else falls through.
-  -- Round 5 (maintainer: "yes per book"): canonical two-layer picker like
-  -- the marking rows; the gate resolves per call at both intercept sites.
-  table.insert(buttons, pickerRow(
-    T(_("Open X-Ray entry on text selection: %1 (%2)"),
-      marking.intercept and _("On") or _("Off"),
-      scopeTag(BookSettings.KEY_XRAY_INTERCEPT)), "intercept"))
-  -- Point-4: the shared landing for every exact hit (mark taps AND matching
-  -- selections — hence outside the marking-gated group). Round 5: per book;
-  -- one three-way value (footnote panel / floating popup / full entry) over
-  -- the global landing+style pair.
-  table.insert(buttons, pickerRow(
-    T(_("Open entries as: %1 (%2)"),
-      BookSettings.xrayCardModeLabel(marking.card),
-      scopeTag(BookSettings.KEY_XRAY_CARD)), "card"))
-  -- B269: how much of an installed entry the card shows
-  if marking.card ~= "full" then
-    table.insert(buttons, pickerRow(
-      T(_("Card shows: %1 (%2)"),
-        BookSettings.xrayCardLengthLabel(marking.card_length),
-        scopeTag(BookSettings.KEY_XRAY_CARD_LENGTH)), "card_length"))
-    -- (these two are one value for all books)
-    table.insert(buttons, pickerRow(
-      T(_("Connections on the card: %1 (%2)"),
-        BookSettings.xrayCardLineLabel(marking.card_connections), _("global")), "card_connections"))
-    table.insert(buttons, pickerRow(
-      T(_("Other names on the card: %1 (%2)"),
-        BookSettings.xrayCardLineLabel(marking.card_names), _("global")), "card_names"))
-  end
-  if ds and marking.has_override then
-    table.insert(buttons, row(
-      _("Follow global for all of these"),
-      function()
-        ds:delSetting(BookSettings.KEY_XRAY_MARKING)
-        ds:delSetting(BookSettings.KEY_XRAY_MARKING_DENSITY)
-        ds:delSetting(BookSettings.KEY_XRAY_MARKING_FAMILIES)
-        ds:delSetting(BookSettings.KEY_XRAY_MARKING_TAP)
-        ds:delSetting(BookSettings.KEY_XRAY_AHEAD)
-        ds:delSetting(BookSettings.KEY_XRAY_INTERCEPT)
-        ds:delSetting(BookSettings.KEY_XRAY_CARD)
-        ds:delSetting(BookSettings.KEY_XRAY_CARD_LENGTH)
-        ds:delSetting(BookSettings.KEY_XRAY_AHEAD_CARD)
-        if ds.flush then ds:flush() end
-      end,
-      function()
-        -- The cleared intercept/card overrides re-gate the wrappers too
-        self_ref:syncXrayMarks()
-        self_ref:syncDictionaryBypass()
-        self_ref:syncHighlightBypass()
-      end))
-  end
-  if opts and opts.back then
-    table.insert(buttons, {{ text = _("Back"), callback = function()
-      UIManager:close(dialog)
-      opts.back()
-    end }})
-  end
-  -- B329 (maintainer 2026-09-27): say which X-Rays the marks and lookups read
-  -- (the index's own sources, xray_marks ensureIndex), so a book marked from
-  -- its section X-Rays or its group's books is not a mystery. The upcoming
-  -- checkpoint has its own row above.
-  local title = _("Underlined names & cards")
-  local file = (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file)
-  if file then
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local sources = {}
-    local live = ActionCache.getXrayCache(file)
-    if live and live.result and live.source_mode ~= "ai_knowledge"
-        and require("koassistant.xray.xray_parser").isJSON(live.result) then
-      table.insert(sources, _("this book's X-Ray"))
-    end
-    local n_sections = ActionCache.getSectionXrayCount(file)
-    if n_sections == 1 then
-      table.insert(sources, _("1 section X-Ray"))
-    elseif n_sections > 1 then
-      table.insert(sources, T(_("%1 section X-Rays"), n_sections))
-    end
-    local ok_g, group_list = pcall(ActionCache.groupXrays, file)
-    local n_group = (ok_g and type(group_list) == "table") and #group_list or 0
-    if n_group == 1 then
-      table.insert(sources, _("1 other book in its group"))
-    elseif n_group > 1 then
-      table.insert(sources, T(_("%1 other books in its group"), n_group))
-    end
-    if #sources > 0 then
-      title = title .. "\n" .. T(_("The names come from: %1"), table.concat(sources, ", "))
-    end
-  end
-  dialog = ButtonDialog:new{
-    title = title,
-    buttons = buttons,
-    -- A tap outside is Back (B360)
-    tap_close_callback = function()
-      if opts and opts.back then opts.back() end
-    end,
-  }
-  UIManager:show(dialog)
-end
-
 --- The kinds an X-Ray build asks for: the book's text, required, and what
 --- the saved X-Ray it continues was built with, optional (an X-Ray from when
 --- X-Rays read highlights carries that stamp). The update sends the saved
@@ -20713,31 +20452,37 @@ end
 -- Wizard commit (b7f657e6) and the rows tapped to nothing in v0.24.0 and
 -- v0.24.1, since the settings manager only logs a missing callback.
 -- tests/unit/test_named_targets.lua now checks every schema callback exists.
--- Each opens the shared per-book picker on its Global tab.
+-- Each opens the shared per-book picker on its Global tab; the row shows its value, so
+-- the menu is drawn again when the picker closes.
+local function redrawn(menu) return menu and function() menu:updateItems() end end
 
 --- "Preset" (B383): sets the three global dials below it
-function AskGPT:showXrayDefaultPresetPicker()
+function AskGPT:showXrayDefaultPresetPicker(menu)
   local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showXrayPresetPicker({ plugin = self, ui = self.ui, target_override = "global" })
+  BookSettings.showXrayPresetPicker({ plugin = self, ui = self.ui, target_override = "global",
+    on_close = redrawn(menu) })
 end
 
 --- "Categories": the global working set (multiple choice;
 --- the categories picker reads opts.target, not target_override)
-function AskGPT:showXrayDefaultCategoriesPicker()
+function AskGPT:showXrayDefaultCategoriesPicker(menu)
   local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showXrayCategoriesPicker({ target = "global", plugin = self })
+  BookSettings.showXrayCategoriesPicker({ target = "global", plugin = self,
+    on_close = redrawn(menu) })
 end
 
 --- "Depth": the global depth rung (depth axis 2026-08-25)
-function AskGPT:showXrayDefaultDepthPicker()
+function AskGPT:showXrayDefaultDepthPicker(menu)
   local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global" })
+  BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global",
+    on_close = redrawn(menu) })
 end
 
 --- "Entries from Other Books" (#116, B393): where carried entries are listed by default
-function AskGPT:showXrayDefaultCarriedPicker()
+function AskGPT:showXrayDefaultCarriedPicker(menu)
   local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showXrayCarriedPicker({ plugin = self, ui = self.ui, target_override = "global" })
+  BookSettings.showXrayCarriedPicker({ plugin = self, ui = self.ui, target_override = "global",
+    on_close = redrawn(menu) })
 end
 
 -- The setting "Right-to-left text font" (B558):

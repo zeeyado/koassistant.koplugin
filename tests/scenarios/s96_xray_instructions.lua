@@ -5,7 +5,7 @@ One text, kept with the book (or with its group or folder), which every build an
 its X-Ray reads. What a request says of it is pinned by tests/unit/test_xray_instructions.lua; here
 is what a reader sees and does:
 
-  1. Book Settings ▸ X-Ray: the row says "not set" and opens the box. What is typed and saved is
+  1. X-Ray Settings ▸ New X-Rays: the row says "not set" and opens the box. What is typed and saved is
      the book's, and the row says how it begins; Cancel keeps what there was.
   2. The X-Ray's form: the button beside Preset says whether there is a text, opens the same box
      with the text in it, and leads back to the form as it was; an emptied box takes the text away.
@@ -76,26 +76,28 @@ end
 local TEXT = "Add each person's name in Arabic script as another name."
 local function xraySettings()
     S.closeAll()
-    BookSettings.show({ plugin = S.plugin, ui = S.ui })
+    S.plugin:showFeaturePanel("xray_settings_menu")
     S.settle()
-    S.tap({ "^X%-Ray" })
+    S.tap("New X-Rays…")
 end
-local function row() return rowOf("^X%-Ray instructions") end
+-- (the window's rows end in ▾, a group's do not)
+local function row() return (rowOf("^Instructions: "):gsub(" ▾$", "")) end
+local function tapRow() S.tap(rowOf("^Instructions: ")) end
 xraySettings()
-S.check(row() == "X-Ray instructions: not set", "1: " .. row())
+S.check(row() == "Instructions: not set", "1: " .. row())
 S.shot("1_settings_not_set")
-S.tap("X-Ray instructions: not set")
+tapRow()
 S.check(box() ~= nil and box().title == "Instructions for the X-Ray (this book)", "1: it opens the box")
 stands("1, empty")
 S.shot("1_box_empty")
 box():setInputText(TEXT)
 S.tap("Cancel", box())
-S.check(kept() == nil and row() == "X-Ray instructions: not set", "1: Cancel keeps nothing, and leads back")
-S.tap("X-Ray instructions: not set")
+S.check(kept() == nil and row() == "Instructions: not set", "1: Cancel keeps nothing, and leads back")
+tapRow()
 box():setInputText(TEXT)
 S.tap("Save", box())
 S.check(kept() == TEXT, "1: Save keeps it with the book")
-S.check(row():find("X-Ray instructions: Add each person's name in ", 1, true) == 1, "1: the row says how it begins: " .. row())
+S.check(row():find("Instructions: Add each person's name in ", 1, true) == 1, "1: the row says how it begins: " .. row())
 
 -- ── 2. The form ─────────────────────────────────────────────────────────────
 S.closeAll()
@@ -205,28 +207,28 @@ local group = BookGroups.groupsFor(first)[1]
 require("koassistant.books.group_settings").show({ group_id = group.id, plugin = S.plugin, ui = S.ui })
 S.settle()
 S.tap({ "^X%-Ray" })
-S.tap("X-Ray instructions: not set")
+tapRow()
 S.check(box() ~= nil and box().title == "Instructions for the X-Ray (this group)", "5: a group's own box")
 box():setInputText("Leave out titles like Mr. and Mrs.")
 S.tap("Save", box())
 S.check(BookGroups.byId(group.id).settings[KEY] == "Leave out titles like Mr. and Mrs.", "5: kept with the group")
 S.tap("Apply")
-S.check(row():find("X-Ray instructions: Leave out titles like ", 1, true) == 1, "5: the group's row says how it begins: " .. row())
+S.check(row():find("Instructions: Leave out titles like ", 1, true) == 1, "5: the group's row says how it begins: " .. row())
 S.shot("5_group")
 xraySettings()
 local name = require("koassistant.books.book_groups_ui").displayName(group)
-S.check(row() == "X-Ray instructions: Follow group " .. name, "5: a book of the group says whose it is: " .. row())
-S.tap(row())
+S.check(row() == "Instructions: Follow group " .. name, "5: a book of the group says whose it is: " .. row())
+tapRow()
 S.check(box():getInputText() == "Leave out titles like Mr. and Mrs.", "5: its box shows the group's text")
 stands("5, with the group's row")
 S.shot("5_book_follows")
 S.tap("Save", box())
-S.check(row() == "X-Ray instructions: Follow group " .. name, "5: saved as it is, it goes on following: " .. row())
-S.tap(row())
+S.check(row() == "Instructions: Follow group " .. name, "5: saved as it is, it goes on following: " .. row())
+tapRow()
 box():setInputText(TEXT)
 S.tap("Save", box())
 S.check(kept() == TEXT and row():find("Add each person's name in ", 1, true) ~= nil, "5: a text of its own counts for this book: " .. row())
-S.tap(row())
+tapRow()
 S.tap({ "^○ Follow group " .. name }, box())
-S.check(row() == "X-Ray instructions: Follow group " .. name, "5: and one tap follows the group again: " .. row())
+S.check(row() == "Instructions: Follow group " .. name, "5: and one tap follows the group again: " .. row())
 S.finish()

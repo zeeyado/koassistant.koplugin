@@ -362,14 +362,15 @@ TestRunner:test("the doors: two rows of the X-Ray's settings, one key registered
     TestRunner:assertEqual(door.callback, "showXrayEntryButtons")
     TestRunner:assertEqual(door.keep_menu_open, true)
     local function label(item, features)
-        return item.text_func({ settings = { readSetting = function() return features end } })
+        return require("koassistant.ui.settings_manager"):createMenuItem({
+            settings = { data = { features = features }, readSetting = function() return features end } }, item, Schema).text_func()
     end
     TestRunner:assertEqual(label(door, {}), "Entry Page Buttons: 4")
     TestRunner:assertEqual(label(door, { xray_entry_buttons = { "chat" } }), "Entry Page Buttons: 1")
     local how = find("xray_entry_connections")
     TestRunner:assertEqual(how.default, "button", "one button as shipped: nobody's page changes by a stored value")
-    TestRunner:assertEqual(label(how, {}), "Entry Page Connections: One Button")
-    TestRunner:assertEqual(label(how, { xray_entry_connections = "names" }), "Entry Page Connections: Name Buttons")
+    TestRunner:assertEqual(label(how, {}), "Entry Page Connections: One button")
+    TestRunner:assertEqual(label(how, { xray_entry_connections = "names" }), "Entry Page Connections: Name buttons")
     TestRunner:assertEqual(Schema:getItemById("xray_connection_buttons").default, 9, "the number of name boxes keeps its default")
     TestRunner:assertEqual(how.foot[1], "xray_connection_buttons", "it stands at the end of that row's list")
     local main = source("main.lua")

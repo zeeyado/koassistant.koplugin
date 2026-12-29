@@ -168,6 +168,21 @@ function BookSettings.spoilerRowText(doc_settings, features)
     return BookSettings.spoilerRow(label, doc_settings, features)
 end
 
+--- Whether spoiler protection is on, in words, with what decides it: "On", "Off (book)",
+--- "Off (Type: Paper)", "Off (book finished)".
+function BookSettings.spoilerValue(doc_settings, features)
+    local posture = BookSettings.resolveSpoilerPosture(doc_settings, features)
+    local label = posture.protected and _("On") or _("Off")
+    if posture.reason == "book" then
+        return BookSettings.withPlace(label, doc_settings, BookSettings.KEY_SPOILER_FREE)
+    elseif posture.reason == "type" then
+        return T(_("%1 (Type: %2)"), label, WorkType.label(posture.type))
+    elseif posture.reason == "finished" then
+        return label .. _(" (book finished)")
+    end
+    return label
+end
+
 --- Effective spoiler protection for a book — the REQUEST layer of
 -- resolveSpoilerPosture without a session value (the Spoiler chip stays the
 -- caller's concern at sites that carry one).
@@ -402,7 +417,7 @@ BookSettings.KEY_XRAY_GOAL = "koassistant_book_xray_goal"
 -- pins checkpoint promotion to position-following while the spoiler posture is
 -- FULL, for readers who want X-Rays by position without spoiler protection
 -- (prompts and build cadence untouched). "position" = the reader's own pick
--- (X-Ray updates, Switch back to your position). "installed" (B1078) = an
+-- (X-Ray Shows, Switch back to your position). "installed" (B1078) = an
 -- older version installed by hand: it ends by itself once the reader builds a
 -- new version or no further checkpoint is left (AskGPT:_settleXrayInstallHold).
 -- Both go with a deliberate newest/complete install and with the X-Ray.
@@ -559,9 +574,8 @@ function BookSettings.xrayPromotionHold(doc_settings)
     return hold == "position" or hold == "installed", hold == "installed"
 end
 
---- The value of a book's "X-Ray updates" in words, for every row that shows
---- it (Book Settings' X-Ray screen, the X-Ray Settings panel): what holds
---- now. Under spoiler protection the X-Ray follows the reader's place
+--- The value of a book's "X-Ray Shows" in words, for its row in X-Ray
+--- Settings: what holds now. Under spoiler protection the X-Ray follows the reader's place
 --- whatever the pick, and the row says who decided; the pick itself is kept
 --- and shown in its picker (showXrayUpdatesPicker), whose title has the
 --- sentence. The words are short on purpose: a row wider than the panel is
@@ -570,9 +584,9 @@ end
 function BookSettings.xrayUpdatesLabel(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
     if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
-        return _("Follow my position (protected)")
+        return _("Up to my position (protected)")
     end
-    return BookSettings.xrayPromotionHold(doc_settings) and _("Follow my position") or _("Newest first")
+    return BookSettings.xrayPromotionHold(doc_settings) and _("Up to my position") or _("The newest version")
 end
 
 --- What a reader is SHOWN of an X-Ray built in checkpoints (B717): the rows of
@@ -591,7 +605,7 @@ function BookSettings.xrayCheckpointNote(doc_settings, features)
     -- (the hold of an install by hand ends with the build this form starts)
     local hold, by_install = BookSettings.xrayPromotionHold(doc_settings)
     if hold and not by_install then
-        return _("Spoiler protection is off, but X-Ray updates follow your position: each checkpoint appears when you reach it."), "held"
+        return _("Spoiler protection is off, but the X-Ray follows your position: each checkpoint appears when you reach it."), "held"
     end
     return _("Spoiler protection is off: the newest checkpoint is shown as soon as it is built, even ahead of you."), "newest"
 end
@@ -735,19 +749,6 @@ function BookSettings.resolveXrayAuto(doc_settings, features)
     local f = features or {}
     return f.xray_auto_update == true, false, nil
 end
-
---- Row/chip label for the current per-book Automatic X-Ray state. Pure.
-function BookSettings.xrayAutoLabel(doc_settings, features)
-    doc_settings = BookStore.wrap(doc_settings)
-    local ov = BookSettings.xrayAutoOverride(doc_settings, features)
-    if ov == "on" or ov == "off" then
-        local label = ov == "on" and _("On") or _("Off")
-        return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_AUTO, label) or label
-    end
-    local global_on = features and features.xray_auto_update == true
-    return T(_("Follow global (%1)"), global_on and _("On") or _("Off"))
-end
-
 
 --- Map a stored tools value — new boolean or legacy posture string — onto the
 -- binary model (2026-08-12 collapse, maintainer: "no reason to have separate
@@ -3634,48 +3635,6 @@ function BookSettings.showDictionaryContext(opts)
     }, opts)
 end
 
---- Short labels for the X-Ray marking values — shared by the rows of the popup
--- "Underlined names & cards" and the pickers below (P3's X-Ray sub-screen reuses both).
-function BookSettings.xrayMarkingDensityLabel(v)
-    if v == "all" then return _("Every mention")
-    elseif v == "first" then return _("Once per page")
-    elseif v == "10" then return _("After 10 unseen pages")
-    elseif v == "25" then return _("After 25 unseen pages")
-    elseif v == "once" then return _("First mention only") end
-    return tostring(v)
-end
-
-function BookSettings.xrayMarkingFamiliesLabel(v)
-    if v == "people" then return _("People only")
-    elseif v == "people_places" then return _("People & places")
-    elseif v == "all" then return _("All names") end
-    return tostring(v)
-end
-
-function BookSettings.xrayCardModeLabel(v)
-    if v == "popup" then return _("Floating popup")
-    elseif v == "full" then return _("The entry's page") end
-    return _("Footnote panel")
-end
-
-function BookSettings.xrayCardLengthLabel(v)
-    if v == "full" then return _("Whole entry") end
-    return _("First sentence")
-end
-
---- When a line stands on the card that the reader can have always, with the
---- full entry alone, or never (its connections, its other names).
-function BookSettings.xrayCardLineLabel(v)
-    if v == "always" then return _("Always")
-    elseif v == "full" then return _("With the whole entry") end
-    return _("Never")
-end
-
-function BookSettings.xrayAheadCardLabel(v)
-    if v == "entry" then return _("First sentence") end
-    return _("Name only, tap to show")
-end
-
 -- Category groups for the X-Ray category picker (presets v0.21). Ids and
 -- per-type key mapping live in koassistant/prompts/actions.lua (XRAY_CATEGORY_ORDER);
 -- the user-facing labels live here with the picker.
@@ -3915,6 +3874,7 @@ end
 local PRESET_KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS, BookSettings.KEY_XRAY_DEPTH }
 BookSettings.XRAY_PRESET_KEYS = PRESET_KEYS
 local TRACK_KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS }
+BookSettings.XRAY_TRACK_KEYS = TRACK_KEYS
 
 -- A book's settings as its folders alone would have them (for the words of a
 -- "Follow folder" row that stands for several keys)
@@ -4037,11 +3997,11 @@ function BookSettings.resolveXrayCarried(doc_settings, features)
     return "categories", nil
 end
 
---- Label for a carried-entries value (nil = the default, in their categories
---- too). Both names say that the carried list itself always stays.
+--- Label for a carried-entries value (nil = the default, in the X-Ray's own
+--- lists too). Both names say that the carried list itself always stays.
 function BookSettings.xrayCarriedLabel(v)
     if v == "list" then return _("Separate list only") end
-    return _("In their categories too")
+    return _("In the lists too")
 end
 
 --- Carried-entries picker: the canonical two-layer spec (For this book /
@@ -4049,7 +4009,7 @@ end
 --- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showXrayCarriedPicker(opts)
     BookSettings.showLayeredPicker({
-        title = _("Entries from other books") .. "\n"
+        title = _("Entries from Other Books") .. "\n"
             .. _("Entries from a group's other books (in a series: the earlier books) that have not appeared in this book yet. They always have their own list. They can also be listed inside the X-Ray's own categories, after this book's entries (the default). This changes the lists only: nothing is sent and no X-Ray is rebuilt."),
         key = BookSettings.KEY_XRAY_CARRIED,
         field = "xray_carried_entries",
@@ -4062,7 +4022,7 @@ function BookSettings.showXrayCarriedPicker(opts)
             return nil
         end,
         options = {
-            { value = "categories", label = _("In their categories too (after this book's entries)") },
+            { value = "categories", label = _("In the lists too (after this book's entries)") },
             { value = "list", label = _("Separate list only") },
         },
         value_label = BookSettings.xrayCarriedLabel,
@@ -4595,176 +4555,6 @@ function BookSettings.showXrayCategoriesPicker(opts)
     UIManager:show(dialog)
 end
 
---- Scope-aware X-Ray marking & lookup pickers (For this book / Global) —
--- consolidation P2 flagship (2026-08-16): the popup's ("Underlined names & cards")
--- tap-cycles became these canonical pickers. One wrapper serves the
--- keys via opts.kind: "enabled" | "density" | "families" | "tap" | "ahead" |
--- "intercept" | "card" | "card_length" | "ahead_card" (B269), and the two
--- that are one value for all books, "card_connections" | "card_names".
--- Defaults mirror resolveXrayMarking (marking ON, tap
--- ON, density "10", families "all", ahead ON, intercept ON, card "footnote").
--- @param opts table: { plugin, ui, document_path, on_close, target_override, kind }
-function BookSettings.showXrayMarkingPicker(opts)
-    opts = opts or {}
-    -- Any write re-syncs the ambient marks so the change shows this page
-    local function commit(plugin)
-        if plugin and plugin.syncXrayMarks then plugin:syncXrayMarks() end
-    end
-    local on_off = {
-        { value = true, label = _("On") },
-        { value = false, label = _("Off") },
-    }
-    local spec
-    if opts.kind == "density" then
-        local options = {}
-        for _idx, v in ipairs({ "all", "first", "10", "25", "once" }) do
-            table.insert(options, { value = v, label = BookSettings.xrayMarkingDensityLabel(v) })
-        end
-        spec = {
-            title = _("How Often to Underline"),
-            key = BookSettings.KEY_XRAY_MARKING_DENSITY,
-            field = "xray_marking_density",
-            global = function(f) return f.xray_marking_density or "10" end,
-            value_label = BookSettings.xrayMarkingDensityLabel,
-            options = options,
-            on_commit = commit,
-        }
-    elseif opts.kind == "families" then
-        local options = {}
-        for _idx, v in ipairs({ "all", "people", "people_places" }) do
-            table.insert(options, { value = v, label = BookSettings.xrayMarkingFamiliesLabel(v) })
-        end
-        spec = {
-            title = _("Names to Underline"),
-            key = BookSettings.KEY_XRAY_MARKING_FAMILIES,
-            field = "xray_marking_families",
-            global = function(f) return f.xray_marking_families or "all" end,
-            value_label = BookSettings.xrayMarkingFamiliesLabel,
-            options = options,
-            on_commit = commit,
-        }
-    elseif opts.kind == "tap" then
-        spec = {
-            title = _("Tap Underlined Names to Open"),
-            key = BookSettings.KEY_XRAY_MARKING_TAP,
-            field = "xray_marking_tap",
-            global = function(f) return f.xray_marking_tap ~= false end,
-            value_label = function(v) return v and _("On") or _("Off") end,
-            options = on_off,
-            on_commit = commit,
-        }
-    elseif opts.kind == "ahead" then
-        -- Names from Later Pages (device round 3: same pattern as the other marking
-        -- keys, not a global-only tap-cycle) — the ahead-checkpoint peek in
-        -- marking, lookup and cards. The intercept/card sites read the resolver
-        -- per call; commit re-syncs the marks index.
-        spec = {
-            title = _("Names from Later Pages"),
-            key = BookSettings.KEY_XRAY_AHEAD,
-            field = "xray_show_ahead_entities",
-            global = function(f) return f.xray_show_ahead_entities ~= false end,
-            value_label = function(v) return v and _("On") or _("Off") end,
-            options = on_off,
-            on_commit = commit,
-        }
-    elseif opts.kind == "intercept" then
-        -- Open X-Ray entry on text selection (round 5, per book): the gate is
-        -- resolved per call at both intercept sites; commit re-gates the
-        -- wrapper installs for the open book.
-        spec = {
-            title = _("Open X-Ray Entry on Text Selection"),
-            key = BookSettings.KEY_XRAY_INTERCEPT,
-            field = "xray_selection_intercept",
-            global = function(f) return f.xray_selection_intercept ~= false end,
-            value_label = function(v) return v and _("On") or _("Off") end,
-            options = on_off,
-            on_commit = function(plugin)
-                if plugin and plugin.syncDictionaryBypass then plugin:syncDictionaryBypass() end
-                if plugin and plugin.syncHighlightBypass then plugin:syncHighlightBypass() end
-            end,
-        }
-    elseif opts.kind == "card" then
-        -- Open entries as (round 5, per book): one three-way value; the global
-        -- side is the landing+style PAIR, written together.
-        spec = {
-            title = _("Open Entries As"),
-            key = BookSettings.KEY_XRAY_CARD,
-            global = function(f)
-                if f.xray_card_landing == false then return "full" end
-                if f.xray_card_style == "popup" then return "popup" end
-                return "footnote"
-            end,
-            set_global = function(f, v)
-                if v == "full" then
-                    f.xray_card_landing = false
-                else
-                    f.xray_card_landing = true
-                    f.xray_card_style = v
-                end
-            end,
-            value_label = BookSettings.xrayCardModeLabel,
-            options = {
-                { value = "footnote", label = _("Footnote panel") },
-                { value = "popup", label = _("Floating popup") },
-                { value = "full", label = _("The entry's page") },
-            },
-        }
-    elseif opts.kind == "card_length" then
-        -- B269: what the card shows for entries at or behind the position
-        spec = {
-            title = _("Card Shows"),
-            key = BookSettings.KEY_XRAY_CARD_LENGTH,
-            field = "xray_card_length",
-            global = function(f) return f.xray_card_length == "full" and "full" or "sentence" end,
-            value_label = BookSettings.xrayCardLengthLabel,
-            options = {
-                { value = "sentence", label = _("First sentence") },
-                { value = "full", label = _("Whole entry") },
-            },
-        }
-    elseif opts.kind == "card_connections" or opts.kind == "card_names" then
-        -- No key: one value for all books
-        local names = opts.kind == "card_names"
-        local field, shipped = names and "xray_card_names" or "xray_card_connections", names and "full" or "always"
-        local options = {}
-        for _idx, v in ipairs({ "always", "full", "never" }) do
-            table.insert(options, { value = v, label = BookSettings.xrayCardLineLabel(v) })
-        end
-        spec = {
-            title = names and _("Other Names on the Card") or _("Connections on the Card"),
-            field = field,
-            global = function(f) return f[field] or shipped end,
-            value_label = BookSettings.xrayCardLineLabel,
-            options = options,
-        }
-    elseif opts.kind == "ahead_card" then
-        -- B269: the card for UPCOMING entities (the ahead peek); name-only by
-        -- default so an alias-folded identity never reveals on sight
-        spec = {
-            title = _("Cards for Later Names"),
-            key = BookSettings.KEY_XRAY_AHEAD_CARD,
-            field = "xray_ahead_card",
-            global = function(f) return f.xray_ahead_card == "entry" and "entry" or "name" end,
-            value_label = BookSettings.xrayAheadCardLabel,
-            options = {
-                { value = "name", label = _("Name only, tap to show") },
-                { value = "entry", label = _("First sentence right away") },
-            },
-        }
-    else -- "enabled"
-        spec = {
-            title = _("Underline Names"),
-            key = BookSettings.KEY_XRAY_MARKING,
-            field = "xray_marking",
-            global = function(f) return f.xray_marking ~= false end,
-            value_label = function(v) return v and _("On") or _("Off") end,
-            options = on_off,
-            on_commit = commit,
-        }
-    end
-    BookSettings.showLayeredPicker(spec, opts)
-end
-
 --- Per-book "Book Settings" — a dedicated per-book configuration screen. Every row is
 -- about THIS book; the pickers it opens have a For-this-book/Global toggle and open on
 -- the book's tab, and most settings offer "Follow global" plus per-book overrides. Compact rows that open small sub-pickers, so the screen scales
@@ -4879,7 +4669,7 @@ function BookSettings.show(opts)
     -- The spoiler picker carries the same note lines itself.
     addButton({ text = BookSettings.spoilerRowText(doc_settings, features),
         callback = function() sharedPicker(BookSettings.showSpoilerFree) end })
-    -- (Automatic X-Ray + X-Ray updates moved to the X-Ray sub-screen —
+    -- (Automatic X-Ray and X-Ray Shows stand in X-Ray Settings —
     -- consolidation P3 / Q1b, 2026-08-16.)
     -- Book groups (item 46): membership lives in the groups store, not a
     -- sidecar key — never counts toward "(N customized)"
@@ -5143,14 +4933,13 @@ function BookSettings.showChatBehaviorConfig(opts)
     UIManager:show(dialog)
 end
 
---- The picker of a book's "X-Ray updates": which built version the X-Ray
+--- The picker of a book's "X-Ray Shows": which built version the X-Ray
 --- shows as checkpoints are built, the newest or the one at the reader's
 --- place (the promotion hold as a first-class pick: mechanical only, prompts
 --- and build cadence untouched; book-only by design, the "default" row is its
---- reset). ONE picker for Book Settings' X-Ray screen and the X-Ray Settings
---- panel.
+--- reset).
 --- @param opts table { plugin, ui, document_path (or doc_settings),
----   on_close = after a pick, Cancel or a tap outside }
+---   on_close = after a pick, Close or a tap outside }
 function BookSettings.showXrayUpdatesPicker(opts)
     opts = opts or {}
     local plugin = opts.plugin
@@ -5178,28 +4967,28 @@ function BookSettings.showXrayUpdatesPicker(opts)
         UIManager:close(picker)
         done()
     end
-    -- ONE line under the title: under spoiler protection, that updates follow
+    -- ONE line under the title: under spoiler protection, that the X-Ray follows
     -- the position regardless (the research labelling rule applied here too;
-    -- the stored pick stays editable); otherwise what Newest first does. The
+    -- the stored pick stays editable); otherwise what the newest version means. The
     -- rows stay short: KOReader draws a row wider than the popup in a
     -- smaller font than its neighbours.
-    local xr_title = _("X-Ray updates (this book)") .. "\n"
+    local xr_title = _("X-Ray Shows (this book)") .. "\n"
     if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
         xr_title = xr_title
-            .. _("Spoiler protection is on: updates follow your position regardless of this pick.")
+            .. _("Spoiler protection is on: the X-Ray follows your position regardless of this pick.")
     elseif by_install then
-        xr_title = xr_title .. _("They follow your position since you switched to an earlier version, until you build a new one.")
+        xr_title = xr_title .. _("It follows your position since you switched to an earlier version, until you build a new one.")
     else
-        xr_title = xr_title .. _("Newest first shows each checkpoint as soon as it is built.")
+        xr_title = xr_title .. _("The newest version: each checkpoint shows as soon as it is built.")
     end
     picker = ButtonDialog:new{
         title = xr_title,
         buttons = {
-            {{ text = dot(not hold) .. _("Newest first (default)"),
+            {{ text = dot(not hold) .. _("The newest version (default)"),
                 callback = function() pickHold(false) end }},
-            {{ text = dot(hold) .. _("Follow my position"),
+            {{ text = dot(hold) .. _("Up to my position"),
                 callback = function() pickHold(true) end }},
-            {{ text = _("Cancel"), id = "close",
+            {{ text = _("Close"), id = "close",
                 callback = function()
                     UIManager:close(picker)
                     done()
@@ -5211,366 +5000,11 @@ function BookSettings.showXrayUpdatesPicker(opts)
     return picker
 end
 
---- Per-book X-RAY dials — a sub-screen of Book Settings (consolidation P3,
--- 2026-08-16): the Automatic X-Ray tri-state and the promotion hold move here
--- from the root screen (Q1b), and the previously popup-only keys (coverage
--- goal, checkpoint spacing, the 4 marking overrides) get first-class rows — no
--- per-book X-Ray key is reachable only through an X-Ray popup anymore. Marking
--- rows open the canonical two-layer pickers (P2); goal and promotion are
--- book-only by design (no global sibling exists). Spacing/goal edits only
--- shape rungs planned from now on — plans start at the ladder top.
+--- A book's X-Ray settings, from Book Settings: the one window there is for them
+--- (koassistant/books/xray_settings.lua).
 -- @param opts table: { plugin, ui, document_path, on_close }
 function BookSettings.showXrayConfig(opts)
-    opts = opts or {}
-    local plugin = opts.plugin
-    local ui = opts.ui
-    local on_close = opts.on_close
-
-    local doc_settings = resolveDocSettings(ui, opts.document_path)
-    if not doc_settings then return end
-
-    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
-
-    local dialog
-    local function closeDialog()
-        if dialog then UIManager:close(dialog); dialog = nil end
-    end
-    local function reopen()
-        closeDialog()
-        BookSettings.showXrayConfig(opts)
-    end
-    local function syncConfig()
-        if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-    end
-    local function dot(active) return active and "● " or "○ " end
-    -- P4: follow-global rows carry the effective global value
-    local function boolLabel(v, global_on)
-        if v == true then return _("On")
-        elseif v == false then return _("Off") end
-        return T(_("Follow global (%1)"), global_on and _("On") or _("Off"))
-    end
-    local function pctLabel(s)
-        if plugin and plugin._xraySpacingPctLabel then return plugin:_xraySpacingPctLabel(s) end
-        local pct = (tonumber(s) or 0) * 100
-        return pct % 1 == 0 and tostring(math.floor(pct)) or string.format("%.1f", pct)
-    end
-
-    -- The reader instance's document, ONLY when it is this book — the section
-    -- picker and the page-count-derived spacing recommendation must never read
-    -- another open book (Book Settings can target any book from hub surfaces).
-    local book_file = opts.document_path or (ui and ui.document and ui.document.file)
-    local open_here = (ui and ui.document and ui.document.file and book_file
-        and require("koassistant.storage.doc_settings").samePath(ui.document.file, book_file)) or false
-
-    -- Canonical marking pickers (P2), opened on the book tab; back here on close.
-    local function markingPicker(kind)
-        closeDialog()
-        BookSettings.showXrayMarkingPicker({
-            plugin = plugin, ui = ui, document_path = opts.document_path,
-            kind = kind, target_override = "book",
-            on_close = function() BookSettings.showXrayConfig(opts) end,
-        })
-    end
-
-    local buttons = {}
-
-    -- Tri-state Automatic X-Ray (§7 P1): On = create + update + promotion for
-    -- this book, standalone — no global master required.
-    table.insert(buttons, {{ text = T(_("Automatic X-Ray: %1"),
-            BookSettings.xrayAutoLabel(doc_settings, features)),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayAutoPicker({
-                plugin = plugin, ui = ui, document_path = opts.document_path,
-                on_change = function()
-                    syncConfig()
-                    -- Refresh the page-turn pre-filter so the change takes effect this session
-                    if plugin and plugin._refreshXrayAutoState then plugin:_refreshXrayAutoState() end
-                    reopen()
-                end,
-                on_cancel = reopen,
-            })
-        end }})
-
-    -- §5 (51g): the promotion hold as a first-class pick — before this row it
-    -- was only ever set as a side effect of an install choice, which the device
-    -- round found mysterious. The value's words and the picker are the ones the
-    -- X-Ray Settings panel shows (xrayUpdatesLabel, showXrayUpdatesPicker).
-    table.insert(buttons, {{ text = T(_("X-Ray updates: %1"),
-            BookSettings.xrayUpdatesLabel(doc_settings, features)),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayUpdatesPicker({
-                plugin = plugin, ui = ui, document_path = opts.document_path,
-                on_close = function() BookSettings.showXrayConfig(opts) end,
-            })
-        end }})
-
-    -- Coverage goal (creation-chooser rounds 21/23: a BOOK property bounding
-    -- the auto scheduler; target picks in the create/extend form store it,
-    -- whole-book picks clear it). First-class row so the bound is visible and
-    -- clearable without opening the form; picking a NEW section target needs
-    -- this book open (TOC).
-    local goal = tonumber(doc_settings:readSetting(BookSettings.KEY_XRAY_GOAL))
-    if goal and (goal <= 0.01 or goal >= 0.995) then goal = nil end
-    -- "Build up to" (P5 rename, maintainer found "Coverage goal" opaque): the
-    -- row is the bound on automatic building, so say exactly that.
-    table.insert(buttons, {{ text = T(_("Build up to: %1"),
-            goal and T(_("%1%"), math.floor(goal * 100 + 0.5)) or _("Whole book")),
-        callback = function()
-            closeDialog()
-            local picker
-            local function setGoal(val)
-                doc_settings:saveSetting(BookSettings.KEY_XRAY_GOAL, val)
-                doc_settings:flush()
-                syncConfig()
-                if picker then UIManager:close(picker) end
-                BookSettings.showXrayConfig(opts)
-            end
-            local rows = {
-                {{ text = dot(goal == nil) .. _("Whole book (default)"),
-                    callback = function() setGoal(nil) end }},
-            }
-            if open_here and plugin and plugin._showSectionPicker then
-                local by_heading = #require("koassistant.request.context_extractor").contents(ui) > 0
-                local now = goal and math.floor(goal * 100 + 0.5)
-                rows[#rows + 1] = {{ text = dot(goal ~= nil)
-                        .. (by_heading
-                            and (now and T(_("To the end of a section… (now %1%)"), now) or _("To the end of a section…"))
-                            or (now and T(_("Up to a page… (now %1%)"), now) or _("Up to a page…"))),
-                    callback = function()
-                        UIManager:close(picker); picker = nil
-                        plugin:_showSectionPicker(nil, {
-                            title = _("Build the X-Ray up to the end of…"),
-                            end_only = true,
-                            on_cancel = function() BookSettings.showXrayConfig(opts) end,
-                            on_select = function(entry)
-                                -- Same ratio math as the create/extend form's target pick
-                                -- (a flow position: hidden pages do not count, B335)
-                                local ratio = require("koassistant.request.context_extractor").flowFraction(
-                                    ui.document, entry.end_page or 0)
-                                if ratio >= 1.0 - 0.005 then
-                                    setGoal(nil)  -- end of the book = whole book
-                                elseif ratio > 0.01 then
-                                    setGoal(ratio)
-                                else
-                                    BookSettings.showXrayConfig(opts)
-                                end
-                            end,
-                        })
-                    end }}
-            end
-            rows[#rows + 1] = {{ text = _("Cancel"), id = "close",
-                callback = function() UIManager:close(picker); BookSettings.showXrayConfig(opts) end }}
-            local title = _("Build the X-Ray up to (this book)") .. "\n"
-                .. _("The limit for automatic building: checkpoints stop here until you raise it. A section you pick as the end when you build or update the X-Ray is kept here. Whole book = no limit.")
-            if not open_here then
-                title = title .. "\n" .. _("Open the book to pick a section.")
-            end
-            picker = ButtonDialog:new{ title = title, buttons = rows,
-                tap_close_callback = function() BookSettings.showXrayConfig(opts) end }
-            UIManager:show(picker)
-        end }})
-
-    -- Preset for NEW X-Rays (B383): one tap for the three dials below it
-    local preset_now, preset_own = BookSettings.resolveXrayPreset(doc_settings, features)
-    table.insert(buttons, {{ text = T(_("New X-Ray preset: %1"),
-            preset_own
-                and (BookSettings.followGroupLabel(doc_settings, PRESET_KEYS,
-                        BookSettings.xrayPresetLabel(preset_now)) or BookSettings.xrayPresetLabel(preset_now))
-                or T(_("Follow global (%1)"), BookSettings.xrayPresetLabel(preset_now))),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayPresetPicker({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                target_override = "book",
-                on_close = function()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-            })
-        end }})
-
-    -- The shape of NEW X-Rays (B337c) follows the text's Type: a second door to it
-    table.insert(buttons, {{ text = T(_("New X-Ray type: %1"),
-            BookSettings.xrayTypeRowLabel(doc_settings, features)),
-        callback = function()
-            closeDialog()
-            BookSettings.showTypePicker({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                target_override = "book",
-                on_close = function()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-            })
-        end }})
-
-    -- Depth for NEW X-Rays (depth axis 2026-08-25): same shape as categories.
-    local depth_val, depth_layer = BookSettings.resolveXrayDepth(doc_settings, features)
-    table.insert(buttons, {{ text = T(_("New X-Ray depth: %1"),
-            depth_layer == "book"
-                and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_DEPTH,
-                        BookSettings.xrayDepthLabel(depth_val)) or BookSettings.xrayDepthLabel(depth_val))
-                or T(_("Follow global (%1)"), BookSettings.xrayDepthLabel(depth_val))),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayDepthPicker({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                target_override = "book",
-                on_close = function()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-            })
-        end }})
-
-    -- Categories for NEW X-Rays (presets v0.21): the sticky per-book pick the
-    -- create/rebuild paths read (book > global default > full). First-class
-    -- here so closed books can set it before their first build (the creation
-    -- chooser's button needs the form).
-    local cat_sel, cat_layer = BookSettings.resolveXrayCategories(doc_settings, features)
-    -- A button's label: three categories or more are counted, so the row
-    -- stays one line (the picker it opens lists them)
-    local track_label = BookSettings.xrayTrackLabel(cat_sel,
-        (BookSettings.resolveXrayStatus(doc_settings, features)), true)
-    table.insert(buttons, {{ text = T(_("New X-Ray categories: %1"),
-            cat_layer == "book"
-                and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_CATEGORIES,
-                        track_label) or track_label)
-                or T(_("Follow global (%1)"), track_label)),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayCategoriesPicker({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                on_close = function()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-            })
-        end }})
-
-    -- The reader's own instructions for the X-Ray (B979): read by every build and
-    -- every update, so unlike the rows above it is no matter of new ones alone
-    table.insert(buttons, {{ text = T(_("X-Ray instructions: %1"),
-            BookSettings.xrayInstructionsRowLabel(doc_settings)),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayInstructions({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                on_close = function() BookSettings.showXrayConfig(opts) end,
-            })
-        end }})
-
-    -- Carried entries (#116, B393): where the entries carried from the
-    -- group's other books are listed. Same shape as depth.
-    local carried_val, carried_layer = BookSettings.resolveXrayCarried(doc_settings, features)
-    table.insert(buttons, {{ text = T(_("Entries from other books: %1"),
-            carried_layer == "book"
-                and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_CARRIED,
-                        BookSettings.xrayCarriedLabel(carried_val)) or BookSettings.xrayCarriedLabel(carried_val))
-                or T(_("Follow global (%1)"), BookSettings.xrayCarriedLabel(carried_val))),
-        callback = function()
-            closeDialog()
-            BookSettings.showXrayCarriedPicker({
-                ui = ui, document_path = opts.document_path, plugin = plugin,
-                target_override = "book",
-                on_close = function()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-            })
-        end }})
-
-    -- Checkpoint spacing (spacing slice): the sticky per-book override, edited
-    -- through the shared picker. The recommendation falls back to the formula
-    -- default when this book isn't the open one (the picker has no page count to
-    -- size from).
-    local sp_override = BookSettings.xraySpacingOverride(doc_settings)
-    table.insert(buttons, {{ text = T(_("Checkpoint spacing: %1"),
-            sp_override and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_SPACING,
-                    T(_("every %1%"), pctLabel(sp_override))) or T(_("every %1%"), pctLabel(sp_override)))
-                or _("Recommended")),
-        callback = function()
-            if not (plugin and plugin._showXraySpacingPicker) then return end
-            closeDialog()
-            plugin:_showXraySpacingPicker{
-                ds = doc_settings,
-                path = opts.document_path or (ui and ui.document and ui.document.file),
-                title = _("Checkpoint spacing for this book:"),
-                on_pick = function(val)
-                    doc_settings:saveSetting(BookSettings.KEY_XRAY_SPACING, val)
-                    doc_settings:flush()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-                on_back = function() BookSettings.showXrayConfig(opts) end,
-            }
-        end }})
-
-    -- Marking overrides (P2 canonical pickers — the same four the X-Ray
-    -- popup's "Underlined names & cards" shortcut opens, homed here)
-    local b_marking = doc_settings:readSetting(BookSettings.KEY_XRAY_MARKING)
-    local b_density = doc_settings:readSetting(BookSettings.KEY_XRAY_MARKING_DENSITY)
-    local b_families = doc_settings:readSetting(BookSettings.KEY_XRAY_MARKING_FAMILIES)
-    local b_tap = doc_settings:readSetting(BookSettings.KEY_XRAY_MARKING_TAP)
-    table.insert(buttons, {{ text = T(_("Underline names: %1"),
-            boolLabel(b_marking, features.xray_marking ~= false)),
-        callback = function() markingPicker("enabled") end }})
-    table.insert(buttons, {{ text = T(_("How often to underline: %1"),
-            b_density and BookSettings.xrayMarkingDensityLabel(b_density)
-                or T(_("Follow global (%1)"),
-                    BookSettings.xrayMarkingDensityLabel(features.xray_marking_density or "10"))),
-        callback = function() markingPicker("density") end }})
-    table.insert(buttons, {{ text = T(_("Names to underline: %1"),
-            b_families and BookSettings.xrayMarkingFamiliesLabel(b_families)
-                or T(_("Follow global (%1)"),
-                    BookSettings.xrayMarkingFamiliesLabel(features.xray_marking_families or "all"))),
-        callback = function() markingPicker("families") end }})
-    table.insert(buttons, {{ text = T(_("Tap underlined names to open: %1"),
-            boolLabel(b_tap, features.xray_marking_tap ~= false)),
-        callback = function() markingPicker("tap") end }})
-    -- Round 3 (maintainer: "why are they not the same pattern"): Upcoming
-    -- Entities rides the canonical two-layer picker like its marking siblings
-    local b_ahead = doc_settings:readSetting(BookSettings.KEY_XRAY_AHEAD)
-    table.insert(buttons, {{ text = T(_("Names from later pages: %1"),
-            boolLabel(b_ahead, features.xray_show_ahead_entities ~= false)),
-        callback = function() markingPicker("ahead") end }})
-    -- B269: the two card-content dials
-    local b_acard = doc_settings:readSetting(BookSettings.KEY_XRAY_AHEAD_CARD)
-    table.insert(buttons, {{ text = T(_("Cards for later names: %1"),
-            b_acard and BookSettings.xrayAheadCardLabel(b_acard)
-                or T(_("Follow global (%1)"),
-                    BookSettings.xrayAheadCardLabel(features.xray_ahead_card))),
-        callback = function() markingPicker("ahead_card") end }})
-    local b_len = doc_settings:readSetting(BookSettings.KEY_XRAY_CARD_LENGTH)
-    table.insert(buttons, {{ text = T(_("Card shows: %1"),
-            b_len and BookSettings.xrayCardLengthLabel(b_len)
-                or T(_("Follow global (%1)"),
-                    BookSettings.xrayCardLengthLabel(features.xray_card_length))),
-        callback = function() markingPicker("card_length") end }})
-    -- Round 5 (maintainer: "yes per book"): the two lookup-side settings too
-    local b_int = doc_settings:readSetting(BookSettings.KEY_XRAY_INTERCEPT)
-    table.insert(buttons, {{ text = T(_("Open X-Ray entry on text selection: %1"),
-            boolLabel(b_int, features.xray_selection_intercept ~= false)),
-        callback = function() markingPicker("intercept") end }})
-    local b_card = doc_settings:readSetting(BookSettings.KEY_XRAY_CARD)
-    local g_card = BookSettings.xrayCardModeLabel(
-        features.xray_card_landing == false and "full"
-        or features.xray_card_style == "popup" and "popup" or "footnote")
-    table.insert(buttons, {{ text = T(_("Open entries as: %1"),
-            b_card and BookSettings.xrayCardModeLabel(b_card)
-                or T(_("Follow global (%1)"), g_card)),
-        callback = function() markingPicker("card") end }})
-
-    table.insert(buttons, {{ text = _("Close"), id = "close", callback = function()
-        closeDialog()
-        if on_close then on_close() end
-    end }})
-
-    dialog = ButtonDialog:new{ title = _("X-Ray (this book)"), buttons = buttons,
-        tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
-    UIManager:show(dialog)
+    opts.plugin:showFeaturePanel("xray_settings_menu", { file = opts.document_path, on_close = opts.on_close })
 end
 
 --- The word for a gates state ("allow" | "ask" | "never"), one copy for every

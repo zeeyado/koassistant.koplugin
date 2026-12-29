@@ -9853,19 +9853,13 @@ function XrayBrowser:showOptions()
         -- only when there are any; the picker's book tab also offers the
         -- group's value when the group sets one.
         if #self:_dormantRows() > 0 then
-            local BookSettings = require("koassistant.books.book_settings")
+            local row = require("koassistant.books.xray_settings").row(self.metadata.plugin,
+                "xray_carried_entries_picker", self.metadata.book_file)
             table.insert(page_rows, {{
-                text = T(_("Entries from other books: %1…"), BookSettings.xrayCarriedLabel(
-                    self:_carriedInCategories() and "categories" or "list")),
-                align = "left",
+                text = row.text, align = "left",
                 callback = function()
                     closeOptions()
-                    BookSettings.showXrayCarriedPicker({
-                        plugin = self_ref.metadata.plugin, ui = self_ref.ui,
-                        document_path = self_ref.metadata.book_file,
-                        target_override = "book",
-                        on_close = function() self_ref:_repaintCarried() end,
-                    })
+                    row.pick({ target_override = "book", on_close = function() self_ref:_repaintCarried() end })
                 end,
             }})
         end

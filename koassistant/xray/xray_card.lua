@@ -1305,17 +1305,9 @@ end
 local function cardMenu(hit, opts, c)
     return { title = c.name, settings = function(again)
         if c.parts or hit.far or not opts.plugin then return {} end
-        local BookSettings = require("koassistant.books.book_settings")
-        local ahead = hit.source == "ahead"
-        return { { {
-            text = (ahead and T(_("Cards for Later Names: %1"), BookSettings.xrayAheadCardLabel(opts.ahead_card))
-                or T(_("Card Shows: %1"), BookSettings.xrayCardLengthLabel(opts.card_length))) .. " ▾",
-            callback = function()
-                BookSettings.showXrayMarkingPicker({ plugin = opts.plugin, ui = opts.ui,
-                    document_path = opts.document_path, kind = ahead and "ahead_card" or "card_length",
-                    on_pick = again })
-            end,
-        } } }
+        local row = require("koassistant.books.xray_settings").row(opts.plugin,
+            hit.source == "ahead" and "upcoming_entities" or "xray_card_length", opts.document_path)
+        return { { { text = row.text, callback = function() row.pick({ on_pick = again }) end } } }
     end }
 end
 

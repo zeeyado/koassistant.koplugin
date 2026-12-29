@@ -2085,7 +2085,7 @@ TestRunner:test("More…: what the page does not show; the page's settings are i
         local names = {}
         for i, row in ipairs(gear) do names[i] = row[1].text end
         TestRunner:assertEqual(table.concat(names, " | "),
-            "X-Ray Settings… | Entry Page Buttons… | Entry Page Connections: One Button ▾")
+            "X-Ray Settings… | Entry Page Buttons… | Entry Page Connections: One button ▾")
         -- the list of buttons, closed with nothing changed: the page stays
         gear[2][1].callback()
         TestRunner:assertEqual(closed, 1, "the menu closed first")

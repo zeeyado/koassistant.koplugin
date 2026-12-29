@@ -385,7 +385,7 @@ local function settingsRow(plugin, action, opts, win)
     end
     return { { text = SETTINGS[id], callback = function()
         win.close()
-        if #QuickPanel.groups(plugin, id) > 0 then
+        if QuickPanel.has(plugin, id) then
             plugin:showFeaturePanel(id, { file = opts.book_file, on_close = win.redraw, back = win.redraw })
         else
             plugin:onKOAssistantSettings(id, win.redraw)

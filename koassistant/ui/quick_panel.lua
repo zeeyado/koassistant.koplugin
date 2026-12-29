@@ -8,7 +8,8 @@ screen's name, with QuickPanel.show.
 
 WHICH rows is the screen's own word: `quick` in koassistant/ui/settings_order.lua
 names them, in their groups (a double line between two groups) and their order.
-Everything else on the screen is one tap away (All Settings…). A panel stays
+Everything else on the screen is one tap away (All Settings…). A page with a
+`window` there has a window of its own in the panel's place (X-Ray). A panel stays
 short: what is changed often, never what is set once (the first panels showed
 every row of their screen; the maintainer, 2026-12-01: "too many options and
 they are a bit mixed").
@@ -391,6 +392,12 @@ function QuickPanel.rows(plugin, screen_id, win, own)
     return rows
 end
 
+--- Whether a Settings page has a short panel to open.
+function QuickPanel.has(plugin, screen_id)
+    local screen = require("koassistant.ui.settings_schema"):getItemById(screen_id)
+    return screen ~= nil and (screen.window ~= nil or #(QuickPanel.groups(plugin, screen_id) or {}) > 0)
+end
+
 --- Show a screen's panel, under the screen's own name.
 -- @param opts table|nil
 --   about        one sentence under the name: what the feature is
@@ -398,12 +405,14 @@ end
 --   on_settings()  All Settings… was tapped: the Settings screen opens next
 --   back()       that screen was closed
 --   rows(redraw, close)  the caller's own rows (QuickPanel.rows, `own`)
+--   file         the book it is opened for, for a page with a window of its own
 -- @return table|nil the dialog, shown
 function QuickPanel.show(plugin, screen_id, opts)
     opts = opts or {}
     local schema = require("koassistant.ui.settings_schema")
     local screen = schema:getItemById(screen_id)
     if not (screen and type(screen.items) == "table") then return nil end
+    if screen.window then return require(screen.window).show(plugin, opts) end
     return require("koassistant.ui.hold_window").show{
         plugin = plugin,
         name = schema.nameOf(screen, plugin),

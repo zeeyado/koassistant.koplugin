@@ -991,10 +991,10 @@ TestRunner:test("the card's two small lines: one value for all books, each with 
     local function two(features)
         local m = BookSettings.resolveXrayMarking(makeDocSettings({}), features)
         TestRunner:assertEqual(m.has_override, false, "no book has its own")
-        return BookSettings.xrayCardLineLabel(m.card_connections) .. ", " .. BookSettings.xrayCardLineLabel(m.card_names)
+        return m.card_connections .. ", " .. m.card_names
     end
-    TestRunner:assertEqual(two({}), "Always, With the whole entry")
-    TestRunner:assertEqual(two({ xray_card_connections = "never", xray_card_names = "always" }), "Never, Always")
+    TestRunner:assertEqual(two({}), "always, full")
+    TestRunner:assertEqual(two({ xray_card_connections = "never", xray_card_names = "always" }), "never, always")
 end)
 
 TestRunner:test("ahead (Names from Later Pages): default ON, tri-state book layer beats global", function()
@@ -1621,8 +1621,8 @@ TestRunner:test("xrayCheckpointNote: the creation form's sentence follows the in
     TestRunner:assertEqual(book_case, "newest", "research stands protection down for the installs too")
     text, case = BookSettings.xrayCheckpointNote(
         fakeDocSettings({ koassistant_book_xray_promotion = "position" }), { spoiler_free_chat = false })
-    TestRunner:assertEqual(case, "held", "protection off with X-Ray updates on Follow my position")
-    TestRunner:assertEqual(text:find("follow your position", 1, true) ~= nil, true, "which the sentence names")
+    TestRunner:assertEqual(case, "held", "protection off, X-Ray Shows on Up to my position")
+    TestRunner:assertEqual(text:find("follows your position", 1, true) ~= nil, true, "which the sentence names")
     -- an older version installed by hand holds the X-Ray back only until the build this form starts
     local _held, by_install = BookSettings.xrayCheckpointNote(
         fakeDocSettings({ koassistant_book_xray_promotion = "installed" }), { spoiler_free_chat = false })
@@ -1922,9 +1922,9 @@ TestRunner:test("nothing set = in their categories; global and book picks; junk 
     v, layer = BookSettings.resolveXrayCarried(nil, { xray_carried_entries = "categories" })
     TestRunner:assertEqual(v, "categories", "nil doc settings still honours the global")
     -- Both names say the carried list itself stays
-    TestRunner:assertEqual(BookSettings.xrayCarriedLabel("categories"), "In their categories too", "label")
+    TestRunner:assertEqual(BookSettings.xrayCarriedLabel("categories"), "In the lists too", "label")
     TestRunner:assertEqual(BookSettings.xrayCarriedLabel("list"), "Separate list only", "label")
-    TestRunner:assertEqual(BookSettings.xrayCarriedLabel(nil), "In their categories too", "nothing set reads as the default")
+    TestRunner:assertEqual(BookSettings.xrayCarriedLabel(nil), "In the lists too", "nothing set reads as the default")
 end)
 TestRunner:test("the key is a per-book key and a group key", function()
     local have = {}
@@ -2054,21 +2054,21 @@ TestRunner:test("a page-based book: the open one by its document, another one by
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("X-Ray updates: the row says what holds now, and one picker keeps the pick (B942)", function()
+TestRunner:test("X-Ray Shows: the row says what holds now, and one picker keeps the pick (B942)", function()
     local HOLD = BookSettings.KEY_XRAY_PROMOTION
     -- the row's value: the pick, or who decides in its place
     local off = { spoiler_free_chat = false }
-    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), off), "Newest first")
-    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ [HOLD] = "position" }), off), "Follow my position")
-    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), {}), "Follow my position (protected)",
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), off), "The newest version")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ [HOLD] = "position" }), off), "Up to my position")
+    TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({}), {}), "Up to my position (protected)",
         "protection is on unless switched off: it decides, and the row says so")
     TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ [HOLD] = "position" }), {}),
-        "Follow my position (protected)")
+        "Up to my position (protected)")
     TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ koassistant_book_spoiler_free = false }), {}),
-        "Newest first", "the book's own Off: the pick shows again")
+        "The newest version", "the book's own Off: the pick shows again")
     TestRunner:assertEqual(BookSettings.xrayUpdatesLabel(presetDs({ koassistant_book_research_mode = true }), {}),
-        "Newest first", "research mode stands protection down")
-    -- the picker: one for Book Settings' X-Ray screen and the X-Ray Settings panel
+        "The newest version", "research mode stands protection down")
+    -- the picker
     local BD = package.loaded["ui/widget/buttondialog"]
     local orig_new = BD.new
     BD.new = function(_self, o) return o end
@@ -2082,34 +2082,34 @@ TestRunner:test("X-Ray updates: the row says what holds now, and one picker keep
         end
         local picker = open()
         TestRunner:assertEqual(picker.title,
-            "X-Ray updates (this book)\nNewest first shows each checkpoint as soon as it is built.",
+            "X-Ray Shows (this book)\nThe newest version: each checkpoint shows as soon as it is built.",
             "one line under the title, about the default; none about protection while it is off")
-        TestRunner:assertEqual(picker.buttons[1][1].text, "\u{25CF} Newest first (default)")
+        TestRunner:assertEqual(picker.buttons[1][1].text, "\u{25CF} The newest version (default)")
         -- a row wider than the popup is drawn in a smaller font than its
         -- neighbours: every row stays short (letters counted, not bytes)
         for _idx, row in ipairs(picker.buttons) do
             local letters = select(2, row[1].text:gsub("[^\128-\191]", ""))
             presetTrue(letters <= 32, row[1].text .. " (" .. letters .. " letters)")
         end
-        tapRow(picker, "Follow my position")
+        tapRow(picker, "Up to my position")
         TestRunner:assertEqual(ds._data[HOLD], "position", "the pick is the book's")
         TestRunner:assertEqual(closed, 1, "a pick tells the screen that opened the picker")
         TestRunner:assertEqual(promoted, 1, "and an open book's X-Ray takes it now")
         picker = open()
-        presetTrue(picker.buttons[2][1].text:find("\u{25CF} Follow my position", 1, true) ~= nil,
+        presetTrue(picker.buttons[2][1].text:find("\u{25CF} Up to my position", 1, true) ~= nil,
             picker.buttons[2][1].text)
-        tapRow(picker, "Cancel")
-        TestRunner:assertEqual(closed, 2, "Cancel goes back too")
+        tapRow(picker, "Close")
+        TestRunner:assertEqual(closed, 2, "Close goes back too")
         picker.tap_close_callback()
         TestRunner:assertEqual(closed, 3, "and so does a tap outside")
         TestRunner:assertEqual(ds._data[HOLD], "position", "neither changes the pick")
-        tapRow(open(), "Newest first")
+        tapRow(open(), "The newest version")
         TestRunner:assertEqual(ds._data[HOLD], nil, "the default is no stored value")
         TestRunner:assertEqual(ds.deleted[#ds.deleted], HOLD)
         -- under protection the title says that the pick waits
         picker = BookSettings.showXrayUpdatesPicker({ doc_settings = ds, plugin = presetPlugin({}) })
-        TestRunner:assertEqual(picker.title, "X-Ray updates (this book)\n"
-            .. "Spoiler protection is on: updates follow your position regardless of this pick.",
+        TestRunner:assertEqual(picker.title, "X-Ray Shows (this book)\n"
+            .. "Spoiler protection is on: the X-Ray follows your position regardless of this pick.",
             "still one line under the title: what the pick does waits while protection decides")
     end)
     BD.new = orig_new

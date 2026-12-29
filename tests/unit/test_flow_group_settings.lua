@@ -192,7 +192,7 @@ TestRunner:test("on the X-Ray sub-screen too: one screen after Apply, and Back l
     ui:tap(rowStarting(screens()[1], "X-Ray"), screens()[1])
     TestRunner:assertEqual(#screens(), 1, "the sub-screen replaces the main one")
     TestRunner:assertTrue(screens()[1].title:find("X-Ray settings of the group", 1, true) ~= nil, "it is the X-Ray one")
-    ui:tap(rowStarting(screens()[1], "New X-Ray depth: "), screens()[1])
+    ui:tap(rowStarting(screens()[1], "Depth: "), screens()[1])
     runTicks()
     answer("Apply")
     TestRunner:assertEqual(#screens(), 1, "after Apply there is ONE screen")
@@ -212,7 +212,7 @@ TestRunner:test("the checkpoint spacing's own picker: one screen after Apply", f
             _showXraySpacingPicker = function(_self, o) spacing_opts = o end,
         },
         on_close = function() closes = closes + 1 end }
-    ui:tap(rowStarting(screens()[1], "Checkpoint spacing: "), screens()[1])
+    ui:tap(rowStarting(screens()[1], "Checkpoint Spacing: "), screens()[1])
     TestRunner:assertEqual(#screens(), 0, "the screen is closed while its picker is open")
     spacing_opts.on_pick(10)
     TestRunner:assertEqual(#screens(), 1, "a pick shows the screen again")
