@@ -327,7 +327,7 @@ Dictionary and translate windows handle right-to-left (RTL) languages specially.
 - **Bidirectional alignment:** entries with right-to-left content are aligned correctly, and mixed content (an Arabic headword with an English pronunciation guide) reads in the right order.
 - **Phonetic transcriptions** are anchored to display correctly beside right-to-left headwords.
 
-A word or a sentence taken from a PDF in one of these languages, arrives as it is printed, though KOReader alone often gets its letters or words in the wrong order: [Arabic and RTL text in PDFs](Languages#arabic-and-rtl-text-in-pdfs).
+A word or a sentence taken from a PDF in one of these languages arrives as it is printed, though KOReader alone often gets its letters or words in the wrong order: [Arabic and RTL text in PDFs](Languages#arabic-and-rtl-text-in-pdfs).
 
 See [Chat Windows](Chat-Windows#markdown-and-plain-text) and [Languages](Languages#right-to-left-scripts). Fonts that do not render at all: [Troubleshooting](Troubleshooting#font-issues-with-arabic-and-other-right-to-left-scripts).
 

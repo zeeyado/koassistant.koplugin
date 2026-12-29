@@ -356,7 +356,7 @@ local SettingsSchema = {
                                 { value = true, label = _("Markdown") },
                                 { value = false, label = _("Plain Text") },
                             },
-                            help_text = _("Markdown renders formatting, lays every paragraph out in its own direction and draws each script in its own face: Arabic and Persian in the right-to-left font, Hebrew and Devanagari in KOReader's interface faces, emoji with the bundled emoji font. Plain Text uses KOReader's interface fonts and keeps headers, bold and lists readable."),
+                            help_text = _("Markdown renders formatting, lays every paragraph out in its own direction and draws each script in its own face: Arabic and Persian in the right-to-left font, emoji with the bundled emoji font. Plain Text uses KOReader's interface fonts and keeps headers, bold and lists readable."),
                         },
                         {
                             id = "render_math",
@@ -383,7 +383,7 @@ local SettingsSchema = {
                                 local f = plugin.settings:readSetting("features") or {}
                                 return f.render_markdown ~= false
                             end,
-                            help_text = _("The font of Arabic, Persian and Urdu letters in the Markdown view, wherever they appear: a whole paragraph or a word inside an English sentence. Noto Naskh Arabic, the default, is the face KOReader gives Arabic books; Noto Sans Arabic UI is the face of its plain-text windows; any font KOReader knows can be picked (a font copied into KOReader's fonts folder appears after a restart). None shows those letters in the window's own fallback font. Hebrew and Devanagari have their own fixed faces, the ones KOReader's interface uses."),
+                            help_text = _("The font of Arabic, Persian and Urdu letters in the Markdown view, wherever they appear: a whole paragraph or a word inside an English sentence. Noto Naskh Arabic, the default, is the face KOReader gives Arabic books; Noto Sans Arabic UI is the face of its plain-text windows; any font KOReader knows can be picked (a font copied into KOReader's fonts folder appears after a restart). None shows those letters in the window's own fallback font."),
                         },
                         {
                             id = "chat_exchange_page_breaks",

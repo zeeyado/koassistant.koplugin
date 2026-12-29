@@ -65,7 +65,7 @@ The AI response language changes the default reply language for every action; th
 
 ## Right-to-left scripts
 
-Right-to-left answers open in the Markdown view like any other: every paragraph is laid out in its own direction, so a mixed chat reads right block by block, and Arabic, Persian and Urdu letters are drawn in Noto Naskh Arabic wherever they appear, a word quoted inside an English sentence included (**Settings → Answer Windows → Text & Fonts → Right-to-left text font** picks another face, or None); ([Chat Windows](Chat-Windows#markdown-and-plain-text)).
+Right-to-left answers open in the Markdown view like any other: every paragraph is laid out in its own direction, so a mixed chat reads right block by block, and Arabic, Persian and Urdu letters are drawn in Noto Naskh Arabic wherever they appear, a word quoted inside an English sentence included (**Settings → Answer Windows → Text & Fonts → Right-to-left text font** picks another face, or None; see [Chat Windows](Chat-Windows#markdown-and-plain-text)).
 
 In a **dictionary window** of a right-to-left language (Arabic, Classical Arabic, Persian or Urdu; a custom language you typed counts only when spelled exactly as in this list) a paragraph that starts with a right-to-left word is laid out right-to-left, so a headword followed by a pronunciation guide and an English gloss stays on the right, and mixed entries keep their order in Plain Text too: see [Dictionary and Translation](Dictionary-and-Translation#right-to-left-languages).
 
@@ -80,7 +80,7 @@ A PDF holds the shapes on a page and where each of them stands, not the order in
 - **KOReader's search** finds what you type.
 - **What the AI reads.** Actions, X-Ray, Recap, Translate Page and Text Search get every line in its order, with the cells of a table apart.
 
-The same holds for Persian, Urdu, etc. for lines that mix them with English, and for scans whose text comes from an OCR program such as Tesseract.
+The same holds for Persian, Urdu, etc., for lines that mix them with English, and for scans whose text comes from an OCR program such as Tesseract.
 
 It cannot help where the file has no text or names the wrong letters, so that a copied word gives other letters or boxes: there [Select from Page Image](Select-from-Page-Image) lets the AI read the image of the page. Lines written up or down the page stay as KOReader reads them.
 
