@@ -131,6 +131,16 @@ local function shellOk(a, b, c)
     return a and not (b == "exit" and c ~= 0) or false
 end
 
+-- KOReader's os.execute on Android has Java run the command, and a child process that asks
+-- Java for anything is ended on the spot. A backup is made in one, so none could be made
+-- there (issue #140): C's own system() gives the same command to the same shell without Java
+local function execute(command)
+    if not pcall(require, "android") then return os.execute(command) end
+    local ffi = require("ffi")
+    pcall(ffi.cdef, "int system(const char *command);")
+    return ffi.C.system(command)
+end
+
 -- A path as it may stand between double quotes in a shell command: nil for one with a
 -- character that means something there
 function BackupManager:_sanitizePath(path)
@@ -147,7 +157,7 @@ function BackupManager:_shell(command, ...)
         paths[i] = self:_sanitizePath(path)
         if not paths[i] then return false end
     end
-    return shellOk(os.execute(command:format((table.unpack or unpack)(paths))))
+    return shellOk(execute(command:format((table.unpack or unpack)(paths))))
 end
 
 --- @return boolean ok, string|nil the sentence for the reader

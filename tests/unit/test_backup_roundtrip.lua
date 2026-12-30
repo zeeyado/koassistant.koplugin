@@ -632,6 +632,34 @@ TestRunner:test("own actions from before they kept their ids: each has its place
     TestRunner:assertEqual((BackupManager:_validateCustomActions(nil)), nil, "none stays none")
 end)
 
+TestRunner:test("on Android no command goes through Java, which ends the child process a backup is made in (issue 140)", function()
+    local execute, ffi, android = os.execute, package.loaded.ffi, package.loaded.android
+    fresh()
+    local commands = {}
+    package.loaded.android = {}
+    package.loaded.ffi = { cdef = function() end, C = { system = function(command)
+        commands[#commands + 1] = command
+        local a, _how, code = execute(command)
+        return (a == 0 or a == true) and 0 or 256 * (tonumber(code) or 1)
+    end } }
+    os.execute = function(command)  -- luacheck: ignore 122
+        if command:find("^mkdir ") then return execute(command) end  -- (this suite's own makePath)
+        error("asked Java: " .. tostring(command))
+    end
+    local ok, made, held, failed = pcall(function()
+        local manager = BackupManager:new()
+        local result = manager:createBackup({ kinds = ALL })
+        return result, result.backup_path and manager:validateBackup(result.backup_path), manager:_shell("exit 1")
+    end)
+    os.execute, package.loaded.ffi, package.loaded.android = execute, ffi, android  -- luacheck: ignore 122
+    TestRunner:assertTrue(ok, tostring(made))
+    TestRunner:assertTrue(made.success, tostring(made.error))
+    TestRunner:assertTrue(lfs.attributes(made.backup_path, "size") > 0, "the archive is there")
+    TestRunner:assertTrue(held and true or false, "and it can be looked into")
+    TestRunner:assertFalse(failed, "a command that fails is told as one that failed")
+    TestRunner:assertTrue(commands[1]:find("tar -czf", 1, true) ~= nil, commands[1])
+end)
+
 D.leave()
 TestRunner:summary()
 return TestRunner.failed == 0

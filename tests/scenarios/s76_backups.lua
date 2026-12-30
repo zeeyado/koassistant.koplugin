@@ -45,6 +45,23 @@ end
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.NAME = S.NAME .. "_" .. SITTING
 S.allowForks()
+-- The first device is an Android one as far as commands go: KOReader hands them to Java
+-- there, and a child process that asks Java for anything is ended on the spot (issue #140)
+if SITTING:sub(1, 1) == "A" then
+    local ffi = require("ffi")
+    pcall(ffi.cdef, "int getpid(void); int kill(int, int);")
+    local app, execute = ffi.C.getpid(), os.execute
+    local loaded = require
+    _G.require = function(name)  -- (seen by the backups alone: KOReader's own menu would ask more of it)
+        local by = name == "android" and debug.getinfo(3, "S")
+        if by and by.source:find("backup_manager", 1, true) then return {} end
+        return loaded(name)
+    end
+    os.execute = function(command)  -- luacheck: ignore 122
+        if ffi.C.getpid() ~= app then ffi.C.kill(ffi.C.getpid(), 6) end
+        return execute(command)
+    end
+end
 local lfs = require("libs/libkoreader-lfs")
 local dump = require("dump")
 
