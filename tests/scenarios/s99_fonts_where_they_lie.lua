@@ -8,7 +8,9 @@ tests hold how the rules name a file; this holds that MuPDF finds it by that nam
   * a folder with spaces, brackets, a quote and letters beyond ASCII in its name;
   * a picture that an answer names shows as "[image]" and its file is not opened, while a
     dictionary's entry keeps the pictures of its own folder;
-  * the copies older versions made are gone, with their folder; a reader's own file in it stays.
+  * the copies older versions made are gone, with their folder; a reader's own file in it stays;
+  * on a device that lets no app list its top folder, as Android, each font is drawn from a
+    copy, and no page is handed that folder: KOReader ended there at once (v0.27.0).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local ffi = require("ffi")
@@ -138,6 +140,44 @@ do
     for name in lfs.dir(old) do if name ~= "." and name ~= ".." then left[#left + 1] = name end end
     table.sort(left)
     S.check(table.concat(left, ", ") == "My Font.ttf, Other-99.ttf", "a file that is not a copy of ours stays: " .. table.concat(left, ", "))
+end
+
+-- ── A device that lets no app list its top folder (Android) ─────────────────
+
+do
+    -- What Android does, with MuPDF's own code: the top folder is there and cannot be
+    -- listed. A page handed it gets such a folder here, and KOReader ends as it did there
+    local closed = S.RUN .. "/closed"
+    lfs.mkdir(closed)
+    assert(os.execute("chmod 111 '" .. closed .. "'") == 0)
+    S.check(not pcall(lfs.dir, closed) and lfs.attributes(closed, "mode") == "directory", "(a folder that is there and cannot be listed)")
+    local list, open_text = lfs.dir, Mupdf.openDocumentFromText
+    local handed = 0
+    lfs.dir = function(path) return list(path == "/" and closed or path) end
+    Mupdf.openDocumentFromText = function(text, magic, folder)
+        if folder == "/" then handed, folder = handed + 1, closed end
+        return open_text(text, magic, folder)
+    end
+    ScriptFonts.reset()
+    for _idx, t in ipairs(TEXTS) do
+        local what, text, class, family, folder, file = t[1], t[2], t[3], t[4], t[5], t[6]
+        local html = Viewer.markdownHtml(text, { features = {} })
+        local css, dir = ScriptFonts.css({}, html)
+        local plain = ("@font-face { font-family: '%s'; src: url('%s'); } .%s { font-family: '%s', 'Noto Sans'; }"):format(family, file, class, family)
+        S.check(drawn(html, css, dir) == drawn(html, plain, folder), what .. ": drawn, on a device that lets no app list its top folder")
+    end
+    S.open("Mock Series 3")
+    require("ui/uimanager"):show(Viewer:new{ title = "Chat", render_markdown = true, configuration = { features = {} },
+        text = "\u{1F50D} Searching: \u{0627}\u{0644}\u{0633}\u{0644}\u{0627}\u{0645} and \u{05E9}\u{05DC}\u{05D5}\u{05DD}, \u{2705} done." })
+    S.settle()
+    S.shot("chat_android")
+    S.closeAll()
+    S.check(handed == 0, "no page was handed that folder")
+    ScriptFonts.removeCopies()
+    S.check(lfs.attributes(ScriptFonts._copiesFolder(), "mode") == "directory", "the copies stay where the fonts are read from them")
+    lfs.dir, Mupdf.openDocumentFromText = list, open_text
+    os.execute("chmod 755 '" .. closed .. "'")
+    ScriptFonts.reset()
 end
 
 S.finish()

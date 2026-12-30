@@ -47,9 +47,14 @@ folder for the window to hand to the renderer (ScrollHtmlWidget's
 html_resource_directory). Every MuPDF reads the resource folder first, so one way
 serves old and new.
 
+Android lets no app list the top folder, and MuPDF then takes it for a folder without a
+path: KOReader ends at the first font read from it (v0.27.0 did, at every window with an
+emoji in it). There each font in use is copied into koassistant_fonts in KOReader's data
+folder, as versions before v0.27 did everywhere, and that is the folder a page is handed.
+
 With that folder a page could show any picture on the device that an answer names:
-markRuns() leaves no such picture in it. (Versions before v0.27 copied each font in use
-into koassistant_fonts in KOReader's data folder; removeCopies() takes that away.)
+markRuns() leaves no such picture in it. (Where no copies are needed, removeCopies() takes
+away the ones older versions made.)
 ]]
 
 local ScriptFonts = {}
@@ -111,12 +116,43 @@ function ScriptFonts._cre()
     return nil
 end
 
--- The folder a page is handed for its fonts (see the top). nil where a device does not let
--- an app look at it: the rules then name a file by its whole path, which MuPDF before 1.28
--- loads, and a newer one draws the letters in the window's font.
-function ScriptFonts._topFolder()
+-- Whether an app may list a folder. No other is ever handed to a page: that it is there is
+-- not enough (see the top)
+local function canList(folder)
     local ok, lfs = pcall(require, "libs/libkoreader-lfs")
-    if ok and lfs.attributes("/", "mode") == "directory" then return "/" end
+    if not ok or type(lfs.dir) ~= "function" then return false end
+    local listed, _next, handle = pcall(lfs.dir, folder)
+    if listed and handle then handle:close() end
+    return listed
+end
+
+-- The top folder, nil where an app may not list it (Android). Asked once in a run of KOReader
+local top_listed
+function ScriptFonts._topFolder()
+    if top_listed == nil then top_listed = canList("/") end
+    return top_listed and "/" or nil
+end
+
+-- Where the copies lie on such a device
+function ScriptFonts._copiesFolder()
+    return require("datastorage"):getDataDir() .. "/koassistant_fonts"
+end
+
+--- The name of a font file's copy, made when it is not there: the file's own name with its
+--- size in it, so a file KOReader replaced is copied again. nil when it cannot be made.
+function ScriptFonts._copied(path)
+    local lfs = require("libs/libkoreader-lfs")
+    local size = lfs.attributes(path, "size")
+    if not size then return nil end
+    local base = path:match("[^/]+$")
+    local stem, ext = base:match("^(.+)(%.%w+)$")
+    local copy = (stem or base):gsub("[^%w%._%-]", "_") .. "-" .. size .. (ext or "")
+    local folder = ScriptFonts._copiesFolder()
+    if lfs.attributes(folder .. "/" .. copy, "size") == size then return copy end
+    lfs.mkdir(folder)
+    local ok, err = require("koassistant.storage.storage_registry").copyFile(path, folder .. "/" .. copy)
+    if ok then return copy end
+    require("koassistant.core.logger").warn("KOAssistant: a font could not be copied:", copy, err)
     return nil
 end
 
@@ -128,8 +164,10 @@ end
 
 --- A font file as a page's rules name it: the way to it from the top folder, every byte an
 --- address cannot hold written as a code (a folder may be called "Application Support").
+--- Where the top folder cannot be listed, the name of its copy; without one its whole path,
+--- which MuPDF before 1.28 loads (a newer one draws the letters in the window's font).
 function ScriptFonts.address(path)
-    if not ScriptFonts._topFolder() then return path end
+    if not ScriptFonts._topFolder() then return ScriptFonts._copied(path) or path end
     if path:sub(1, 1) ~= "/" then
         local here = ScriptFonts._here()
         if type(here) ~= "string" then return path end
@@ -270,21 +308,28 @@ function ScriptFonts.css(features, html)
         if documentUses(html, entry.class) then add(fixedRules(entry)) end
     end
     if #parts == 0 then return "", nil end
-    return "\n" .. table.concat(parts, "\n") .. "\n", ScriptFonts._topFolder()
+    local folder = ScriptFonts._topFolder()
+    if not folder then
+        local copies = ScriptFonts._copiesFolder()
+        folder = canList(copies) and copies or nil
+    end
+    return "\n" .. table.concat(parts, "\n") .. "\n", folder
 end
 
 function ScriptFonts.reset()
     memo = {}
     fixed_memo = {}
+    top_listed = nil
 end
 
 --- The copies versions before v0.27 made of these fonts go, and their folder with them
---- unless something else lies in it (main.lua, a while after the start). A copy has its
---- size in its name; one that was cut short ends in .part.
---- @param dir string|nil the folder, for the tests
-function ScriptFonts.removeCopies(dir)
+--- unless something else lies in it (main.lua, a while after the start); where the fonts are
+--- read from them they stay. A copy has its size in its name; one that was cut short ends
+--- in .part.
+function ScriptFonts.removeCopies()
+    if not ScriptFonts._topFolder() then return end
     local lfs = require("libs/libkoreader-lfs")
-    dir = dir or require("datastorage"):getDataDir() .. "/koassistant_fonts"
+    local dir = ScriptFonts._copiesFolder()
     if lfs.attributes(dir, "mode") ~= "directory" then return end
     local ours = {}
     for name in lfs.dir(dir) do

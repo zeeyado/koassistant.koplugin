@@ -671,9 +671,9 @@ Registry.entries = {
     {
         id = "fonts_dir", label = "Fonts of the Markdown view",
         location = "data_dir", ref = "koassistant_fonts",
-        category = "internal", backup = false, rebuildable = true, legacy = true,
+        category = "internal", backup = false, rebuildable = true,
         reset_in = { "wipe_all" }, uninstall = true,
-        notes = "Copies of the fonts the Markdown view draws Arabic, Hebrew, Devanagari and emoji with, made by versions from 0.25 to 0.26. Each font is read where it lies since (koassistant/ui/script_fonts.lua), and removeCopies() there takes the copies and the folder away a while after a start.",
+        notes = "Copies of the fonts the Markdown view draws Arabic, Hebrew, Devanagari and emoji with, on a device that lets no app list its top folder (Android). Everywhere else each font is read where it lies (koassistant/ui/script_fonts.lua), and removeCopies() there takes the copies versions from 0.25 to 0.26 made, and the folder, away a while after a start.",
     },
     {
         id = "picture_file", label = "Picture on its way to a model",

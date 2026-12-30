@@ -54,14 +54,16 @@ local FAKE_DIR = "/fake/fonts"
 local FAKE_PLUGIN = "/fake/plugin"
 local files = {}
 local saved = { dir = SF._fontsDir, plugin = SF._pluginDir, exists = SF._fileExists, cre = SF._cre,
-    top = SF._topFolder, here = SF._here }
+    top = SF._topFolder, here = SF._here, copied = SF._copied, copies = SF._copiesFolder }
 SF._fontsDir = function() return FAKE_DIR end
 SF._pluginDir = function() return FAKE_PLUGIN end
 SF._fileExists = function(path) return files[path] == true end
 SF._cre = function() return nil end
--- No top folder in the tests of the rules themselves: each file is named by its
--- path there. How a rule names it otherwise has its own tests below.
+-- No top folder and no copies in the tests of the rules themselves: each file is named
+-- by its path there. How a rule names it otherwise has its own tests below.
 SF._topFolder = function() return nil end
+SF._copied = function() return nil end
+SF._copiesFolder = function() return "/fake/none" end
 local function have(...)
     files = {}
     for _idx, rel in ipairs({ ... }) do
@@ -392,15 +394,55 @@ TestRunner:test("a folder's name is written so that an address can hold it, and 
         "mnt/onboard/.adds/koreader/plugins/koassistant.koplugin/fonts/f.ttf")
 end)
 
-TestRunner:test("a device that does not let an app look at its top folder: each file by its path, and no folder", function()
-    disk(REG, BOLD, EMOJI)
-    SF._topFolder = function() return nil end
-    local css, dir = SF.css({})
-    TestRunner:assertTrue(css:find("src: url('" .. REG .. "'); }", 1, true) ~= nil and css:find("src: url('" .. EMOJI .. "')", 1, true) ~= nil,
-        "MuPDF before 1.28 loads them so")
-    TestRunner:assertEqual(dir, nil, "a folder MuPDF cannot open would leave the window without its page")
+-- Android: the top folder is there, and an app that lists it is refused. MuPDF, handed it,
+-- ends KOReader at the first font (v0.27.0)
+TestRunner:test("a device that lets no app list its top folder: each font is copied, and the copies' folder is handed over", function()
+    local lfs = require("libs/libkoreader-lfs")
+    local was = { dir = lfs.dir, attributes = lfs.attributes, mkdir = lfs.mkdir }
+    local Registry = require("koassistant.storage.storage_registry")
+    local copy_file = Registry.copyFile
+    local sizes, copied, may_copy = { [REG] = 11, [BOLD] = 22, [EMOJI] = 33 }, {}, true
+    lfs.dir = function(path)
+        if path == "/" or not may_copy then error("cannot open " .. path .. ": Permission denied") end
+        return function() end, { close = function() end }
+    end
+    lfs.attributes = function(path, what)
+        if path == "/" then return what == "mode" and "directory" or nil end
+        return what == "size" and sizes[path] or nil
+    end
+    lfs.mkdir = function() return true end
+    Registry.copyFile = function(from, to)
+        if not may_copy then return false, "no room" end
+        copied[#copied + 1] = to
+        sizes[to] = sizes[from]
+        return true
+    end
+    SF._topFolder, SF._copied, SF._copiesFolder = saved.top, saved.copied, function() return "/fake/koassistant_fonts" end
+    local ok, err = pcall(function()
+        disk(REG, BOLD, EMOJI)
+        local css, dir = SF.css({})
+        TestRunner:assertEqual(dir, "/fake/koassistant_fonts", "never the top folder")
+        TestRunner:assertTrue(css:find("src: url('NotoNaskhArabic-Regular-11.ttf'); }", 1, true) ~= nil
+            and css:find("src: url('NotoNaskhArabic-Bold-22.ttf'); font-weight: bold; }", 1, true) ~= nil
+            and css:find("src: url('NotoEmoji-Regular-33.ttf')", 1, true) ~= nil, "each rule names its copy")
+        TestRunner:assertEqual(#copied, 3, "one copy of each file")
+        SF.reset()
+        SF.css({})
+        TestRunner:assertEqual(#copied, 3, "a copy that is there is used again")
+        -- no room for a copy: each file by its path, which MuPDF before 1.28 loads, and no folder
+        may_copy = false
+        sizes = { [REG] = 11, [BOLD] = 22, [EMOJI] = 33 }
+        SF.reset()
+        css, dir = SF.css({})
+        TestRunner:assertTrue(css:find("src: url('" .. REG .. "'); }", 1, true) ~= nil
+            and css:find("src: url('" .. EMOJI .. "')", 1, true) ~= nil, "by their paths")
+        TestRunner:assertEqual(dir, nil, "and no folder that cannot be listed")
+    end)
+    lfs.dir, lfs.attributes, lfs.mkdir, Registry.copyFile = was.dir, was.attributes, was.mkdir, copy_file
     SF._topFolder = function() return "/" end
+    SF._copied, SF._copiesFolder = function() return nil end, function() return "/fake/none" end
     SF.reset()
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("a picture an answer names leaves the page; a dictionary's own stay", function()
@@ -438,7 +480,7 @@ TestRunner:test("the stream view hands the folder over too", function()
 end)
 
 SF._fontsDir, SF._pluginDir, SF._fileExists, SF._cre = saved.dir, saved.plugin, saved.exists, saved.cre
-SF._topFolder, SF._here = saved.top, saved.here
+SF._topFolder, SF._here, SF._copied, SF._copiesFolder = saved.top, saved.here, saved.copied, saved.copies
 SF.reset()
 
 print(string.format("\nResults: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
