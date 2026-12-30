@@ -1448,7 +1448,7 @@ TestRunner:test("the icons question: Show icons is marked until the reader has s
         return ui, stored
     end
     local ui, stored = step({}, { update = true })
-    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nKOAssistant marks its menus, buttons and panels with small icons like these.\nKOReader has no font for them yet: Show icons installs the one KOAssistant brings (860 KB).", 1, true) == 1,
+    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nKOAssistant marks its menus, buttons and panels with small icons like these.\nKOAssistant brings its own small font for them (860 KB). Show icons adds it to KOReader.", 1, true) == 1,
         "the question is shown, with what it costs: " .. ui:top().title)
     TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
     ui:tap("○ No icons")
@@ -1491,7 +1491,7 @@ TestRunner:test("the icons question: Show icons is marked until the reader has s
     -- icons that are on without a font are asked about in the same window, which says what is wrong
     font = "missing"
     ui = step({ enable_emoji_icons = true }, { update = true, force = true })
-    TestRunner:assertTrue(ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Show icons installs the one KOAssistant brings (860 KB).", 1, true) ~= nil,
+    TestRunner:assertTrue(ui:top().title:find("KOAssistant's icons are on, but in the menus they show as empty boxes: KOReader has no font for them. KOAssistant brings its own (860 KB). Show icons adds it to KOReader.", 1, true) ~= nil,
         ui:top().title)
     TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
     ui:restore()

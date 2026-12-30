@@ -304,7 +304,7 @@ do
         "before it KOReader " .. (S.EMOJI and "has" or "has not") .. " got a font for the icons: " .. SetupWizard.readFontState())
     S.tap("Back")
     w = question("Icons", "10c_icons_after_all")
-    S.check((w.text:find("Show icons installs the one KOAssistant brings (860 KB).", 1, true) ~= nil) == not S.EMOJI, "it says so: " .. w.text)
+    S.check((w.text:find("Show icons adds it to KOReader.", 1, true) ~= nil) == not S.EMOJI, "it says so: " .. w.text)
     S.tap("○ Show icons")
     S.tap("Next")
     w = question("Setup complete", "10d_with_icons")

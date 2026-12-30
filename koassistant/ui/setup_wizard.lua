@@ -1446,8 +1446,9 @@ function SetupWizard.stepIcons(plugin, ctx, next_step)
     end
     local text = { _("KOAssistant marks its menus, buttons and panels with small icons like these.") }
     if font_state == "missing" then
-        text = on and { _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Show icons installs the one KOAssistant brings (860 KB).") }
-            or { text[1], _("KOReader has no font for them yet: Show icons installs the one KOAssistant brings (860 KB).") }
+        -- (the icons above are drawn from our own file, so nothing here says that they cannot be shown)
+        text = on and { _("KOAssistant's icons are on, but in the menus they show as empty boxes: KOReader has no font for them. KOAssistant brings its own (860 KB). Show icons adds it to KOReader.") }
+            or { text[1], _("KOAssistant brings its own small font for them (860 KB). Show icons adds it to KOReader.") }
     elseif font_state == "restart" then
         text[2] = _("Their font is installed. KOReader has to restart to use it.")
     end
