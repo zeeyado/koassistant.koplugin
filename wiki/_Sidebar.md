@@ -33,7 +33,7 @@
 - [Settings Reference](Settings-Reference)
 - [Sync Between Devices](Sync-Between-Devices)
 - [Backups and Updates](Backups-and-Updates)
-- Release notes: [v0.26.1](Release-Notes-v0-26-1), [v0.26.0](Release-Notes-v0-26-0)
+- Release notes: [v0.27.0](Release-Notes-v0-27-0), [v0.26.1](Release-Notes-v0-26-1), [v0.26.0](Release-Notes-v0-26-0)
 - [Advanced Configuration and Development](Advanced-Configuration-and-Development)
 - [Troubleshooting](Troubleshooting)
 - [Contributing](Contributing)

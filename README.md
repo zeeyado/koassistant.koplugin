@@ -197,7 +197,7 @@ Each line opens to a short description with pictures.
 <summary><b>Chat</b>: about a passage, a book, the library or anything else</summary>
 
 - [Attachments](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#session-controls-chips): part of the book's text, the notebook, X-Ray entries, saved results, other chats, text files, images of a page.
-- [Web search, Text Search and reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools): current information from the web, the AI searching the text of the open book.
+- [Web search, Text Search and reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Text-Search): current information from the web, the AI searching the text of the open book.
 - [Library](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat#library-mode): how books compare, and what to read next.
 - [Background tasks](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows#background-tasks): reading goes on while an answer is made.
 
@@ -254,7 +254,7 @@ Each line opens to a short description with pictures.
 
 - [Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub): one page per book with its saved results, chats, notebook and settings. [Folders](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub#folder-settings) have settings too.
 - [Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series): a series or a project, made by hand, or kept in step with a folder, a collection, or the series your books name.
-- [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode): a paper, a manual, a textbook or a word of one's own, so that the AI knows what it reads.
+- [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Types-of-Text): a paper, a manual, a textbook or a word of one's own, so that the AI knows what it reads.
 
 <p align="center">
   <picture>
@@ -345,7 +345,7 @@ Each line opens to a short description with pictures.
 <summary><b>Providers and models</b>: 35 built-in providers, or a model on a computer at home</summary>
 
 - With an API key ([some are free](#supported-providers)), a ChatGPT plan, or a [local server](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models#local-servers), where everything stays at home.
-- Another model for one chat, one action or one run; [favorites](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models#favorite-models); [reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools) set per model.
+- Another model for one chat, one action or one run; [favorites](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models#favorite-models); [reasoning](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Text-Search) set per model.
 - The list, with what each can do: [Supported providers](#supported-providers)
 
 <p align="center">
@@ -537,9 +537,9 @@ The whole list, with fonts for Arabic and other scripts, settings reset and debu
 The [Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki) holds the reference, one page per feature:
 
 - **Getting started:** [Getting Started](https://github.com/zeeyado/koassistant.koplugin/wiki/Getting-Started) · [Setup, Gestures and Panels](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels) · [Privacy and Data](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)
-- **Using KOAssistant:** [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat) · [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) · [Select from Page Image](wiki/Select-from-Page-Image.md) · [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray) · [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series) · [Reading Analysis Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions) · [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode) · [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection) · [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation) · [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub) · [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export) · [Artifacts and Caching](https://github.com/zeeyado/koassistant.koplugin/wiki/Artifacts-and-Caching) · [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
+- **Using KOAssistant:** [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat) · [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) · [Select from Page Image](wiki/Select-from-Page-Image.md) · [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray) · [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series) · [Reading Analysis Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions) · [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Types-of-Text) · [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection) · [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation) · [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub) · [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export) · [Artifacts and Caching](https://github.com/zeeyado/koassistant.koplugin/wiki/Artifacts-and-Caching) · [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
 - **Customization:** [Actions and Menus](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus) · [Template Variables](https://github.com/zeeyado/koassistant.koplugin/wiki/Template-Variables) · [Prompts, Behaviors and Domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains) · [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
-- **Providers and models:** [Providers and Models](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models) · [Reasoning, Web Search and Text Search](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)
+- **Providers and models:** [Providers and Models](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models) · [Reasoning, Web Search and Text Search](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Text-Search)
 - **Reference and support:** [Settings Reference](https://github.com/zeeyado/koassistant.koplugin/wiki/Settings-Reference) · [Sync Between Devices](wiki/Sync-Between-Devices.md) · [Backups and Updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates) · [Advanced Configuration and Development](https://github.com/zeeyado/koassistant.koplugin/wiki/Advanced-Configuration-and-Development) · [Troubleshooting](https://github.com/zeeyado/koassistant.koplugin/wiki/Troubleshooting) · [Contributing](https://github.com/zeeyado/koassistant.koplugin/wiki/Contributing)
 
 ## Contributing
