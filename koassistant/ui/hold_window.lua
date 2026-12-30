@@ -163,6 +163,12 @@ function HoldWindow.show(spec)
             over()
         end }
         rows[#rows + 1] = foot
+        -- As light as a panel's tiles (a tab says itself which one is open)
+        for _idx, row in ipairs(rows) do
+            for _j, button in ipairs(row) do
+                if button.font_bold == nil then button.font_bold = false end
+            end
+        end
 
         -- (a KOReader before June 2025 takes no text between title and buttons)
         local apart = words and type(ButtonDialog.getAddedWidgetAvailableWidth) == "function"

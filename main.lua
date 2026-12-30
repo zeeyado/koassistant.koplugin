@@ -19915,9 +19915,10 @@ function AskGPT:buildDictionaryBypassActionMenu() return self:_bypassActionItems
 --- Whether it is on is said by the box before the name (`box` in settings_schema.lua), as
 --- in KOReader's own rows of that kind.
 -- @param kind string "dictionary" (a long press on a word) | "highlight" (selected text)
-function AskGPT:bypassLabel(kind)
+-- @param action_id string|nil another action than the one that is set
+function AskGPT:bypassLabel(kind, action_id)
   local f = self.settings:readSetting("features") or {}
-  local id = f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
+  local id = action_id or f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
   -- (the reader's own actions by name too, B610)
   local value = ActionService.bypassActionName(self, "highlight", id) or T(_("%1 (no longer exists)"), id)
   return T(kind == "dictionary" and _("Dictionary Bypass: %1") or _("Highlight Bypass: %1"), value)

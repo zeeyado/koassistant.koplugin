@@ -533,14 +533,15 @@ TestRunner:test("marks: the step offers the three answers, one to a row, and eac
     local s1 = assert(src:find("\nend\n", s0, true), "its end")
     local body = src:sub(s0, s1)
     local order = {}
-    for label, value in body:gmatch('choice%(_%("([^"]+)"%), "[%w_]+", ([^)]+)%)') do
-        order[#order + 1] = label .. " = " .. value
+    for value, label in body:gmatch('{ pick%(draft, "([%w_]+)", _%("([^"]+)"%)%) }') do
+        order[#order + 1] = label .. " = " .. tostring(body:match("STORED = {[^}]*" .. value .. " = ([%w_.]+)"))
     end
     TestRunner:assertEqual(table.concat(order, " | "),
         "Only names KOReader has too: Translate (KOA) = Constants.KOA_SAME_NAME | Every button: Explain (KOA) = true | No mark = false",
         "the shipped choice first, each with a name as it then reads")
-    TestRunner:assertTrue(body:find("for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end", 1, true) ~= nil,
+    TestRunner:assertTrue(body:find("for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = STORED[draft.value] end", 1, true) ~= nil,
         "one answer writes the three keys")
+    TestRunner:assertTrue(body:find('if draft.value ~= "mixed" then', 1, true) ~= nil, "menus set one by one can stay as they are")
     -- which of the three is marked as set now: what the three menus agree on
     local Constants = require("koassistant.core.constants")
     local function mode(value)

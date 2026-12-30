@@ -88,12 +88,28 @@ end
 --- The name of the setting itself, as its menu shows it
 function LongPress.settingLabel() return koLabel("Long-press on text") end
 
---- What a long press on a word can bring up, in the words the Setup Wizard asks with
-LongPress.WORD_PLACES = {
-    window = _("KOReader's dictionary window"),
-    popup = _("The dictionary in a small popup"),
-    ai = _("An AI answer"),
-}
+--- Whether KOReader looks a word up at a long press, as it is set now, pure: as it comes
+--- it does; with "Dictionary on single word selection" off a word is text like any other
+--- and its Long-press action decides.
+-- @param state table read's result
+function LongPress.looksUp(state)
+    if state.action == "nothing" then return false end
+    return not state.single_word or state.action == "dictionary"
+end
+
+--- What a long press on a word can bring up, by the names Settings has, pure. KOReader's
+--- own way is named by what KOReader is set to now, never by how it comes (B1196).
+-- @param state table read's result
+-- @param bypass string the Dictionary Bypass with its action (AskGPT:bypassLabel)
+-- @return table { window, popup, ai }
+function LongPress.wordPlaces(state, bypass)
+    return {
+        window = LongPress.looksUp(state) and _("KOReader's Dictionary Window (default)")
+            or T(_("As set in KOReader: %1"), LongPress.actionLabel(state.action)),
+        popup = _("KOReader's Dictionary in the Minimal Popup"),
+        ai = bypass,
+    }
+end
 
 --- Which of them it is now, pure.
 -- @param features the plugin's settings

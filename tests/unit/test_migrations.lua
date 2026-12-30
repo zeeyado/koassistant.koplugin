@@ -1046,13 +1046,15 @@ TestRunner:test("a settings reset leaves it as it ships: the default is not writ
         TestRunner:assertEqual(on, true)
         TestRunner:assertEqual(chosen, false)
     end
-    -- one of two rows of that kind (the Setup Wizard asks about the automatic backup
-    -- while nothing is stored, B1128): every other default is written as before
+    -- one of five rows of that kind (the Setup Wizard asks about the automatic backup, B1128,
+    -- and shows "Show icons" marked, B1196, while nothing is stored): every other default is
+    -- written as before
     local defaults, unset = Schema.getDefaults()
     local left = {}
     for key in pairs(unset) do left[#left + 1] = key end
     table.sort(left)
-    TestRunner:assertEqual(table.concat(left, " "), "features.auto_backup features.enable_book_tools")
+    TestRunner:assertEqual(table.concat(left, " "), "features.auto_backup features.enable_book_tools"
+        .. " features.enable_data_access_indicators features.enable_emoji_icons features.enable_emoji_panel_icons")
     TestRunner:assertEqual(defaults["features.enable_book_tools"], true, "the settings screen still knows it")
 end)
 

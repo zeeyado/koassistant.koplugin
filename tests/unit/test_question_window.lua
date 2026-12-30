@@ -1,8 +1,9 @@
 -- The one window of the Setup Wizard (koassistant/ui/question_window.lua): what
 -- it hands KOReader's dialog, that one tap is one answer and the window is gone
--- before it runs, the same words on a KOReader whose dialog takes no widget,
--- and the plain page behind a chain of questions. How it looks: the headless
--- scenario s61_setup_wizard.
+-- before it runs, marks that a tap moves over a foot that leaves the window
+-- (B1196), the same words on a KOReader whose dialog takes no widget, and the plain
+-- page behind a chain of questions. How it looks, and a list too long for the
+-- screen: the headless scenario s61_setup_wizard.
 --
 -- Run: lua tests/unit/test_question_window.lua  (or lua tests/run_tests.lua --unit)
 
@@ -249,6 +250,87 @@ TestRunner:test("one tap is one answer, and the window is gone before it runs", 
         QuestionWindow.show({ title = "T" })
         ui:tapOutside()
         TestRunner:assertEqual(#ui.stack, 0)
+    end)
+end)
+
+-- A question of the setup: marks that a tap moves, and a foot
+local function marks(log)
+    local draft = { one = "a", many = { x = true } }
+    local function one(value)
+        return { text = "Answer " .. value, stays = true, on = function() return draft.one == value end,
+            run = function() draft.one = value end }
+    end
+    local function many(value)
+        return { text = "Box " .. value, box = true, stays = true, on = function() return draft.many[value] == true end,
+            run = function() draft.many[value] = not draft.many[value] or nil end }
+    end
+    return { title = "T", rows = { { one("a"), one("b") }, { many("x"), many("y") },
+            { { text = function() return draft.one == "b" and "Door: b" or "Door…" end, on = function() end, run = log("door") } } },
+        foot = {
+            { { text = "Nothing", quiet = true, run = log("nothing") },
+                { text = "Next", enabled = function() return next(draft.many) ~= nil end, run = log("next") } },
+        },
+        back = log("back"), outside = log("outside") }
+end
+
+TestRunner:test("over a foot a tap only marks, and what a mark changes is drawn again", function()
+    with(300, function(ui, _movable, dirty)
+        local said = {}
+        local function log(what) return function() said[#said + 1] = what .. " over " .. #ui.stack end end
+        local dialog = QuestionWindow.show(marks(log))
+        TestRunner:assertEqual(table.concat(ui:texts(), "|"), "● Answer a|○ Answer b|☑ Box x|☐ Box y|Door…|Nothing|Next")
+        TestRunner:assertEqual(#dialog.buttons, 5, "three rows, KOReader's double line, the foot")
+        TestRunner:assertEqual(#dialog.buttons[4], 0)
+        for _i, at in ipairs({ { 1, 1 }, { 3, 1 }, { 5, 1 } }) do
+            TestRunner:assertEqual(dialog.buttons[at[1]][at[2]].font_bold, false, "as light as a panel's tiles")
+        end
+        TestRunner:assertEqual(dialog.buttons[5][2].font_bold, nil, "Next alone stands out")
+        ui:tap("○ Answer b")
+        ui:tap("☐ Box y")
+        ui:tap("☑ Box x")
+        TestRunner:assertEqual(table.concat(ui:texts(), "|"), "○ Answer a|● Answer b|☐ Box x|☑ Box y|Door: b|Nothing|Next",
+            "the marks, and a button that names what is marked")
+        TestRunner:assertEqual(#said, 0, "nothing else has run")
+        TestRunner:assertTrue(ui:top() == dialog, "one window all along")
+        -- nothing ticked: Next waits, and is drawn grey and black again
+        local before = #dirty
+        ui:tap("☑ Box y")
+        TestRunner:assertEqual(#dirty, before + 1)
+        TestRunner:assertTrue(dirty[#dirty][1] == dialog and dirty[#dirty][2] == "ui")
+        TestRunner:assertFalse(pcall(ui.tap, ui, "Next"), "greyed out")
+        ui:tap("☐ Box x")
+        TestRunner:assertEqual(#dirty, before + 2)
+        ui:tap("○ Answer a")
+        TestRunner:assertEqual(#dirty, before + 2, "a tap that leaves it as it is draws nothing of it")
+        ui:tap("Next")
+        TestRunner:assertEqual(table.concat(said, ", "), "next over 0", "the window is gone before it runs")
+        -- a tap that opens the next window: nothing is drawn in the one that is gone
+        QuestionWindow.show({ title = "T", foot = { { { text = "OK" } } }, rows = { { { text = "Go", stays = true, on = function() return false end,
+            run = function(window) require("ui/uimanager"):close(window) end } } } })
+        ui:tap("○ Go")
+        TestRunner:assertEqual(#ui.stack, 0)
+    end)
+end)
+
+TestRunner:test("a window with a foot is left by its buttons alone; the device's Back key does what its Back does", function()
+    with(300, function(ui)
+        local said = {}
+        local function log(what) return function() said[#said + 1] = what .. " over " .. #ui.stack end end
+        local dialog = QuestionWindow.show(marks(log))
+        TestRunner:assertEqual(ui:tapOutside(), true, "the tap is taken")
+        TestRunner:assertTrue(ui:top() == dialog and #said == 0, "and nothing happens")
+        TestRunner:assertEqual(ui:back(), true)
+        TestRunner:assertEqual(table.concat(said, ", "), "back over 0")
+        ui:tap("Next", dialog)
+        TestRunner:assertEqual(#said, 1, "one way out is one way out")
+        -- the first question of a chain has no Back: neither has the key
+        dialog = QuestionWindow.show({ title = "T", foot = { { { text = "Start", run = log("start") } } } })
+        TestRunner:assertEqual(#dialog.buttons, 1, "no line over a foot that stands alone")
+        TestRunner:assertEqual(ui:back(), true, "the key goes no further")
+        ui:tapOutside()
+        TestRunner:assertTrue(ui:top() == dialog)
+        ui:tap("Start")
+        TestRunner:assertEqual(said[2], "start over 0")
     end)
 end)
 

@@ -45,7 +45,7 @@ do
     local function question(name, at, step)
         local page = require("koassistant.ui.question_window").page("KOAssistant Setup Wizard")
         S.UIManager:show(page)
-        step(S.plugin, { force = true, page = page, step = { at = at, of = 7 } }, function() end)
+        step(S.plugin, { force = true, page = page, step = { at = at, of = 7 }, back = function() end }, function() end)
         S.settle()
         S.note("the wizard's question", name .. ":", table.concat(S.texts(), " | "))
         S.wiki("setup-wizard-" .. name .. ".png")
@@ -63,16 +63,18 @@ do
     gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner = fm, reader
 
     local icons = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
-    local function set(on)
-        local values = {}
-        for _idx, key in ipairs(icons) do values[key] = on end
-        W.features(values)
-    end
-    set(false)
+    -- (a new reader has said neither yes nor no)
+    local f = S.plugin.settings:readSetting("features")
+    for _idx, key in ipairs(icons) do f[key] = nil end
+    S.plugin.settings:saveSetting("features", f)
+    S.plugin.settings:flush()
+    S.plugin:updateConfigFromSettings()
     SetupWizard.readFontState = function() return "missing" end
     question("icons", 7, SetupWizard.stepIcons)
     SetupWizard.readFontState = readFontState
-    set(true)
+    local values = {}
+    for _idx, key in ipairs(icons) do values[key] = true end
+    W.features(values)
 end
 
 -- Quick Actions in a book of a group

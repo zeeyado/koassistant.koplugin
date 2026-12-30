@@ -15,6 +15,7 @@ runs the whole suite).
     ui:type("at night")      -- what an InputDialog's getInputText returns
     ui:toggle("Subfolders too")  -- a tick box under a dialog's text (addWidget)
     ui:tapOutside()          -- a tap outside the top dialog (or the Back key)
+    ui:back()                -- the Back key alone, for a window that tells them apart
     ui:restore()
 
 A test whose pages are windows of the plugin's own (an X-Ray entry's page is a
@@ -47,6 +48,9 @@ function Recorder.install(also)
     self.saved.close = rawget(UIManager, "close")
     self.saved.isWidgetShown = rawget(UIManager, "isWidgetShown")
     self.saved.getTopmostVisibleWidget = rawget(UIManager, "getTopmostVisibleWidget")
+    self.saved.setDirty = rawget(UIManager, "setDirty")
+    -- (nothing is drawn here; a test that counts drawings has its own)
+    UIManager.setDirty = self.saved.setDirty or function() end
     UIManager.show = function(_um, w)
         self.stack[#self.stack + 1] = w
         self.shown[#self.shown + 1] = w
@@ -175,7 +179,9 @@ function R:tap(text, w)
     w = w or self:top()
     for _idx, b in ipairs(buttonsOf(w)) do
         if b.text == text then
-            if b.enabled == false then error("the button is disabled: " .. text, 2) end
+            if b.enabled == false or b.enabled_func and not b.enabled_func() then
+                error("the button is disabled: " .. text, 2)
+            end
             if b.callback then b.callback() end
             return true
         end
@@ -217,8 +223,16 @@ end
 --- its tap_close_callback, then the close, as KOReader's onClose runs them.
 function R:tapOutside(w)
     w = w or self:top()
+    if rawget(w, "onTapClose") then return w:onTapClose() end
     if w.tap_close_callback then w.tap_close_callback() end
     self.UIManager:close(w)
+end
+
+--- The device's Back key on a ButtonDialog (the top one by default).
+function R:back(w)
+    w = w or self:top()
+    if rawget(w, "onClose") then return w:onClose() end
+    self:tapOutside(w)
 end
 
 function R:restore()
@@ -227,6 +241,7 @@ function R:restore()
     UIManager.close = self.saved.close
     UIManager.isWidgetShown = self.saved.isWidgetShown
     UIManager.getTopmostVisibleWidget = self.saved.getTopmostVisibleWidget
+    UIManager.setDirty = self.saved.setDirty
     for name, s in pairs(self.saved.modules) do
         if s.fresh then
             package.loaded[name] = nil

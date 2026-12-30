@@ -315,7 +315,7 @@ TestRunner:test("what a held word brings up: read and set in one place", functio
         TestRunner:assertEqual(LongPress.setWordPlace(features, step[1]), step[2], step[1] .. ": the bypass was turned over")
         TestRunner:assertEqual(now(features), step[1])
         TestRunner:assertEqual(features._dictionary_popup_decided, true, "the wizard has nothing left to ask")
-        TestRunner:assertTrue(type(LongPress.WORD_PLACES[step[1]]) == "string", "with its words")
+        TestRunner:assertTrue(type(LongPress.wordPlaces({}, "the bypass")[step[1]]) == "string", "with its words")
     end
     features = { dictionary_in_popup = true }
     LongPress.setWordPlace(features, "ai")
@@ -323,6 +323,24 @@ TestRunner:test("what a held word brings up: read and set in one place", functio
     -- its Long-press actions by the names of its own menu
     TestRunner:assertEqual(LongPress.actionLabel("select"), LongPress.ACTION_NAMES.select)
     TestRunner:assertEqual(LongPress.actionLabel("one_of_a_later_koreader"), "one_of_a_later_koreader")
+end)
+
+-- KOReader's own way by what it is set to now (B1196)
+TestRunner:test("whether KOReader looks a held word up as it is set, and what its own way is then called", function()
+    local DICTIONARY = "KOReader's Dictionary Window (default)"
+    for _idx, case in ipairs({
+        { {}, true }, { { action = "translate" }, true }, { { action = "ask", single_word = false }, true },
+        { { action = "dictionary", single_word = true }, true },
+        { { action = "translate", single_word = true }, false }, { { single_word = true }, false },
+        { { action = "nothing" }, false }, { { action = "nothing", single_word = true }, false },
+    }) do
+        local state, looks_up = case[1], case[2]
+        TestRunner:assertEqual(LongPress.looksUp(state), looks_up, tostring(_idx))
+        local places = LongPress.wordPlaces(state, "Dictionary Bypass: Quick Define")
+        TestRunner:assertEqual(places.window, looks_up and DICTIONARY
+            or "As set in KOReader: " .. LongPress.actionLabel(state.action), tostring(_idx))
+        TestRunner:assertEqual(places.ai, "Dictionary Bypass: Quick Define")
+    end
 end)
 
 TestRunner:test("KOReader's own list of long-press actions: its table where it runs, in its order; ours without it", function()

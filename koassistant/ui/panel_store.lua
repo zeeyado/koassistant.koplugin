@@ -438,9 +438,18 @@ end
 function PanelStore.setLeft(features, id, left) ownRecord(features, id).left = left end
 
 --- Back to what the panel ships with (how its words stand is not touched)
+-- @return table|nil what the reader had on it, for `restore`
 function PanelStore.reset(features, id)
     local record = recordOf(features, id)
+    local was = record and record.tiles and { tiles = record.tiles, seen = record.seen }
     if record then record.tiles, record.seen = nil, nil end
+    return was
+end
+
+--- What a reset took off it, put back
+function PanelStore.restore(features, id, was)
+    local record = ownRecord(features, id)
+    record.tiles, record.seen = was.tiles, was.seen
 end
 
 --- The same for every panel that ships with the plugin.

@@ -11,8 +11,10 @@
 -- leaving the wizard.
 --
 -- Every question is one window (question_window.lua; its own test:
--- test_question_window). The stand-in for KOReader's dialog here takes no
--- widget, so the words under a heading stand in its title.
+-- test_question_window), and one shape (B1196): a tap marks an answer and writes
+-- nothing; Next writes it, Skip does not, Back shows the question before; a topic
+-- opened from the menu has Cancel and Save. The stand-in for KOReader's dialog here
+-- takes no widget, so the words under a heading stand in its title.
 --
 -- Run: lua tests/unit/test_flow_setup_wizard.lua  (or lua tests/run_tests.lua --unit)
 
@@ -65,6 +67,20 @@ end
 print("Running: test_flow_setup_wizard")
 print("")
 
+-- A function of main.lua, cut out of it, for a stand-in plugin
+local function fromMain(name)
+    local src = read("main.lua")
+    local a = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
+    local AskGPT = {}
+    assert(load("local AskGPT, ActionService, Languages, T, _ = ...\n" .. src:sub(a, (assert(src:find("\nend\n", a, true))) + 4), "=main.lua"))(
+        AskGPT, require("koassistant.prompts.action_service"), require("koassistant.core.languages"), require("ffi/util").template,
+        function(x) return x end)
+    return AskGPT[name]
+end
+
+-- What a question's window has, its answers and the buttons under them
+local function rowsOf(ui) return table.concat(ui:texts(), " | ") end
+
 -- the real key dialog, cut from its file and bound to stubs for its upvalues
 local function keyDialog()
     local src = read("koassistant/ui/provider_pages.lua")
@@ -106,6 +122,7 @@ TestRunner:test("a key entry cancelled from the wizard's provider list comes bac
         isProviderConfigured = function() return false end,
         getCurrentProvider = function() return "anthropic" end,
         getEffectiveDefaultModel = function() return "m" end,
+        getCustomProviders = function() return {} end,
         showApiKeyDialog = keyDialog(),
     }
     local function run(exit)
@@ -114,7 +131,10 @@ TestRunner:test("a key entry cancelled from the wizard's provider list comes bac
         SetupWizard.stepProvider(plugin, { force = false }, function() advanced = advanced + 1 end)
         local list = ui:top()
         TestRunner:assertTrue(list and list._widget == "ui/widget/buttondialog", "the provider list")
-        ui:tap("Anthropic")
+        TestRunner:assertFalse(pcall(ui.tap, ui, "Next"), "nothing is marked: Next is grey")
+        ui:tap("○ Anthropic")
+        TestRunner:assertTrue(ui:top() == list, "a tap only marks")
+        ui:tap("Next")
         TestRunner:assertEqual(ui:top()._widget, "ui/widget/inputdialog", exit .. ": the key dialog")
         if exit == "cancel" then
             ui:tap("Cancel")
@@ -129,8 +149,8 @@ TestRunner:test("a key entry cancelled from the wizard's provider list comes bac
             end
         end
         local top = ui:top()
-        TestRunner:assertTrue(top and top._widget == "ui/widget/buttondialog" and ui:has("Anthropic"),
-            exit .. ": the provider list is back (top: " .. tostring(top and top._widget) .. ")")
+        TestRunner:assertTrue(top and top._widget == "ui/widget/buttondialog" and ui:has("● Anthropic"),
+            exit .. ": the provider list is back, as it was marked (top: " .. tostring(top and top._widget) .. ")")
         TestRunner:assertEqual(advanced, 0, exit .. ": the step did not advance")
     end
     run("cancel")
@@ -152,7 +172,10 @@ local function providerPlugin(features, has_key)
         getProviderDisplayName = function(_p, id) return ({ anthropic = "Anthropic", deepseek = "DeepSeek", ollama = "Ollama" })[id] or id end,
         updateConfigFromSettings = function() end,
         testModel = function() end,
-        isProviderConfigured = function(_p, id) return has_key and has_key(id) or (store.features.api_keys or {})[id] ~= nil end,
+        isProviderConfigured = function(_p, id)
+            return id == "ollama" or has_key and has_key(id) or (store.features.api_keys or {})[id] ~= nil
+        end,
+        getCustomProviders = function() return store.features.custom_providers or {} end,
         getCurrentProvider = function() return store.features.provider or "anthropic" end,
         getCurrentModel = function() return store.features.model end,
         getEffectiveDefaultModel = function(_p, id) return id .. "-default" end,
@@ -194,9 +217,12 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     local advanced = 0
     SetupWizard.stepProvider(plugin, {}, function() advanced = advanced + 1 end)
     TestRunner:assertTrue(ui:top().title:find("Connect an AI provider\n", 1, true) == 1
-        and ui:top().title:find("the next window takes its API key and says where to get it", 1, true) ~= nil, ui:top().title)
-    TestRunner:assertTrue(ui:has("Skip"), "a question can be passed by")
-    ui:tap("DeepSeek")
+        and ui:top().title:find("The next window takes its API key and says where to get it.", 1, true) ~= nil, ui:top().title)
+    TestRunner:assertTrue(ui:has("Skip") and not ui:has("Back"), "the first question: it can be passed by, and nothing is before it")
+    TestRunner:assertTrue(rowsOf(ui):find("●", 1, true) == nil, "nothing is connected, so nothing is marked")
+    ui:tap("○ DeepSeek")
+    TestRunner:assertEqual(next(store.features), nil, "a mark writes nothing")
+    ui:tap("Next")
     local hint = ui:top().input_hint
     TestRunner:assertTrue(hint:find("Where to get one: platform.deepseek.com\n", 1, true) ~= nil, "the address, as it is typed: " .. hint)
     TestRunner:assertTrue(hint:find("Long to type? From a file… reads it from a text file", 1, true) ~= nil and ui:texts()[1] == "From a file…",
@@ -207,7 +233,7 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     TestRunner:assertEqual(#ui.stack, 1, "one window is up")
     TestRunner:assertTrue(ui:top().title:find("AI provider\nDeepSeek API key saved.", 1, true) == 1
         and ui:top().title:find("A few small requests show whether it works.", 1, true) ~= nil, "it says what was done: " .. ui:top().title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Test Model | Continue")
+    TestRunner:assertEqual(rowsOf(ui), "Test Model | Change the API key… | Back | Next")
     TestRunner:assertEqual(store.features.provider, "deepseek", "the first key picks its provider")
     TestRunner:assertEqual(store.features.model, "deepseek-default")
     -- the test's own window comes over this one, which stays for a second try
@@ -215,21 +241,48 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     plugin.testModel = function(_p, id, model) tested = id .. ": " .. tostring(model) end
     ui:tap("Test Model")
     TestRunner:assertEqual(tested, "deepseek: deepseek-default", "the model in use")
-    TestRunner:assertTrue(ui:has("Continue"), "still there after a test")
-    store.features.provider, store.features.model = "gemini", "another-one"
-    ui:tap("Test Model")
-    TestRunner:assertEqual(tested, "deepseek: deepseek-default", "where another provider answers: the one it would start with")
-    store.features.provider, store.features.model = "deepseek", "deepseek-default"
-    ui:tap("Continue")
+    TestRunner:assertTrue(ui:has("Next"), "still there after a test")
+    -- a key that does not work is typed again from here, and Cancel in the box comes back to it
+    ui:tap("Change the API key…")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/inputdialog")
+    ui:tap("Cancel")
+    TestRunner:assertTrue(ui:has("Test Model"), rowsOf(ui))
+    -- Back: the list, with what answers now marked
+    ui:tap("Back")
+    TestRunner:assertTrue(ui:has("● DeepSeek"), rowsOf(ui))
+    ui:tap("Next")
+    TestRunner:assertTrue(ui:top().title:find("AI provider\nDeepSeek is connected.\n", 1, true) == 1, ui:top().title)
+    ui:tap("Next")
     TestRunner:assertEqual(advanced, 1)
     TestRunner:assertEqual(ui:top(), nil)
     TestRunner:assertEqual(SetupWizard.stateOf(plugin, "provider"), "DeepSeek", "what the last window says of it")
 
+    -- a second provider is put in use as well: the marked one is the one that answers
+    SetupWizard.stepProvider(plugin, { force = true }, function() advanced = advanced + 1 end)
+    TestRunner:assertTrue(ui:top().title:find("AI provider\nConnected: DeepSeek. The marked one answers you", 1, true) == 1, ui:top().title)
+    ui:tap("○ Mistral")
+    ui:tap("Next")
+    ui:type("not-a-real-key")
+    ui:tap("Save")
+    TestRunner:assertEqual(store.features.provider .. ": " .. store.features.model, "mistral: mistral-default")
+    ui:tap("Back")
+    ui:tap("○ DeepSeek")
+    TestRunner:assertEqual(store.features.provider, "mistral", "until Next")
+    ui:tap("Next")
+    TestRunner:assertEqual(store.features.provider .. ": " .. store.features.model, "deepseek: deepseek-default", "connected: no key is asked for")
+    store.features.model = "one-the-reader-picked"
+    ui:tap("Back")
+    ui:tap("Next")
+    TestRunner:assertEqual(store.features.model, "one-the-reader-picked", "the one in use already keeps its model")
+    store.features.api_keys.mistral = nil
+    ui.stack = {}
+
     -- the topic menu later: Clear in that box takes the key away and comes back to the list, and nothing reads as set
     SetupWizard.stepProvider(plugin, { force = true, single = true }, function() advanced = advanced + 1 end)
-    TestRunner:assertTrue(ui:top().title:find("AI provider\nConnected: DeepSeek.", 1, true) == 1, ui:top().title)
-    TestRunner:assertEqual(ui:texts()[1], "Keep as it is", "first of all")
-    ui:tap("DeepSeek")
+    TestRunner:assertTrue(ui:has("● DeepSeek") and ui:has("Cancel") and ui:has("Next") and not ui:has("Skip"), "a topic: " .. rowsOf(ui))
+    ui:tap("Next")
+    TestRunner:assertEqual(rowsOf(ui), "Test Model | Change the API key… | Back | Done")
+    ui:tap("Change the API key…")
     ui:tap("Clear")
     TestRunner:assertEqual(store.features.api_keys.deepseek, nil)
     local list
@@ -237,9 +290,24 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
         if type(w.title) == "string" and w.title:find("Connect an AI provider", 1, true) == 1 then list = w end
     end
     TestRunner:assertTrue(list ~= nil, "the provider list again, with nothing connected")
-    TestRunner:assertTrue(ui:has("Back", list) and not ui:has("Skip", list), "from the menu the way out leads back to it")
+    TestRunner:assertTrue(ui:has("Cancel", list) and not ui:has("Skip", list), "from the menu the way out leads back to it")
     TestRunner:assertEqual(SetupWizard.stateOf(plugin, "provider"), "not set")
     TestRunner:assertEqual(advanced, 1, "the step has not gone on")
+    ui:restore()
+
+    -- the provider that is in use before anything is picked: its key is all that is stored, back and forth too
+    ui = Recorder.install()
+    plugin, store = providerPlugin({})
+    SetupWizard.stepProvider(plugin, {}, function() end)
+    ui:tap("○ Anthropic")
+    ui:tap("Next")
+    ui:type("not-a-real-key")
+    ui:tap("Save")
+    ui:tap("Back")
+    TestRunner:assertTrue(ui:has("● Anthropic"), rowsOf(ui))
+    ui:tap("Next")
+    TestRunner:assertTrue(store.features.api_keys.anthropic ~= nil and store.features.provider == nil and store.features.model == nil,
+        "no provider and no model of its own: " .. tostring(store.features.provider) .. ", " .. tostring(store.features.model))
     ui:restore()
 
     -- outside the wizard the box still says it saved, in a notice, and tells its caller nothing was cleared
@@ -254,37 +322,68 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     ui:restore()
 end)
 
-TestRunner:test("Ollama needs no key: it is picked at once, and its window has the row that sets its address", function()
+TestRunner:test("Ollama needs no key, the subscription signs in, and every other provider stands one tap further", function()
     local ui = Recorder.install()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local plugin, store = providerPlugin({ model = "another-one" })
     local asked, advanced = 0, 0
     plugin.showOllamaServerManager = function() asked = asked + 1 end
     SetupWizard.stepProvider(plugin, {}, function() advanced = advanced + 1 end)
-    ui:tap("Ollama (local)")
+    ui:tap("○ Ollama (local)")
+    TestRunner:assertEqual(store.features.provider, nil, "a mark writes nothing")
+    ui:tap("Next")
     TestRunner:assertEqual(store.features.provider, "ollama")
     TestRunner:assertEqual(store.features.model, nil, "another provider's model goes")
     TestRunner:assertTrue(ui:top().title:find("Ollama needs no API key.", 1, true) ~= nil
         and ui:top().title:find("localhost:11434", 1, true) ~= nil, "it says where it is looked for: " .. ui:top().title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Set its address… | Test Model | Continue")
+    TestRunner:assertEqual(rowsOf(ui), "Set its address… | Test Model | Back | Next")
     ui:tap("Set its address…")
     TestRunner:assertEqual(asked, 1)
-    TestRunner:assertTrue(ui:has("Continue"), "the window waits under it")
-    ui:tap("Continue")
+    TestRunner:assertTrue(ui:has("Next"), "the window waits under it")
+    ui:tap("Next")
     TestRunner:assertEqual(advanced, 1)
     ui:restore()
 
-    -- every other built-in provider stands one tap further, and Back comes from there
+    -- the other built-in providers and the reader's own: a list behind this one, and the pick stands in its row
     ui = Recorder.install()
-    SetupWizard.stepProvider((providerPlugin({})), {}, function() end)
-    local first = table.concat(ui:texts(), " | ")
+    plugin, store = providerPlugin({ custom_providers = { { id = "custom_mine", name = "Mine" } } })
+    SetupWizard.stepProvider(plugin, {}, function() end)
+    local first = rowsOf(ui)
     ui:tap("Other providers…")
-    TestRunner:assertTrue(ui:has("groq") and not ui:has("DeepSeek"), "the others: " .. table.concat(ui:texts(), " | "))
+    TestRunner:assertTrue(ui:has("○ groq") and ui:has("○ custom_mine") and not ui:has("○ DeepSeek"), "the others: " .. rowsOf(ui))
+    TestRunner:assertTrue(ui:has("Back") and ui:has("Skip") and ui:has("Next"), "of the same shape")
+    ui:back()
+    TestRunner:assertEqual(rowsOf(ui), first, "the first list again, by the Back key")
+    ui:tap("Other providers…")
+    ui:tap("○ groq")
     ui:tap("Back")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), first, "the first list again")
+    TestRunner:assertTrue(ui:has("● Other provider: groq") and not ui:has("Other providers…"), rowsOf(ui))
+    ui:tap("○ DeepSeek")
+    TestRunner:assertTrue(ui:has("Other providers…") and ui:has("● DeepSeek"), "one is marked: " .. rowsOf(ui))
     ui:tap("Other providers…")
-    ui:tapOutside()
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), first, "by a tap beside it too")
+    ui:tap("○ groq")
+    ui:tap("Next")
+    TestRunner:assertEqual(ui:top()._widget, "ui/widget/inputdialog", "its key comes next")
+    TestRunner:assertTrue(ui:top().title:find("groq", 1, true) == 1, ui:top().title)
+    ui:restore()
+
+    -- the subscription: its sign-in has windows of its own; cancelled, the list is back
+    ui = Recorder.install()
+    plugin = providerPlugin({})
+    local real_oauth, done = package.loaded["koassistant.api.openai_codex_oauth"], nil
+    package.loaded["koassistant.api.openai_codex_oauth"] = { startInteractiveConnect = function(_p, on_done) done = on_done end }
+    advanced = 0
+    SetupWizard.stepProvider(plugin, {}, function() advanced = advanced + 1 end)
+    ui:tap("○ OpenAI Subscription (no API key)")
+    TestRunner:assertEqual(done, nil)
+    ui:tap("Next")
+    TestRunner:assertEqual(#ui.stack, 0)
+    done(false)
+    TestRunner:assertTrue(ui:has("● OpenAI Subscription (no API key)"), rowsOf(ui))
+    ui:tap("Next")
+    done(true)
+    TestRunner:assertEqual(advanced, 1)
+    package.loaded["koassistant.api.openai_codex_oauth"] = real_oauth
     ui:restore()
 end)
 
@@ -322,9 +421,11 @@ TestRunner:test("a key put into apikeys.lua before the first start: the question
     -- several: which one answers
     ui, store, plugin, advanced = run({ deepseek = "stand-in", openrouter = "stand-in" }, {})
     TestRunner:assertTrue(ui:top().title:find("Your apikeys.lua has keys for these. Which one should answer?", 1, true) ~= nil, ui:top().title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "DeepSeek | openrouter")
-    TestRunner:assertEqual(advanced[1], 0, "it waits for the answer")
-    ui:tap("openrouter")
+    TestRunner:assertEqual(rowsOf(ui), "○ DeepSeek | ○ openrouter | Skip | Next")
+    TestRunner:assertFalse(pcall(ui.tap, ui, "Next"), "it waits for the answer")
+    ui:tap("○ openrouter")
+    TestRunner:assertEqual(advanced[1], 0)
+    ui:tap("Next")
     TestRunner:assertEqual(store.features.provider, "openrouter")
     TestRunner:assertEqual(SetupWizard.stateOf(plugin, "provider"), "openrouter and 1 more")
     TestRunner:assertEqual(advanced[1], 1)
@@ -339,10 +440,10 @@ TestRunner:test("a key put into apikeys.lua before the first start: the question
     lfs.attributes, _G.dofile = before.attributes, before.dofile
 end)
 
-TestRunner:test("the privacy question: a preset goes straight on, and Block everything says what its name does not", function()
+TestRunner:test("the privacy question: what holds is marked, Next writes the marked one, and Block everything says what its name does not", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     for _i, case in ipairs({
-        { answer = "● Default (Ask)", preset = "default" }, { answer = "○ Allow everything", preset = "full" },
+        { preset = "default" }, { answer = "○ Allow everything", preset = "full" },
         { answer = "○ Block everything", preset = "minimal", says = true },
     }) do
         local ui = Recorder.install()
@@ -351,21 +452,28 @@ TestRunner:test("the privacy question: a preset goes straight on, and Block ever
         plugin.applyPrivacyPresetQuietly = function(_p, preset) applied = preset end
         local advanced = 0
         SetupWizard.stepPrivacy(plugin, {}, function() advanced = advanced + 1 end)
-        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "● Default (Ask) | ○ Allow everything | ○ Block everything | Skip",
+        TestRunner:assertEqual(rowsOf(ui), "● Default (Ask) | ○ Allow everything | ○ Block everything | Skip | Next",
             "what is set now is marked")
         TestRunner:assertTrue(ui:top().title:find("Privacy\nSome actions use more than the words you select", 1, true) == 1, ui:top().title)
-        ui:tap(case.answer)
+        TestRunner:assertTrue(ui:top().title:find("\nLater: Settings → Privacy & Data.", 1, true) ~= nil, ui:top().title)
+        if case.answer then ui:tap(case.answer) end
+        TestRunner:assertEqual(applied, nil, "a mark writes nothing")
+        ui:tap("Next")
         TestRunner:assertEqual(applied, case.preset)
         if case.says then
             local note = ui:top()
             TestRunner:assertTrue(note ~= nil and note.title:find("Everything is blocked\nYour question, the text you select and the book information (Title & author) still go with a request.", 1, true) == 1,
                 "what still goes: " .. tostring(note and note.title))
             TestRunner:assertTrue(note.title:find("spoiler protection does not know where you are", 1, true) ~= nil, "and what stops working")
+            TestRunner:assertEqual(rowsOf(ui), "Back | Next")
+            ui:tap("Back")
+            TestRunner:assertTrue(ui:has("● Block everything"), "a change of mind: " .. rowsOf(ui))
+            ui:tap("Next")
             TestRunner:assertEqual(advanced, 0)
-            ui:tap("Continue")
+            ui:tap("Next")
         end
-        TestRunner:assertEqual(ui:top(), nil, case.answer .. ": no window after it")
-        TestRunner:assertEqual(advanced, 1, case.answer)
+        TestRunner:assertEqual(ui:top(), nil, case.preset .. ": no window after it")
+        TestRunner:assertEqual(advanced, 1, case.preset)
         ui:restore()
     end
     -- passed by: nothing is written, and it can come again
@@ -373,8 +481,15 @@ TestRunner:test("the privacy question: a preset goes straight on, and Block ever
     local plugin, store = providerPlugin({})
     plugin.applyPrivacyPresetQuietly = function() error("no preset was picked") end
     SetupWizard.stepPrivacy(plugin, {}, function() end)
+    ui:tap("○ Allow everything")
     ui:tap("Skip")
     TestRunner:assertEqual(next(store.features), nil)
+    -- values set one by one are none of the three: they can stay
+    store.features = { enable_notebook_sharing = true }
+    SetupWizard.stepPrivacy(plugin, { force = true, single = true }, function() end)
+    TestRunner:assertEqual(rowsOf(ui), "● Keep as it is: Custom | ○ Default (Ask) | ○ Allow everything | ○ Block everything | Cancel | Save")
+    ui:tap("Save")
+    TestRunner:assertEqual(ui:top(), nil)
     -- an update check: what is new, and that nothing of theirs was changed
     SetupWizard.stepPrivacy(plugin, { update = true, force = true }, function() end)
     TestRunner:assertTrue(ui:top().title:find("Privacy\nNew: KOAssistant asks you the first time", 1, true) == 1
@@ -440,6 +555,13 @@ local function selectionPlugin(features)
         },
         updateConfigFromSettings = function() end,
         getProviderDisplayName = function(_p, id) return id end,
+        isProviderConfigured = function(_p, id) return (stored.features.api_keys or {})[id] ~= nil end,
+        getCustomProviders = function() return {} end,
+        getEffectivePrimaryLanguage = fromMain("getEffectivePrimaryLanguage"),
+        bypassLabel = fromMain("bypassLabel"),
+        buildDictionaryBypassActionMenu = function()
+            return { { text = "Dictionary", action_id = "dictionary" }, { text = "Quick Define", action_id = "quick_define" } }
+        end,
     }, stored
 end
 
@@ -452,13 +574,14 @@ TestRunner:test("the question about the selection menu: asked once, each answer 
     local box = ui:top()
     TestRunner:assertTrue(box ~= nil and box.title:find("Selection menu\n", 1, true) == 1, "the question is shown")
     TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-        "○ In KOReader's windows too (recommended) | ● Only in KOAssistant's windows | Skip",
-        "the question names the answer most readers will want; the default itself stays off (B826)")
+    TestRunner:assertEqual(rowsOf(ui),
+        "● In KOReader's windows too (recommended) | ○ Only in KOAssistant's windows | Skip | Next",
+        "the question marks the answer most readers will want; the default itself stays off (B826)")
     TestRunner:assertTrue(box.title:find("Copy, Dictionary, Wikipedia, Translate and your actions", 1, true) ~= nil
         and box.title:find("KOReader's dictionary window, text viewers and footnotes can have it too", 1, true) ~= nil,
         "and says what the menu gives, and where")
-    ui:tap("○ In KOReader's windows too (recommended)")
+    TestRunner:assertEqual(next(stored.features), nil)
+    ui:tap("Next")
     TestRunner:assertEqual(stored.features.enhance_text_selection, true)
     TestRunner:assertEqual(stored.features._selection_menu_decided, true)
     TestRunner:assertEqual(went_on, 1, "the chain goes on, once")
@@ -466,11 +589,12 @@ TestRunner:test("the question about the selection menu: asked once, each answer 
     SetupWizard.stepSelection(plugin, {}, function() went_on = went_on + 1 end)
     TestRunner:assertEqual(went_on, 2, "not asked again")
     SetupWizard.stepSelection(plugin, { force = true }, function() went_on = went_on + 1 end)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-        "● In KOReader's windows too (recommended) | ○ Only in KOAssistant's windows | Skip")
     ui:tap("○ Only in KOAssistant's windows")
+    ui:tap("Next")
     TestRunner:assertEqual(stored.features.enhance_text_selection, false)
     TestRunner:assertEqual(went_on, 3)
+    SetupWizard.stepSelection(plugin, { force = true }, function() end)
+    TestRunner:assertTrue(ui:has("● Only in KOAssistant's windows"), "an answer once given is what is marked: " .. rowsOf(ui))
     ui:restore()
 
     ui = Recorder.install()
@@ -502,7 +626,7 @@ TestRunner:test("the last window offers Quick Settings and the wizard's other to
             "the last window is shown")
         TestRunner:assertTrue(box.title:find("• AI provider: not set\n• Privacy: Default (Ask)\n", 1, true) ~= nil,
             "what each topic of this chain is set to now: " .. box.title)
-        TestRunner:assertEqual(table.concat(ui:texts(), " | "), "More choices… | Open Quick Settings | Done")
+        TestRunner:assertEqual(rowsOf(ui), "More choices… | Open Quick Settings | Done")
         TestRunner:assertEqual(box.title:find("Nothing answers yet", 1, true) ~= nil, face.update == nil,
             "what to do first: said after a first setup alone")
         TestRunner:assertTrue(box.title:find("Settings → Setup Wizard changes any of this later.", 1, true) ~= nil, box.title)
@@ -514,12 +638,18 @@ TestRunner:test("the last window offers Quick Settings and the wizard's other to
         TestRunner:assertEqual(#ui.stack, 0, "the last window is closed, and the page behind it")
         ui:restore()
     end
-    -- the other ways out close the page too: Done, and a tap beside the window
-    for _i, way in ipairs({ "Done", "beside" }) do
-        local ui = Recorder.install()
-        SetupWizard.stepFinish((selectionPlugin({})), { topics = {}, page = aPage() })
-        if way == "Done" then ui:tap("Done") else ui:tapOutside() end
-        TestRunner:assertEqual(#ui.stack, 0, way)
+    -- the other way out closes the page too; a tap beside the window is none, and Back goes to the last question
+    do
+        local ui, went_back = Recorder.install(), 0
+        local ctx = { topics = {}, page = aPage(), back = function() went_back = went_back + 1 end }
+        SetupWizard.stepFinish((selectionPlugin({})), ctx)
+        ui:tapOutside()
+        TestRunner:assertEqual(rowsOf(ui), "More choices… | Open Quick Settings | Back | Done")
+        ui:tap("Back")
+        TestRunner:assertTrue(went_back == 1 and #ui.stack == 1, "the page stands: the setup is not over")
+        SetupWizard.stepFinish((selectionPlugin({})), ctx)
+        ui:tap("Done")
+        TestRunner:assertEqual(#ui.stack, 0)
         ui:restore()
     end
     -- More choices…: every topic with what is set, the two the first setup left out among them
@@ -614,8 +744,8 @@ TestRunner:test("the step about the selection menu: its probe, its place in the 
     TestRunner:assertTrue(registry:find('"_selection_menu_decided"', 1, true) ~= nil)
 end)
 
--- What a long press on a word brings up (B1009, B1063): KOReader's dictionary in
--- its own window or in the small popup, or an AI answer at once.
+-- What a long press on a word brings up (B1009, B1063, B1196): KOReader's dictionary
+-- in its own window or in the Minimal Popup, or the Dictionary Bypass with its action.
 -- A plugin whose KOReader has `n` dictionaries in use (nil: it does not say);
 -- calls = what an answer asks of the plugin besides storing it
 local function dictionaryPlugin(features, n)
@@ -642,78 +772,119 @@ TestRunner:test("the question about a long-pressed word: each answer writes what
     local function step(c) SetupWizard.stepDictionary(plugin, c, function() went_on = went_on + 1 end) end
     step({})
     local title = ui:top().title
-    TestRunner:assertTrue(title:find("Long press on a word\nWhat should it bring up?\n", 1, true) == 1, "the question: " .. title)
-    TestRunner:assertTrue(title:find("KOReader's dictionary sends nothing to an AI.", 1, true) ~= nil, "it says what stays on the reader")
-    TestRunner:assertTrue(title:find("An AI answer (Quick Define) explains the word as it is used there. Each word is one request, with its sentence.", 1, true) ~= nil,
-        "and what the other answer sends, by the action's own name")
-    TestRunner:assertTrue(title:find("No dictionary is in use", 1, true) == nil and title:find("connect an AI provider first", 1, true) == nil,
+    TestRunner:assertTrue(title:find("Long press on a word\nKOReader's dictionary sends nothing to an AI.\n", 1, true) == 1, "it says what stays on the reader: " .. title)
+    TestRunner:assertTrue(title:find("Dictionary Bypass runs an action on the word instead: one request for each word, with its sentence.", 1, true) ~= nil,
+        "and what the bypass sends")
+    TestRunner:assertTrue(title:find("\nLater: Settings → Dictionary.", 1, true) ~= nil, "and where it is changed later")
+    TestRunner:assertTrue(title:find("No dictionary is in use", 1, true) == nil and title:find("needs an AI provider first", 1, true) == nil,
         "nothing about what is missing where nothing is")
     TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-        "● KOReader's dictionary window | ○ The dictionary in a small popup | ○ An AI answer | Skip", "with what it brings up now marked")
-    ui:tap("○ The dictionary in a small popup")
+    local WINDOW, POPUP = "KOReader's Dictionary Window (default)", "KOReader's Dictionary in the Minimal Popup"
+    local BYPASS, MORE = "Dictionary Bypass: Quick Define", "Another action for the bypass…"
+    TestRunner:assertEqual(rowsOf(ui), "● " .. WINDOW .. " | ○ " .. POPUP .. " | ○ " .. BYPASS .. " | " .. MORE .. " | Skip | Next",
+        "with what it brings up now marked, in the names Settings has")
+    ui:tap("○ " .. POPUP)
+    TestRunner:assertEqual(stored.features.dictionary_in_popup, nil, "a mark writes nothing")
+    ui:tap("Next")
     TestRunner:assertEqual(stored.features.dictionary_in_popup, true)
     TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, false)
     TestRunner:assertEqual(stored.features._dictionary_popup_decided, true)
     TestRunner:assertEqual(went_on, 1, "the chain goes on, once")
-    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "dictionary"), "the dictionary in a small popup")
+    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "dictionary"), POPUP)
     TestRunner:assertEqual(#calls, 0, "the bypass was off: nothing to switch")
     -- answered: a chain passes it by; forced (the topic menu, Run everything) it shows the state
     step({})
     TestRunner:assertEqual(went_on, 2, "not asked again")
     step({ force = true })
-    TestRunner:assertTrue(ui:has("● The dictionary in a small popup") and ui:has("○ An AI answer"), table.concat(ui:texts(), " | "))
-    ui:tap("○ An AI answer")
+    TestRunner:assertTrue(ui:has("● " .. POPUP) and ui:has("○ " .. BYPASS), rowsOf(ui))
+    ui:tap("○ " .. BYPASS)
+    ui:tap("Next")
     TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, true)
+    TestRunner:assertEqual(stored.features.dictionary_bypass_action, nil, "the action it has by itself is not stored as a pick")
     TestRunner:assertEqual(stored.features.dictionary_in_popup, true, "the popup stays on for the words that still go to the dictionary")
     TestRunner:assertEqual(table.concat(calls, " | "), "the bypass is true | KOReader's long press: dictionary",
         "it works at once, and a KOReader setting that would keep it from coming is named")
     TestRunner:assertEqual(went_on, 3, "one answer, one step on")
-    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "dictionary"), "an AI answer (Quick Define)")
+    TestRunner:assertEqual(SetupWizard.stateOf(plugin, "dictionary"), BYPASS)
     step({ force = true })
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-        "○ KOReader's dictionary window | ○ The dictionary in a small popup | ● An AI answer | Skip", "one is picked, whatever the popup's switch says")
-    ui:tap("○ KOReader's dictionary window")
+    TestRunner:assertTrue(ui:has("○ " .. POPUP) and ui:has("● " .. BYPASS), "one is marked, whatever the popup's switch says")
+    ui:tap("○ " .. WINDOW)
+    ui:tap("Next")
     TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, false)
     TestRunner:assertEqual(stored.features.dictionary_in_popup, false)
     TestRunner:assertEqual(calls[3], "the bypass is false", "switched back at once")
     TestRunner:assertEqual(#calls, 3)
     TestRunner:assertEqual(went_on, 4)
+
+    -- another action: a second page of the same question, on which a mark is the bypass with that action
+    step({ force = true })
+    ui:tap(MORE)
+    TestRunner:assertEqual(rowsOf(ui), "○ Dictionary | ● Quick Define | Back | Skip | Next")
+    ui:tap("Back")
+    TestRunner:assertTrue(ui:has("● " .. WINDOW), "looked at, and nothing marked: " .. rowsOf(ui))
+    ui:tap(MORE)
+    ui:tap("○ Dictionary")
+    ui:tap("Back")
+    TestRunner:assertTrue(ui:has("● Dictionary Bypass: Dictionary") and ui:has("○ " .. WINDOW), rowsOf(ui))
+    TestRunner:assertEqual(stored.features.dictionary_bypass_action, nil)
+    ui:tap("Next")
+    TestRunner:assertEqual(stored.features.dictionary_bypass_action, "dictionary")
+    TestRunner:assertEqual(stored.features.dictionary_bypass_enabled, true)
+    TestRunner:assertEqual(went_on, 5)
+    -- Next on that page is the answer too, with the one that stands marked there
+    stored.features.dictionary_bypass_enabled = false
+    step({ force = true })
+    ui:tap(MORE)
+    ui:tap("Next")
+    TestRunner:assertTrue(stored.features.dictionary_bypass_enabled and stored.features.dictionary_bypass_action == "dictionary")
+    TestRunner:assertEqual(went_on, 6)
     ui:restore()
 
-    -- passed by, by its button and by a tap outside
-    for _i, way in ipairs({ "button", "outside" }) do
-        ui = Recorder.install()
-        local later, later_stored = dictionaryPlugin({}, 1)
-        local passed = 0
-        SetupWizard.stepDictionary(later, {}, function() passed = passed + 1 end)
-        if way == "button" then ui:tap("Skip") else ui:tapOutside() end
-        TestRunner:assertEqual(next(later_stored.features), nil, way .. ": writes nothing")
-        TestRunner:assertEqual(passed, 1, way)
-        ui:restore()
-    end
+    -- passed by with something marked: nothing is written
+    ui = Recorder.install()
+    local later, later_stored = dictionaryPlugin({}, 1)
+    local passed = 0
+    SetupWizard.stepDictionary(later, {}, function() passed = passed + 1 end)
+    ui:tapOutside()
+    TestRunner:assertEqual(passed, 0, "a tap beside the window is no answer")
+    ui:tap("○ " .. POPUP)
+    ui:tap("Skip")
+    TestRunner:assertEqual(next(later_stored.features), nil)
+    TestRunner:assertEqual(passed, 1)
+    ui:restore()
 end)
 
 TestRunner:test("the question about a long-pressed word leaves out what this install cannot have, and says what it needs", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local KEY = { anthropic = "stand-in" }
     local NONE = "No dictionary is in use in KOReader yet: its Search menu adds one (Settings, then Dictionary settings)."
-    local CONNECT = "For an AI answer, connect an AI provider first."
-    local STAYS, ASKS, WITH = "KOReader's dictionary sends nothing to an AI.", "Each word is one request", ", with its sentence."
+    local CONNECT = "It needs an AI provider first."
+    local STAYS, ASKS, WITH = "KOReader's dictionary sends nothing to an AI.", "one request for each word", ", with its sentence."
+    local NOT_LOOKED_UP = "KOReader is set not to look up a word at a long press, so its dictionary is not among the choices."
+    local WINDOW, POPUP = "● KOReader's Dictionary Window (default)", "○ KOReader's Dictionary in the Minimal Popup"
+    local BYPASS, FOOT = "○ Dictionary Bypass: Quick Define | Another action for the bypass…", "Cancel | Save"
+    local saved_reader = rawget(_G, "G_reader_settings")
     for _i, case in ipairs({
-        { features = {}, n = 0, rows = "● KOReader's dictionary window | Back", says = { NONE, CONNECT }, not_says = { STAYS, ASKS } },
-        { features = {}, n = nil, rows = "● KOReader's dictionary window | Back", says = { NONE, CONNECT }, not_says = { STAYS, ASKS } },
-        { features = {}, n = 1, rows = "● KOReader's dictionary window | ○ The dictionary in a small popup | Back",
-            says = { STAYS, CONNECT }, not_says = { NONE, ASKS } },
-        { features = { api_keys = KEY }, n = 0, rows = "● KOReader's dictionary window | ○ An AI answer | Back",
-            says = { NONE, ASKS, WITH }, not_says = { CONNECT, STAYS } },
+        { features = {}, n = 0, rows = { WINDOW, FOOT }, says = { NONE, CONNECT }, not_says = { STAYS, ASKS } },
+        { features = {}, n = nil, rows = { WINDOW, FOOT }, says = { NONE, CONNECT }, not_says = { STAYS, ASKS } },
+        { features = {}, n = 1, rows = { WINDOW, POPUP, FOOT }, says = { STAYS, CONNECT }, not_says = { NONE, ASKS } },
+        { features = { api_keys = KEY }, n = 0, rows = { WINDOW, BYPASS, FOOT }, says = { NONE, ASKS, WITH }, not_says = { CONNECT, STAYS } },
         -- the sentence is named only where it goes along
-        { features = { api_keys = KEY, dictionary_context_mode = "none" }, n = 1, says = { ASKS .. "." }, not_says = { WITH, "as it is used there" } },
-        { features = { api_keys = KEY, nearby_text_sharing = "never" }, n = 1, says = { ASKS .. "." }, not_says = { WITH, "as it is used there" } },
+        { features = { api_keys = KEY, dictionary_context_mode = "none" }, n = 1, says = { ASKS .. "." }, not_says = { WITH } },
+        { features = { api_keys = KEY, nearby_text_sharing = "never" }, n = 1, says = { ASKS .. "." }, not_says = { WITH } },
         -- the reader's own pick for that action
-        { features = { api_keys = KEY, dictionary_bypass_action = "dictionary" }, n = 1, says = { "An AI answer (Dictionary) explains" }, not_says = {} },
+        { features = { api_keys = KEY, dictionary_bypass_action = "dictionary" }, n = 1, says = {}, not_says = {},
+            rows = { WINDOW, POPUP, "○ Dictionary Bypass: Dictionary | Another action for the bypass…", FOOT } },
+        -- KOReader's own way is named by what KOReader is set to now
+        { features = { api_keys = KEY }, n = 1, koreader = { highlight_action_on_single_word = true }, says = { NOT_LOOKED_UP, ASKS },
+            not_says = { STAYS, NONE }, rows = { "● As set in KOReader: Ask with popup dialog", BYPASS, FOOT } },
+        { features = { api_keys = KEY }, n = 1, koreader = { default_highlight_action = "nothing" }, says = { NOT_LOOKED_UP },
+            not_says = { STAYS }, rows = { "● As set in KOReader: Do nothing", BYPASS, FOOT } },
+        { features = { api_keys = KEY }, n = 1, koreader = { highlight_action_on_single_word = true, default_highlight_action = "dictionary" },
+            says = { STAYS }, not_says = { NOT_LOOKED_UP }, rows = { WINDOW, POPUP, BYPASS, FOOT } },
     }) do
         local ui = Recorder.install()
+        _G.G_reader_settings = { readSetting = function(_s, key) return (case.koreader or {})[key] end }
         SetupWizard.stepDictionary(dictionaryPlugin(case.features, case.n), { force = true, single = true }, function() end)
         local title = ui:top().title
         for _j, text in ipairs(case.says) do
@@ -722,30 +893,46 @@ TestRunner:test("the question about a long-pressed word leaves out what this ins
         for _j, text in ipairs(case.not_says) do
             TestRunner:assertTrue(title:find(text, 1, true) == nil, _i .. " does not say: " .. text .. "\n" .. title)
         end
-        if case.rows then TestRunner:assertEqual(table.concat(ui:texts(), " | "), case.rows, tostring(_i)) end
+        if case.rows then TestRunner:assertEqual(rowsOf(ui), table.concat(case.rows, " | "), tostring(_i)) end
         ui:restore()
     end
+    _G.G_reader_settings = saved_reader
 end)
 
 TestRunner:test("the long-press step: its probe, its place in the chain, the topic menu, the update check and the registry", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
-    local decided, detail = SetupWizard.probeDictionaryF({})
+    local function probe(features) return SetupWizard.probeDictionaryF(features, { window = "W", popup = "P", ai = "B" }) end
+    local decided, detail = probe({})
     TestRunner:assertFalse(decided, "never asked")
-    TestRunner:assertEqual(detail, "KOReader's dictionary window")
-    TestRunner:assertFalse((SetupWizard.probeDictionaryF({ dictionary_in_popup = false, dictionary_bypass_enabled = false })),
+    TestRunner:assertEqual(detail, "W")
+    TestRunner:assertFalse((probe({ dictionary_in_popup = false, dictionary_bypass_enabled = false })),
         "a stored off is the schema's default after a reset, not an answer")
-    TestRunner:assertTrue((SetupWizard.probeDictionaryF({ dictionary_in_popup = false, _dictionary_popup_decided = true })))
-    local on, on_detail = SetupWizard.probeDictionaryF({ dictionary_in_popup = true })
+    TestRunner:assertTrue((probe({ dictionary_in_popup = false, _dictionary_popup_decided = true })))
+    local on, on_detail = probe({ dictionary_in_popup = true })
     TestRunner:assertTrue(on, "turned on by hand in the settings: nothing left to ask")
-    TestRunner:assertEqual(on_detail, "the dictionary in a small popup")
+    TestRunner:assertEqual(on_detail, "P")
     -- the bypass on: a word goes to the action, whatever the popup's switch says
     for _i, popup in ipairs({ true, false }) do
-        local ai, ai_detail = SetupWizard.probeDictionaryF({ dictionary_bypass_enabled = true, dictionary_in_popup = popup }, "Quick Define")
+        local ai, ai_detail = probe({ dictionary_bypass_enabled = true, dictionary_in_popup = popup })
         TestRunner:assertTrue(ai)
-        TestRunner:assertEqual(ai_detail, "an AI answer (Quick Define)")
+        TestRunner:assertEqual(ai_detail, "B")
     end
-    TestRunner:assertEqual(select(2, SetupWizard.probeDictionaryF({ dictionary_bypass_enabled = true })), "an AI answer",
-        "its action is gone: no name")
+    TestRunner:assertEqual(SetupWizard.stateOf((dictionaryPlugin({ dictionary_bypass_enabled = true, dictionary_bypass_action = "gone" })), "dictionary"),
+        "Dictionary Bypass: gone (no longer exists)")
+    -- the row in the list of topics has room for a word or two
+    local saved_reader = rawget(_G, "G_reader_settings")
+    for _i, case in ipairs({
+        { { _dictionary_popup_decided = true }, {}, "Dictionary Window" }, { { dictionary_in_popup = true }, {}, "Minimal Popup" },
+        { { _dictionary_popup_decided = true }, { default_highlight_action = "nothing" }, "As set in KOReader" },
+        { { dictionary_bypass_enabled = true }, {}, "Dictionary Bypass" },
+    }) do
+        local ui = Recorder.install()
+        _G.G_reader_settings = { readSetting = function(_s, key) return case[2][key] end }
+        SetupWizard.showTopicMenu((dictionaryPlugin(case[1], 1)))
+        TestRunner:assertTrue(ui:has("Long press on a word: ✓ " .. case[3]), rowsOf(ui))
+        ui:restore()
+    end
+    _G.G_reader_settings = saved_reader
     local src = read("koassistant/ui/setup_wizard.lua")
     TestRunner:assertEqual(select(2, src:gsub('key = "dictionary"', "")), 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("dictionary = true", 1, true) ~= nil, "PROBED lists it")
@@ -812,6 +999,8 @@ local function updateCheck(features, configured, version)
         "Backup", "Finish" }) do
         SetupWizard["step" .. key] = function(_plugin, ctx, next_step)
             asked[#asked + 1] = key:lower() .. (ctx.force and " (forced)" or "") .. " " .. ctx.step.at .. "/" .. ctx.step.of
+            -- (a step whose question is answered passes by itself: no window of it to come back to)
+            if ctx.key and (ctx.force or not configured[ctx.key]) then ctx.seen[ctx.key] = true end
             if next_step then next_step() end
         end
     end
@@ -836,7 +1025,9 @@ TestRunner:test("a version with no step of its own: the note names what the skip
     TestRunner:assertTrue(note.title:find("Language: not set", 1, true) == nil and note.title:find("Privacy: not set", 1, true) == nil
         and note.title:find("Selection menu: not set", 1, true) == nil, "a step that is set, or listed already, gets no such line")
     TestRunner:assertTrue(note.title:find("\u{2014}", 1, true) == nil, "no em dash")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Check now | Later")
+    TestRunner:assertEqual(rowsOf(ui), "Later | Check now")
+    ui:tapOutside()
+    TestRunner:assertTrue(ui:top() == note and stored.features._wizard_version == "0.25.0", "a tap beside the note is no answer")
     ui:tap("Check now")
     TestRunner:assertEqual(stored.features._wizard_version, "0.26.1", "the stamp is this version")
     TestRunner:assertEqual(table.concat(asked, " > "), "selection (forced) 1/3 > marks 2/3 > icons 3/3 > finish 3/3",
@@ -846,12 +1037,12 @@ TestRunner:test("a version with no step of its own: the note names what the skip
     restore()
     ui:restore()
 
-    -- Later stamps too, and asks nothing; so does a tap beside the note
-    for _i, way in ipairs({ "Later", "beside" }) do
+    -- Later stamps too, and asks nothing; so does the device's Back key
+    for _i, way in ipairs({ "Later", "Back" }) do
         ui = Recorder.install()
         SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.25.0" }, { provider = true }, "0.26.1")
         SetupWizard.runUpdate(plugin)
-        if way == "Later" then ui:tap("Later") else ui:tapOutside() end
+        if way == "Later" then ui:tap("Later") else ui:back() end
         TestRunner:assertEqual(stored.features._wizard_version, "0.26.1", way)
         TestRunner:assertEqual(#asked, 0, way)
         TestRunner:assertEqual(#ui.stack, 0, way)
@@ -895,7 +1086,7 @@ TestRunner:test("the update check of 0.27.0: the dictionary's line and its quest
     -- (the automatic backup, new in this release too, is answered here; its own test is below)
     local title, asked, stored = run({ _wizard_version = "0.26.0", auto_backup = "off" }, 2)
     TestRunner:assertTrue(title:find("KOAssistant was updated to v0.27.0\n", 1, true) == 1
-        and title:find("\u{2022} Long press on a word: the dictionary in a small popup beside the word", 1, true) ~= nil, title)
+        and title:find("\u{2022} Long press on a word: KOReader's dictionary in the Minimal Popup, beside the word", 1, true) ~= nil, title)
     TestRunner:assertTrue(title:find("not set", 1, true) == nil, "said once, not again as not set: " .. title)
     TestRunner:assertEqual(asked, "dictionary (forced) 1/1 > finish 1/1")
     TestRunner:assertEqual(stored.features._wizard_version, "0.27.0", "and stamped")
@@ -934,8 +1125,8 @@ TestRunner:test("the question about Quick Settings' new tiles: theirs or the new
     TestRunner:assertTrue(title:find("Quick Settings\n", 1, true) == 1 and title:find("You had arranged yours, so it is as you left it.", 1, true) ~= nil, title)
     TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
     TestRunner:assertTrue(title:find("Long-press a tile to move or remove it.", 1, true) ~= nil, title)
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "● Keep mine | ○ Use the new tiles | Skip")
-    ui:tap("● Keep mine")
+    TestRunner:assertEqual(rowsOf(ui), "● Keep mine | ○ Use the new tiles | Skip | Next")
+    ui:tap("Next")
     TestRunner:assertEqual(#PanelStore.tiles(stored.features, "quick_settings"), theirs, "nothing of theirs is touched")
     TestRunner:assertEqual(stored.features._panels_decided, true)
     TestRunner:assertEqual(SetupWizard.stateOf(plugin, "panels"), "your own tiles")
@@ -944,24 +1135,43 @@ TestRunner:test("the question about Quick Settings' new tiles: theirs or the new
     -- from the list of topics, once more
     step({ force = true, single = true })
     ui:tap("○ Use the new tiles")
+    TestRunner:assertTrue(PanelStore.isArranged(stored.features, "quick_settings"), "a mark takes nothing away")
+    ui:tap("Save")
     TestRunner:assertEqual(went_on, 3)
     TestRunner:assertFalse(PanelStore.isArranged(stored.features, "quick_settings"))
     TestRunner:assertEqual(#PanelStore.tiles(stored.features, "quick_settings"), #PanelStore.shipped("quick_settings"), "the new set, whole")
     TestRunner:assertEqual(SetupWizard.stateOf(plugin, "panels"), "the new tiles")
+
+    -- in a chain the reader can come back to it: their own list is there until the setup is over
+    plugin, stored = arrangedPlugin()
+    local mine = table.concat(stored.features.panels[1].tiles, " ")
+    local ctx = { force = true }
+    step(ctx)
+    ui:tap("○ Use the new tiles")
+    ui:tap("Next")
+    TestRunner:assertFalse(PanelStore.isArranged(stored.features, "quick_settings"))
+    step(ctx)
+    TestRunner:assertEqual(rowsOf(ui), "○ Keep mine | ● Use the new tiles | Skip | Next", "with the answer given")
+    ui:tap("Next")
+    TestRunner:assertFalse(PanelStore.isArranged(stored.features, "quick_settings"), "the same answer twice is one answer")
+    step(ctx)
+    ui:tap("○ Keep mine")
+    ui:tap("Next")
+    TestRunner:assertEqual(table.concat(stored.features.panels[1].tiles, " "), mine, "every one of theirs is back in its place")
+    TestRunner:assertEqual(ctx.tiles, nil)
     ui:restore()
 
-    -- passed by, by its button and by a tap outside
-    for _i, way in ipairs({ "button", "outside" }) do
-        ui = Recorder.install()
-        local later, later_stored = arrangedPlugin()
-        local passed = 0
-        SetupWizard.stepPanels(later, {}, function() passed = passed + 1 end)
-        if way == "button" then ui:tap("Skip") else ui:tapOutside() end
-        TestRunner:assertEqual(later_stored.features._panels_decided, nil, way)
-        TestRunner:assertTrue(PanelStore.isArranged(later_stored.features, "quick_settings"), way)
-        TestRunner:assertEqual(passed, 1, way)
-        ui:restore()
-    end
+    -- passed by
+    ui = Recorder.install()
+    local later, later_stored = arrangedPlugin()
+    local passed = 0
+    SetupWizard.stepPanels(later, {}, function() passed = passed + 1 end)
+    ui:tap("○ Use the new tiles")
+    ui:tap("Skip")
+    TestRunner:assertEqual(later_stored.features._panels_decided, nil)
+    TestRunner:assertTrue(PanelStore.isArranged(later_stored.features, "quick_settings"))
+    TestRunner:assertEqual(passed, 1)
+    ui:restore()
 end)
 
 TestRunner:test("that question comes to readers whose own list was kept, after the update and in the list of topics, and to nobody else", function()
@@ -1049,9 +1259,10 @@ TestRunner:test("the question about the automatic backup: an answer is a pick of
         TestRunner:assertTrue(title:find("Automatic backup\n", 1, true) == 1, title)
         TestRunner:assertTrue(title:find("on this device, without your API keys", 1, true) ~= nil, "where they are, and what is not in them: " .. title)
         TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
-        TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-            "○ Weekly (recommended) | ○ Daily | ○ Monthly | ● No automatic backup | Skip", "off is what holds")
-        ui:tap("○ Weekly (recommended)")
+        TestRunner:assertEqual(rowsOf(ui),
+            "● Weekly (recommended) | ○ Daily | ○ Monthly | ○ No automatic backup | Skip | Next", "nothing is picked yet: the recommended one is marked")
+        TestRunner:assertEqual(stored.features.auto_backup, nil, "and nothing is on")
+        ui:tap("Next")
         TestRunner:assertEqual(stored.features.auto_backup, "weekly")
         TestRunner:assertEqual(on_disk, "weekly", "written at once")
         TestRunner:assertTrue(#looks == 1 and looks[1] == plugin, "the first one is made right away, as after a pick in Settings")
@@ -1061,9 +1272,14 @@ TestRunner:test("the question about the automatic backup: an answer is a pick of
         TestRunner:assertEqual(went_on, 2, "answered: a chain passes it by")
         -- from the list of topics: what holds is marked, and it can go off
         step({ force = true, single = true })
-        TestRunner:assertEqual(table.concat(ui:texts(), " | "),
-            "● Weekly (recommended) | ○ Daily | ○ Monthly | ○ No automatic backup | Back")
+        TestRunner:assertEqual(rowsOf(ui),
+            "● Weekly (recommended) | ○ Daily | ○ Monthly | ○ No automatic backup | Cancel | Save")
+        ui:tap("Save")
+        TestRunner:assertEqual(#looks, 1, "the same again makes no second backup")
+        went_on = went_on - 1
+        step({ force = true, single = true })
         ui:tap("○ No automatic backup")
+        ui:tap("Save")
         TestRunner:assertEqual(stored.features.auto_backup, "off")
         TestRunner:assertEqual(#looks, 1, "nothing is made")
         TestRunner:assertEqual(SetupWizard.stateOf(plugin, "backup"), "Off")
@@ -1072,20 +1288,19 @@ TestRunner:test("the question about the automatic backup: an answer is a pick of
         for _i, how in ipairs({ "Daily", "Monthly" }) do
             step({ force = true })
             ui:tap("○ " .. how)
+            ui:tap("Next")
             TestRunner:assertEqual(stored.features.auto_backup, how:lower())
         end
         ui:restore()
-        -- passed by, by its button and by a tap outside: nothing is stored, and it is asked another time
-        for _i, way in ipairs({ "button", "outside" }) do
-            ui = Recorder.install()
-            local later, later_stored = selectionPlugin({})
-            local passed = 0
-            SetupWizard.stepBackup(later, {}, function() passed = passed + 1 end)
-            if way == "button" then ui:tap("Skip") else ui:tapOutside() end
-            TestRunner:assertEqual(next(later_stored.features), nil, way)
-            TestRunner:assertEqual(passed, 1, way)
-            ui:restore()
-        end
+        -- passed by: nothing is stored, and it is asked another time
+        ui = Recorder.install()
+        local later, later_stored = selectionPlugin({})
+        local passed = 0
+        SetupWizard.stepBackup(later, {}, function() passed = passed + 1 end)
+        ui:tap("Skip")
+        TestRunner:assertEqual(next(later_stored.features), nil)
+        TestRunner:assertEqual(passed, 1)
+        ui:restore()
         TestRunner:assertEqual(#looks, 3)
     end)
 end)
@@ -1193,7 +1408,7 @@ TestRunner:test("a check cut by the font's restart keeps its steps, its topics a
     UIManager.nextTick = function(_um, fn) fn() end
     local SetupWizard, plugin, stored, asked, restore = updateCheck(
         { _wizard_version = "0.26.1", _wizard_resume = { update = true, mark_complete = true, steps = { "privacy", "icons" },
-            topics = { "privacy", "icons" }, asked = 1 } },
+            topics = { "privacy", "icons" }, seen = { privacy = true, icons = true } } },
         { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }, "0.26.1")
     local kept
     local finish = SetupWizard.stepFinish
@@ -1216,10 +1431,11 @@ TestRunner:test("a check cut by the font's restart keeps its steps, its topics a
     UIManager.nextTick = saved_tick
     ui:restore()
     local src = read("koassistant/ui/setup_wizard.lua")
-    TestRunner:assertTrue(src:find("steps = ctx.steps, topics = ctx.topics,", 1, true) ~= nil, "the record is written with the chain's steps and topics")
+    TestRunner:assertTrue(src:find("steps = ctx.steps, topics = ctx.topics, seen = ctx.seen, tiles = ctx.tiles", 1, true) ~= nil,
+        "the record is written with what the chain knows")
 end)
 
-TestRunner:test("the icons question: No icons is a stored answer, a tap beside it too the first time; icons that are on can go off", function()
+TestRunner:test("the icons question: Show icons is marked until the reader has said No, and No is a stored answer", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local saved_state = SetupWizard.readFontState
     local font = "missing"
@@ -1232,42 +1448,59 @@ TestRunner:test("the icons question: No icons is a stored answer, a tap beside i
         return ui, stored
     end
     local ui, stored = step({}, { update = true })
-    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nSmall icons like these can mark KOAssistant's menus, buttons and panels. They need an emoji font (860 KB), and KOReader has to restart for it.", 1, true) == 1,
-        "the question is shown, with what it costs")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "○ Show icons | ● No icons")
-    ui:tap("● No icons")
+    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nKOAssistant marks its menus, buttons and panels with small icons like these.\nThey need an emoji font (860 KB) and a restart of KOReader: both come next.", 1, true) == 1,
+        "the question is shown, with what it costs: " .. ui:top().title)
+    TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
+    ui:tap("○ No icons")
+    ui:tap("Next")
     for _i, key in ipairs({ "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }) do
         TestRunner:assertEqual(stored.features[key], false, key .. ": an explicit off: the probe reads it as decided")
     end
     TestRunner:assertEqual(went_on, 1, "the check goes on, once")
     ui:restore()
-    -- a tap beside the window: an answer while nothing was decided, none over a stored choice
-    ui, stored = step({}, {})
-    ui:tapOutside()
-    TestRunner:assertEqual(stored.features.enable_emoji_icons, false)
+    -- a No once said stays marked, and passing the question by says nothing
+    ui = step({ enable_emoji_icons = false }, { force = true })
+    TestRunner:assertEqual(rowsOf(ui), "○ Show icons | ● No icons | Skip | Next")
     ui:restore()
+    ui, stored = step({}, {})
+    ui:tap("Skip")
+    TestRunner:assertEqual(stored.features.enable_emoji_icons, nil)
+    ui:restore()
+    -- (a settings reset writes no No in the reader's name)
+    local Schema = require("koassistant.ui.settings_schema")
+    local reset = Schema.applyDefaults({ enable_emoji_icons = true, enable_emoji_panel_icons = false }, {})
+    for _i, key in ipairs({ "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }) do
+        TestRunner:assertEqual(reset[key], nil, key)
+        TestRunner:assertEqual(Schema:getItemById(key).default, false, key .. ": off until somebody turns it on, the font is not there")
+    end
     font = "installed"
     ui, stored = step({ enable_emoji_icons = true, enable_emoji_panel_icons = false }, { force = true })
-    TestRunner:assertEqual(ui:top().title:match("Small icons.*"), "Small icons like these can mark KOAssistant's menus, buttons and panels.",
-        "with the font there, nothing about a font")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "● Show icons | ○ No icons | Empty boxes? Install the font again")
-    ui:tapOutside()
+    TestRunner:assertTrue(ui:top().title:find("small icons like these.\nLater: Settings → Menus & Buttons → Emoji & Icons.", 1, true) ~= nil,
+        "with the font there, nothing about a font: " .. ui:top().title)
+    TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | ○ Empty boxes? Install the font again | Skip | Next")
+    ui:tap("Skip")
     TestRunner:assertEqual(stored.features.enable_emoji_icons, true, "what they had stays")
     TestRunner:assertEqual(stored.features.enable_emoji_panel_icons, false)
     ui:restore()
     ui, stored = step({ enable_emoji_icons = true }, { force = true, single = true })
-    TestRunner:assertTrue(ui:has("Back"), "from the topic menu there is a way back to it")
+    TestRunner:assertTrue(ui:has("Cancel") and ui:has("Save"), "from the topic menu there is a way back to it")
     ui:tap("○ No icons")
+    ui:tap("Save")
     TestRunner:assertEqual(stored.features.enable_emoji_icons, false, "off again")
     ui:restore()
-    -- a reader who has the icons on is not asked in an update check, and nothing is written over their switch
-    went_on = 0
-    ui, stored = step({ enable_emoji_panel_icons = true }, { update = true })
-    TestRunner:assertEqual(ui:top(), nil, "icons on and the font there: no question")
-    TestRunner:assertEqual(stored.features.enable_emoji_icons, nil)
-    TestRunner:assertEqual(went_on, 1)
+    -- icons that are on without a font are asked about in the same window, which says what is wrong
+    font = "missing"
+    ui = step({ enable_emoji_icons = true }, { update = true, force = true })
+    TestRunner:assertTrue(ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. The font (860 KB) and a restart of KOReader come next.", 1, true) ~= nil,
+        ui:top().title)
+    TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
     ui:restore()
-    -- nor does such a check count them, or name them in its note
+    font = "restart"
+    ui = step({}, { force = true })
+    TestRunner:assertTrue(ui:top().title:find("Their font is installed. KOReader has to restart to use it.", 1, true) ~= nil, ui:top().title)
+    ui:restore()
+    -- an update check does not count them where they are on and show, or name them in its note
+    font = "installed"
     local function applies(features) return SetupWizard.applies((selectionPlugin(features)), "icons", true) end
     TestRunner:assertFalse(applies({ enable_emoji_icons = true }), "on, and the font there")
     TestRunner:assertTrue(applies({}), "off")
@@ -1277,13 +1510,18 @@ TestRunner:test("the icons question: No icons is a stored answer, a tap beside i
     -- the look after the restart: a no writes no switch, a yes all three
     font = "installed"
     ui, stored = step({ _wizard_font_pending_confirm = true }, { force = true, single = true })
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Yes, turn the icons on | No")
+    TestRunner:assertEqual(rowsOf(ui), "● Yes, turn the icons on | ○ No | Cancel | Save")
     TestRunner:assertEqual(ui:top().modal, true, "the answer to what brought it goes beneath it")
-    ui:tap("No")
+    ui:tap("○ No")
+    ui:tap("Save")
     TestRunner:assertEqual(next(stored.features), nil, "the look is done, the icons stay as they were")
     ui:restore()
     ui, stored = step({ _wizard_font_pending_confirm = true }, { force = true, single = true })
-    ui:tap("Yes, turn the icons on")
+    ui:tap("Cancel")
+    TestRunner:assertEqual(next(stored.features), nil, "it does not come at every start")
+    ui:restore()
+    ui, stored = step({ _wizard_font_pending_confirm = true }, { force = true, single = true })
+    ui:tap("Save")
     TestRunner:assertTrue(stored.features.enable_emoji_icons and stored.features.enable_emoji_panel_icons
         and stored.features.enable_data_access_indicators)
     TestRunner:assertEqual(stored.features._wizard_font_pending_confirm, nil)
@@ -1295,8 +1533,8 @@ end)
 -- setting's shipped value, so a step that only looks whether its setting is
 -- there took itself for answered: "Run the wizard" showed the welcome and then
 -- the last window. The reset's own function runs here (cut from main.lua), and
--- the wizard's real steps with their real probes.
-local function freshStart(features)
+-- the wizard's real steps with their real probes. gestures = KOReader's own, as they are.
+local function freshStart(features, gestures)
     local src = read("main.lua")
     local function cut(name)
         local s = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
@@ -1312,9 +1550,14 @@ local function freshStart(features)
     -- KOReader's own gestures stay through a Fresh start, and it has a dictionary
     plugin.ui = {
         dictionary = { getNumberOfDictionaries = function() return 1, 1, 0 end },
-        gestures = { settings = { data = { gesture_fm = {},
+        gestures = { settings = { flush = function() end, data = gestures or { gesture_fm = {},
             gesture_reader = { tap_right_bottom_corner = { koassistant_quick_actions = true } } } } },
     }
+    for _i, name in ipairs({ "syncDictionaryBypass", "warnIfLongPressBlocks" }) do plugin[name] = function() end end
+    plugin.applyPrivacyPresetQuietly = function(_p, preset)
+        require("koassistant.request.privacy_gates").applyPreset(stored.features, preset)
+        stored.features._privacy_decided = true
+    end
 
     local lfs = require("libs/libkoreader-lfs")
     local UIManager, Device, Font = require("ui/uimanager"), require("device"), require("ui/font")
@@ -1337,7 +1580,8 @@ local function freshStart(features)
     Font.fallbacks = {}
     local koreader = run.koreader
     _G.G_reader_settings = { readSetting = function(_self, key, default) return koreader[key] == nil and default or koreader[key] end,
-        saveSetting = function(_self, key, value) koreader[key] = value end }
+        saveSetting = function(_self, key, value) koreader[key] = value end,
+        isTrue = function(_self, key) return koreader[key] == true end }
 
     local ui = Recorder.install()
     -- a window answered: KOReader's boxes and messages close before their answer runs
@@ -1350,15 +1594,20 @@ local function freshStart(features)
         end
         error("no answer for: " .. tostring(w.title or w.text))
     end
-    -- the windows that come, by their first line, until the last one
-    local function walk(names)
+    -- the windows that come, by their first line, until the last one. how = the buttons to
+    -- tap, the first that is there; how[title] = those of the windows of that name
+    local function walk(how)
         local seen = {}
         while ui:top() and #seen < 20 do
             local w = ui:top()
             run.last = w
             seen[#seen + 1] = tostring(w.title or w.text):match("^[^\n]*")
             if seen[#seen] == "Setup complete" then break end
-            answer(names)
+            -- (a question is read at a glance)
+            if w._widget == "ui/widget/buttondialog" and type(w.text) == "string" then
+                TestRunner:assertTrue(#w.text <= 300, seen[#seen] .. ": " .. #w.text .. " characters above its answers, at most 300")
+            end
+            answer(how[seen[#seen]] or how)
             if restarts > 0 then break end
         end
         return table.concat(seen, " > ")
@@ -1383,8 +1632,10 @@ local function freshStart(features)
     return run
 end
 
--- what a reader who keeps everything answers
-local KEEP = { "Start", "Keep as it is", "Keep as they are", "● No icons", "Skip" }
+-- what a reader taps who passes every question by
+local KEEP = { "Start", "Skip" }
+-- and one who does the same, but for the icons and their font
+local function withFont(...) return { "Start", "Skip", Icons = { ... } } end
 -- the windows of a wizard that asks everything, from the first to the icons
 local ASKED = "Welcome to KOAssistant > AI provider > Privacy > Language > Long press on a word > Selection menu"
     .. " > Button marks > Open it with a gesture > Automatic backup > Icons"
@@ -1420,9 +1671,7 @@ TestRunner:test("a wizard that asks everything goes on asking after the font's r
     local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
-    local install = { "○ Show icons", "Restart now" }
-    for _i, name in ipairs(KEEP) do install[#install + 1] = name end
-    TestRunner:assertEqual(run.walk(install), ASKED .. " > Icons", "one window about the font, and it is the last question")
+    TestRunner:assertEqual(run.walk(withFont("Restart now", "Next")), ASKED .. " > Icons", "one window about the font, and it is the last question")
     TestRunner:assertTrue(run.last.title:find("Icons\nThe emoji font is installed. KOReader has to restart to use it; the setup then goes on from here.", 1, true) == 1,
         run.last.title)
     -- the next start
@@ -1430,7 +1679,8 @@ TestRunner:test("a wizard that asks everything goes on asking after the font's r
     TestRunner:assertTrue(require("koassistant.ui.setup_wizard").resumePending(run.plugin), "the start is taken")
     TestRunner:assertTrue(run.ui:top().title:find("Icons\n📄", 1, true) == 1
         and run.ui:top().title:find("Do you see small pictures here, and no empty boxes?", 1, true) ~= nil, run.ui:top().title)
-    TestRunner:assertEqual(run.walk({ "Yes, turn the icons on" }), "Icons > Setup complete", "the look at the icons ends it")
+    TestRunner:assertEqual(rowsOf(run.ui), "● Yes, turn the icons on | ○ No | Back | Skip | Next")
+    TestRunner:assertEqual(run.walk({ "Next" }), "Icons > Setup complete", "the look at the icons ends it")
     local summary = run.ui:top().title
     TestRunner:assertTrue(summary:find("• Language: English\n", 1, true) ~= nil and summary:find("• Icons: on\n", 1, true) ~= nil,
         "the last window names what was set before the restart too: " .. summary)
@@ -1443,14 +1693,12 @@ end)
 
 TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a Mac), and from its topic alone", function()
     local Device = require("device")
-    local install = { "○ Show icons" }
-    for _i, name in ipairs(KEEP) do install[#install + 1] = name end
     -- the setup: its last window follows Show icons, and asks for the restart
     local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
     Device.canRestart = function() return false end
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
-    TestRunner:assertEqual(run.walk(install), ASKED .. " > Setup complete", "no window between Show icons and the last one")
+    TestRunner:assertEqual(run.walk(withFont("Next")), ASKED .. " > Setup complete", "no window between Show icons and the last one")
     TestRunner:assertTrue(run.ui:top().title:find("• Icons: on after a restart\n", 1, true) ~= nil
         and run.ui:top().title:find("\nRestart KOReader to finish.\n", 1, true) ~= nil, run.ui:top().title)
     run.restore()
@@ -1458,34 +1706,44 @@ TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a
     run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
-    table.insert(install, "Restart later")
-    TestRunner:assertEqual(run.walk(install), ASKED .. " > Icons > Setup complete")
+    TestRunner:assertEqual(run.walk(withFont("Restart later", "Next")), ASKED .. " > Icons > Setup complete")
     TestRunner:assertTrue(run.ui:top().title:find("\nRestart KOReader to finish.\n", 1, true) ~= nil, run.ui:top().title)
     TestRunner:assertEqual(run.stored.features._wizard_resume, nil, "nothing is left to resume")
     TestRunner:assertEqual(run.stored.features._wizard_font_pending_confirm, true, "the look at the icons waits for the next start")
+    -- a change of mind after that: Back from the last window, and No icons needs no restart
+    run.ui:tap("Back")
+    TestRunner:assertTrue(run.ui:has("● Show icons"), rowsOf(run.ui))
+    run.ui:tap("○ No icons")
+    run.ui:tap("Next")
+    TestRunner:assertTrue(run.ui:top().title:find("• Icons: off\n", 1, true) ~= nil
+        and run.ui:top().title:find("Restart KOReader to finish.", 1, true) == nil, run.ui:top().title)
+    TestRunner:assertEqual(run.stored.features._wizard_font_pending_confirm, nil, "and no look at them at the next start")
     run.restore()
     -- the topic alone: one window, and the topic menu comes back. A restart from it brings the look alone, no chain
-    for _i, case in ipairs({ { can = false, rows = "OK", tap = "OK", words = "Restart KOReader to use it." },
-        { can = true, rows = "Restart now | Restart later", tap = "Restart later", words = "KOReader has to restart to use it." },
-        { can = true, rows = "Restart now | Restart later", tap = "Restart now", restarts = true } }) do
+    for _i, case in ipairs({ { can = false, rows = "Back | OK", tap = "OK", words = "Restart KOReader to use it." },
+        { can = true, rows = "Back | Restart later | Restart now", tap = "Restart later", words = "KOReader has to restart to use it." },
+        { can = true, rows = "Back | Restart later | Restart now", tap = "Restart now", restarts = true } }) do
         run = freshStart({})
         Device.canRestart = function() return case.can end
         local went_on = 0
         require("koassistant.ui.setup_wizard").stepIcons(run.plugin, { force = true, single = true },
             function() went_on = went_on + 1 end)
-        run.answer({ "○ Show icons" })
+        run.ui:tap("Save")
         local title = run.ui:top().title
         TestRunner:assertTrue(title:find("Icons\nThe emoji font is installed. " .. (case.words or ""), 1, true) == 1, title)
         TestRunner:assertTrue(title:find("the setup then goes on", 1, true) == nil, "there is no setup to go on")
-        TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), case.rows)
+        TestRunner:assertEqual(rowsOf(run.ui), case.rows)
+        run.ui:tap("Back")
+        TestRunner:assertEqual(rowsOf(run.ui), "● Show icons | ○ No icons | Cancel | Save", "back at the question")
+        run.ui:tap("Save")
         run.ui:tap(case.tap)
         TestRunner:assertEqual(run.restarts(), case.restarts and 1 or 0)
         TestRunner:assertEqual(went_on, case.restarts and 0 or 1, "the topic menu comes back")
         TestRunner:assertEqual(run.stored.features._wizard_resume, nil, "no chain to resume")
         run.restarted()
         TestRunner:assertTrue(require("koassistant.ui.setup_wizard").resumePending(run.plugin), "the next start brings the look")
-        TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Yes, turn the icons on | No")
-        run.ui:tap("Yes, turn the icons on")
+        TestRunner:assertEqual(rowsOf(run.ui), "● Yes, turn the icons on | ○ No | Cancel | Save")
+        run.ui:tap("Save")
         TestRunner:assertEqual(#run.ui.stack, 0, "and no last window after it")
         run.restore()
     end
@@ -1503,25 +1761,26 @@ TestRunner:test("a panel that stands under the setup is drawn again: when the se
         -- the look at the icons alone, with the first thing opened after the font's restart
         run = freshStart({})
         SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() end)
-        run.answer({ "○ Show icons" })
+        run.ui:tap("Save")
         run.ui:tap("Restart later")
         run.restarted()
         TestRunner:assertTrue(SetupWizard.resumePending(run.plugin))
         TestRunner:assertEqual(#drawn, 0, "not while it asks")
-        run.ui:tap("Yes, turn the icons on")
+        run.ui:tap("Save")
         TestRunner:assertEqual(table.concat(drawn, "; "), "0 over it, icons true")
         run.restore()
         -- the end of a setup, by each way out of its last window
-        for _i, way in ipairs({ "Done", "beside", "Open Quick Settings", "More choices…" }) do
+        for _i, way in ipairs({ "Done", "Open Quick Settings", "More choices…" }) do
             run, drawn = freshStart({}), {}
             local opened_after
             run.plugin.onKOAssistantAISettings = function() opened_after = #drawn end
             SetupWizard.stepFinish(run.plugin, { topics = {}, page = aPage() })
             TestRunner:assertEqual(#drawn, 0)
-            if way == "beside" then run.ui:tapOutside() else run.ui:tap(way) end
+            run.ui:tapOutside()
+            TestRunner:assertEqual(#drawn, 0, "a tap beside it is no way out")
+            run.ui:tap(way)
             TestRunner:assertEqual(#drawn, 1, way)
-            -- (KOReader closes a window after it has run what a tap beside it does)
-            TestRunner:assertTrue(drawn[1]:find(way == "beside" and "^1 over it" or "^0 over it") ~= nil, way .. ": " .. drawn[1])
+            TestRunner:assertTrue(drawn[1]:find("^0 over it") ~= nil, way .. ": " .. drawn[1])
             if way == "Open Quick Settings" then TestRunner:assertEqual(opened_after, 1, "before the other panel comes") end
             run.restore()
         end
@@ -1531,7 +1790,9 @@ TestRunner:test("a panel that stands under the setup is drawn again: when the se
         for _i, text in ipairs(run.ui:texts()) do
             if text:find("^Icons: ") then run.ui:tap(text) break end
         end
-        run.answer({ "● No icons" })
+        run.ui:tap("○ No icons")
+        TestRunner:assertEqual(#drawn, 0, "a mark is no answer")
+        run.ui:tap("Save")
         TestRunner:assertEqual(table.concat(drawn, "; "), "0 over it, icons false")
         TestRunner:assertTrue(run.ui:has("Run everything"), "the topics are back")
         run.restore()
@@ -1548,24 +1809,25 @@ TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the loo
     TestRunner:assertTrue(run.ui:top().title:find("Emoji font\nKOAssistant's icons need an emoji font, and KOReader has none.", 1, true) == 1, run.ui:top().title)
     TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Install the font | Not now")
     run.ui:tap("Install the font")
-    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restart now | Restart later")
+    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restart later | Restart now")
     TestRunner:assertTrue(run.ui:top().title:find("Emoji font\nThe emoji font is installed.", 1, true) == 1, run.ui:top().title)
     run.ui:tap("Restart later")
     TestRunner:assertEqual(#run.ui.stack, 0)
     -- installed, not loaded yet: the restart alone
     SetupWizard.showFontRow(run.plugin)
-    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restart now | Restart later")
+    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restart later | Restart now")
     run.ui:tap("Restart later")
     -- loaded: the look; with the icons on already, a no copies the font again
     run.restarted()
     run.stored.features._wizard_font_pending_confirm = nil
     SetupWizard.showFontRow(run.plugin)
-    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Yes, turn the icons on | No")
-    run.ui:tap("Yes, turn the icons on")
+    TestRunner:assertEqual(rowsOf(run.ui), "● Yes, turn the icons on | ○ No | Cancel | Save")
+    TestRunner:assertTrue(run.ui:top().title:find("Emoji font\n", 1, true) == 1, run.ui:top().title)
+    run.ui:tap("Save")
     TestRunner:assertEqual(run.stored.features.enable_emoji_icons, true)
     SetupWizard.showFontRow(run.plugin)
-    TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Yes | No, install the font again")
-    run.ui:tap("Yes")
+    TestRunner:assertEqual(rowsOf(run.ui), "● Yes | ○ No, install the font again | Cancel | Save")
+    run.ui:tap("Save")
     TestRunner:assertEqual(#run.ui.stack, 0, "no last window of a setup")
     TestRunner:assertEqual(run.stored.features._wizard_resume, nil)
     run.restore()
@@ -1583,50 +1845,275 @@ TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the loo
     run.restore()
 end)
 
-TestRunner:test("the language step with languages set names them and offers to keep them; a pick takes their place", function()
+TestRunner:test("the language question: a box for each, as many as the reader likes, and which of them the answers come in", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
-    local run = freshStart({ interaction_languages = { "English", "French" }, user_languages = "English, French" })
+    local FR = "Fran\u{E7}ais"
+    local run = freshStart({ interaction_languages = { "English", "French" }, user_languages = "English, French", primary_language = "French" })
     local went_on = 0
     local function step(ctx)
         run.ui.stack = {}
         SetupWizard.stepLanguage(run.plugin, ctx or { force = true }, function() went_on = went_on + 1 end)
         return run.ui:top()
     end
+    local function stored()
+        local f = run.stored.features
+        return table.concat(f.interaction_languages or {}, ",") .. " | " .. tostring(f.primary_language) .. " | " .. tostring(f.user_languages)
+    end
+    local function ticked()
+        local out = {}
+        for _i, text in ipairs(run.ui:texts()) do
+            if text:find("☑ ", 1, true) == 1 then out[#out + 1] = text:sub(#"☑ " + 1) end
+        end
+        return table.concat(out, ", ")
+    end
     local box = step()
-    TestRunner:assertTrue(box.title:find("Language\nYour Languages: English, Fran\u{E7}ais. Keep this, or pick one to use instead.", 1, true) == 1, box.title)
-    TestRunner:assertTrue(box.title:find("\u{2014}", 1, true) == nil, "no em dash")
-    TestRunner:assertEqual(run.ui:texts()[1], "Keep as it is", "first of all")
-    run.ui:tap("Keep as it is")
+    TestRunner:assertTrue(box.title:find("Language\nTick every language you use. The AI answers in the one named at the bottom, or in another ticked one when you write in it.", 1, true) == 1, box.title)
+    TestRunner:assertTrue(box.title:find("\nLater: Settings → Language.", 1, true) ~= nil and box.title:find("\u{2014}", 1, true) == nil, box.title)
+    local texts = run.ui:texts()
+    TestRunner:assertEqual(texts[1] .. ", " .. texts[2] .. ", " .. texts[3], "☑ English, ☑ " .. FR .. ", ☐ العربية", "the reader's own first, then the others")
+    TestRunner:assertEqual(ticked(), "English, " .. FR)
+    TestRunner:assertEqual(table.concat(texts, " | ", #texts - 2), "Answer Language: " .. FR .. " | Skip | Next")
+    -- a tick is no answer yet, and the answers' language goes round the ticked ones
+    run.ui:tap("☐ Deutsch")
+    run.ui:tap("Answer Language: " .. FR)
+    TestRunner:assertTrue(run.ui:has("Answer Language: Deutsch"), rowsOf(run.ui))
+    run.ui:tap("Answer Language: Deutsch")
+    TestRunner:assertTrue(run.ui:has("Answer Language: English"), "from the last one to the first")
+    -- one taken away that the answers were in: the first of the others
+    run.ui:tap("☑ English")
+    TestRunner:assertTrue(run.ui:has("Answer Language: " .. FR) and ticked() == FR .. ", Deutsch", rowsOf(run.ui))
+    TestRunner:assertEqual(stored(), "English,French | French | English, French", "nothing is written before Next")
+    run.ui:tap("Next")
+    TestRunner:assertEqual(stored(), "French,German | French | French, German")
     TestRunner:assertEqual(went_on, 1)
-    TestRunner:assertEqual(table.concat(run.stored.features.interaction_languages, ","), "English,French", "nothing is changed")
-    TestRunner:assertEqual(run.ui:top(), nil, "and the step is closed")
-    step({})
-    TestRunner:assertEqual(went_on, 2, "a chain that respects what is set does not ask")
+    -- passed by, and answered already
     step()
-    run.ui:tap("Deutsch")
-    TestRunner:assertEqual(went_on, 3)
-    TestRunner:assertEqual(table.concat(run.stored.features.interaction_languages, ","), "German")
-    TestRunner:assertEqual(run.stored.features.user_languages, "German")
+    run.ui:tap("☐ English")
+    run.ui:tap("Skip")
+    TestRunner:assertEqual(stored(), "French,German | French | French, German")
+    step({})
+    TestRunner:assertEqual(went_on, 3, "a chain that respects what is set does not ask")
+    -- one alone is the answers' language by itself, and none at all is no answer
+    step({ force = true, single = true })
+    run.ui:tap("☑ " .. FR)
+    TestRunner:assertTrue(run.ui:has("Answer Language: Deutsch"))
+    TestRunner:assertFalse(pcall(run.ui.tap, run.ui, "Answer Language: Deutsch"), "one: nothing to choose")
+    run.ui:tap("☑ Deutsch")
+    TestRunner:assertTrue(run.ui:has("Answer Language: not set"), rowsOf(run.ui))
+    TestRunner:assertFalse(pcall(run.ui.tap, run.ui, "Save"))
+    run.ui:tap("☐ Italiano")
+    run.ui:tap("Save")
+    TestRunner:assertEqual(stored(), "Italian | Italian | Italian")
     -- an install from before the list keeps them as one text
     run.stored.features = { user_languages = "English, Arabic" }
-    TestRunner:assertTrue(step().title:find("Your Languages: English, Arabic.", 1, true) ~= nil and run.ui:has("Keep as it is"))
-    -- none set: KOReader's own language first, the others behind it (English where it tells none)
+    step()
+    TestRunner:assertEqual(ticked(), "English, العربية")
+    -- none set: KOReader's own is ticked (English where it tells none), and English stands beside it
     for _i, case in ipairs({ { none = {}, first = "English" }, { none = { interaction_languages = {}, user_languages = "" }, locale = "de", first = "Deutsch", id = "German" } }) do
         run.stored.features = case.none
         run.koreader.language = case.locale
-        TestRunner:assertTrue(step({}).title:find("Language\nWhich language should the AI answer in?", 1, true) == 1, run.ui:top().title)
-        TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), case.first .. " | Another language… | Skip")
-        run.ui:tap("Another language…")
-        TestRunner:assertFalse(run.ui:has("Keep as it is"), "nothing to keep")
-        TestRunner:assertTrue(run.ui:has("Fran\u{E7}ais") and run.ui:has("Back"))
-        run.ui:tap("Back")
-        TestRunner:assertEqual(run.ui:texts()[1], case.first, "the question again")
+        step({})
+        TestRunner:assertEqual(run.ui:texts()[1], "☑ " .. case.first)
+        TestRunner:assertEqual(ticked(), case.first)
+        if case.locale then TestRunner:assertEqual(run.ui:texts()[2], "☐ English") end
         local before = went_on
-        run.ui:tap(case.first)
+        run.ui:tap("Next")
         TestRunner:assertEqual(went_on, before + 1, "one tap")
-        TestRunner:assertEqual(table.concat(run.stored.features.interaction_languages, ","), case.id or "English")
+        TestRunner:assertEqual(run.stored.features.interaction_languages[1] .. ", " .. run.stored.features.primary_language,
+            (case.id or "English") .. ", " .. (case.id or "English"))
     end
     run.restore()
+end)
+
+-- The panels' gestures (B489, B1196): the picker works on a copy, Next takes over what changed
+TestRunner:test("the gestures' question: the suggested corner is marked where it is free, and KOReader's gestures are touched by Next alone", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local GesturePicker = require("koassistant.ui.gesture_picker")
+    local CORNER, BOTH = "tap_right_bottom_corner", "Tap bottom-right corner for both (recommended)"
+    local QA, QS = "koassistant_quick_actions", "koassistant_ai_settings"
+    local function step(gestures, ctx)
+        local run = freshStart({}, gestures)
+        run.went_on, run.ctx = 0, ctx or { force = true }
+        SetupWizard.stepGestures(run.plugin, run.ctx, function() run.went_on = run.went_on + 1 end)
+        run.now = function()
+            local data = run.plugin.ui and run.plugin.ui.gestures.settings.data or gestures
+            local out = {}
+            for _i, id in ipairs({ QA, QS }) do
+                for _j, b in ipairs(GesturePicker.bindingsFor(data, id)) do
+                    out[#out + 1] = id .. " " .. b.section .. " " .. b.slot
+                end
+            end
+            return table.concat(out, ", ")
+        end
+        return run
+    end
+    local ON_CORNER = QA .. " gesture_reader " .. CORNER .. ", " .. QS .. " gesture_fm " .. CORNER
+
+    local run = step({ gesture_reader = {}, gesture_fm = {} })
+    TestRunner:assertEqual(rowsOf(run.ui), "☑ " .. BOTH
+        .. " | Quick Actions: Tap bottom-right corner | Quick Settings: Tap bottom-right corner | Skip | Next")
+    TestRunner:assertTrue(run.ui:top().title:find("With the gear at the top of a panel you rearrange it and make panels of your own, each with its gesture.", 1, true) ~= nil
+        and run.ui:top().title:find("\nLater: Settings → Menus & Buttons → All Panels.", 1, true) ~= nil, run.ui:top().title)
+    TestRunner:assertEqual(run.now(), "", "only marked")
+    run.ui:tap("Skip")
+    TestRunner:assertEqual(run.now() .. run.went_on, "1", "passed by")
+    run.restore()
+
+    run = step({ gesture_reader = {}, gesture_fm = {} })
+    run.ui:tap("Next")
+    TestRunner:assertEqual(run.now(), ON_CORNER)
+    TestRunner:assertEqual(run.went_on, 1)
+    TestRunner:assertEqual(#run.stored.features._wizard_gesture_writes, 2, "what was written into KOReader's gestures is on record")
+    TestRunner:assertEqual(run.ctx.restart_needed, nil, "they work at once")
+    -- once more, from the topics: taken off again
+    SetupWizard.stepGestures(run.plugin, { force = true, single = true }, function() end)
+    TestRunner:assertTrue(run.ui:has("☑ " .. BOTH), rowsOf(run.ui))
+    run.ui:tap("☑ " .. BOTH)
+    TestRunner:assertTrue(run.ui:has("Quick Actions: not set") and run.ui:has("Quick Settings: not set"), rowsOf(run.ui))
+    TestRunner:assertEqual(run.now(), ON_CORNER)
+    run.ui:tap("Save")
+    TestRunner:assertEqual(run.now(), "")
+    run.restore()
+
+    -- another gesture for one panel: it takes the place of the corner that was only suggested
+    run = step({ gesture_reader = {}, gesture_fm = {} })
+    run.ui:tap("Quick Actions: Tap bottom-right corner")
+    TestRunner:assertTrue(run.ui:top().title:find("Quick Actions (reader)\nPick a gesture.", 1, true) == 1, run.ui:top().title)
+    TestRunner:assertTrue(run.ui:top().title:find("starts working", 1, true) == nil, "a pick counts with Next: " .. run.ui:top().title)
+    run.ui:tap("Cancel")
+    TestRunner:assertTrue(run.ui:has("☑ " .. BOTH), "nothing was picked")
+    run.ui:tap("Quick Actions: Tap bottom-right corner")
+    for _i, text in ipairs(run.ui:texts()) do
+        if text:find("Tap corner", 1, true) == 1 then run.ui:tap(text) break end
+    end
+    TestRunner:assertTrue(run.ui:has("Tap bottom-right corner (this one)"), rowsOf(run.ui))
+    TestRunner:assertTrue(run.ui:top().title:find("starts working", 1, true) == nil, run.ui:top().title)
+    run.ui:tap("Tap top-left corner")
+    TestRunner:assertEqual(rowsOf(run.ui), "☐ " .. BOTH
+        .. " | Quick Actions: Tap top-left corner | Quick Settings: Tap bottom-right corner | Skip | Next")
+    TestRunner:assertEqual(run.now(), "")
+    run.ui:tap("Next")
+    TestRunner:assertEqual(run.now(), QA .. " gesture_reader tap_top_left_corner, " .. QS .. " gesture_fm " .. CORNER)
+    run.restore()
+
+    -- a gesture that is set stays beside a second one; a corner that does something else is no suggestion, and stays
+    run = step({ gesture_reader = { [CORNER] = { [QA] = true } }, gesture_fm = {} })
+    TestRunner:assertEqual(rowsOf(run.ui), "☐ " .. BOTH .. " | Quick Actions: Tap bottom-right corner | Quick Settings: not set | Skip | Next",
+        "one has a gesture: nothing is suggested by itself")
+    run.ui:tap("☐ " .. BOTH)
+    run.ui:tap("Next")
+    TestRunner:assertEqual(run.now(), ON_CORNER)
+    TestRunner:assertEqual(#run.stored.features._wizard_gesture_writes, 1, "the one it had is not written again")
+    run.restore()
+    run = step({ gesture_reader = { [CORNER] = { toggle_night_mode = true } }, gesture_fm = {} })
+    TestRunner:assertEqual(rowsOf(run.ui), "Quick Actions: not set | Quick Settings: not set | Skip | Next")
+    run.ui:tap("Next")
+    TestRunner:assertEqual(run.now(), "")
+    TestRunner:assertEqual(run.plugin.ui.gestures.settings.data.gesture_reader[CORNER].toggle_night_mode, true)
+    run.restore()
+
+    -- without KOReader's gestures at hand they are written into its file, and wait for a restart
+    local kept = GesturePicker.access
+    local file = { gesture_reader = {}, gesture_fm = {} }
+    run = freshStart({})
+    local live = run.plugin.ui
+    run.plugin.ui = {}
+    GesturePicker.access = function(plugin)
+        if plugin ~= run.plugin then return kept(plugin) end
+        return file, nil, { data = file, flush = function() end }
+    end
+    local ctx = { force = true }
+    SetupWizard.stepGestures(run.plugin, ctx, function() end)
+    run.ui:tap("Next")
+    TestRunner:assertTrue(file.gesture_reader[CORNER][QA] and file.gesture_fm[CORNER][QS])
+    TestRunner:assertEqual(ctx.restart_needed, true, "the last window says so")
+    GesturePicker.access, run.plugin.ui = kept, live
+    run.restore()
+    -- and where KOReader has no gestures yet there is nothing to pick
+    run = step({}, { force = true })
+    TestRunner:assertEqual(rowsOf(run.ui), "Next")
+    run.restore()
+end)
+
+-- Back and forth through the whole setup (B1196), with its real steps
+TestRunner:test("Next all the way writes what was marked, and Back shows every question again with its answer", function()
+    local shown = {}
+    local show = QuestionWindow.show
+    QuestionWindow.show = function(spec)
+        shown[#shown + 1] = spec.title .. (spec.step and " " .. spec.step.at .. "/" .. spec.step.of or "")
+        return show(spec)
+    end
+    local ok, err = pcall(function()
+        local SetupWizard = require("koassistant.ui.setup_wizard")
+        local run = freshStart({ api_keys = { anthropic = "stand-in" } }, { gesture_reader = {}, gesture_fm = {} })
+        run.stored.features._wizard_new_install = true
+        withLooks(function(looks)
+            SetupWizard.runChain(run.plugin, { mark_complete = true })
+            TestRunner:assertEqual(rowsOf(run.ui), "Start", "nothing is before the first window")
+            run.ui:back()
+            run.ui:tapOutside()
+            TestRunner:assertEqual(rowsOf(run.ui), "Start", "and nothing beside it")
+            run.ui:tap("Start")
+            TestRunner:assertEqual(shown[#shown], "Privacy 1/6", "a provider is connected already")
+            TestRunner:assertFalse(run.ui:has("Back"), "the first question has none")
+            run.ui:tap("○ Allow everything")
+            run.ui:tap("Next")
+            TestRunner:assertEqual(run.stored.features.enable_book_text_extraction, true)
+            TestRunner:assertEqual(shown[#shown], "Language 2/6")
+            -- Back: with the answer given, though it is answered by now; Skip leaves that as it is
+            run.ui:tap("Back")
+            TestRunner:assertEqual(shown[#shown], "Privacy 1/6")
+            TestRunner:assertTrue(run.ui:has("● Allow everything") and not run.ui:has("Back"), rowsOf(run.ui))
+            run.ui:tap("○ Default (Ask)")
+            run.ui:tap("Next")
+            TestRunner:assertEqual(run.stored.features.enable_book_text_extraction, nil, "the other answer takes its place")
+            for _i, title in ipairs({ "Language 2/6", "Long press on a word 3/6", "Open it with a gesture 4/6", "Automatic backup 5/6", "Icons 6/6" }) do
+                TestRunner:assertEqual(shown[#shown], title)
+                if title ~= "Icons 6/6" then run.ui:tap("Next") end
+            end
+            local f = run.stored.features
+            TestRunner:assertEqual(table.concat(f.interaction_languages, ",") .. " " .. f.auto_backup, "English weekly")
+            TestRunner:assertEqual(f._dictionary_popup_decided, true)
+            TestRunner:assertEqual(f.dictionary_bypass_enabled, false)
+            TestRunner:assertTrue(run.plugin.ui.gestures.settings.data.gesture_reader.tap_right_bottom_corner ~= nil)
+            TestRunner:assertEqual(#looks, 1)
+            -- all the way back, by the device's key as by the button
+            for i, title in ipairs({ "Automatic backup 5/6", "Open it with a gesture 4/6", "Long press on a word 3/6", "Language 2/6", "Privacy 1/6" }) do
+                if i % 2 == 1 then run.ui:back() else run.ui:tap("Back") end
+                TestRunner:assertEqual(shown[#shown], title)
+            end
+            run.ui:back()
+            TestRunner:assertEqual(shown[#shown], "Privacy 1/6", "no further")
+            TestRunner:assertEqual(#looks, 1)
+            -- and forth again, by Skip: every question comes once more, and nothing is undone
+            TestRunner:assertEqual(run.walk(withFont("Restart now", "Next")),
+                "Privacy > Language > Long press on a word > Open it with a gesture > Automatic backup > Icons > Icons")
+            TestRunner:assertEqual(table.concat(f.interaction_languages, ",") .. " " .. f.auto_backup, "English weekly")
+            -- the font's restart does not cut the way back
+            run.restarted()
+            TestRunner:assertTrue(SetupWizard.resumePending(run.plugin))
+            TestRunner:assertEqual(shown[#shown], "Icons 6/6")
+            TestRunner:assertTrue(run.ui:has("● Yes, turn the icons on"), rowsOf(run.ui))
+            run.ui:tap("Back")
+            TestRunner:assertEqual(shown[#shown], "Automatic backup 5/6")
+            TestRunner:assertTrue(run.ui:has("● Weekly (recommended)"), rowsOf(run.ui))
+            TestRunner:assertEqual(run.walk({ "Next" }), "Automatic backup > Icons > Setup complete")
+            TestRunner:assertEqual(#looks, 1, "one first backup, however often it was passed")
+            -- the last window has a Back too, and names each question once
+            run.ui:tap("Back")
+            TestRunner:assertEqual(rowsOf(run.ui), "● Show icons | ○ No icons | ○ Empty boxes? Install the font again | Back | Skip | Next")
+            run.ui:tap("Next")
+            local summary = run.ui:top().title
+            TestRunner:assertEqual(select(2, summary:gsub("\n• ", "")), 8, "the provider and six questions, the gestures' in two lines: " .. summary)
+            TestRunner:assertEqual(rowsOf(run.ui), "More choices… | Open Quick Settings | Back | Done")
+            TestRunner:assertEqual(run.stored.setup_wizard_completed, true)
+            run.ui:tap("Done")
+            TestRunner:assertEqual(#run.ui.stack, 0)
+        end)
+        run.restore()
+    end)
+    QuestionWindow.show = show
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("the first window: a start, or the backup that is on the device, named by its day", function()

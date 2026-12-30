@@ -367,7 +367,8 @@ function GesturePicker.forget(plugin, action_id)
 end
 
 --- The picker. opts = { plugin, action_id, action_label, section_key
---- ("gesture_reader" | "gesture_fm"), wizard (the wizard's session, or nil),
+--- ("gesture_reader" | "gesture_fm"), wizard (the wizard's session, or nil: a pick
+--- there counts with the question's Next, so nothing here says when it works),
 --- on_done(slot_id | nil, how) (how = "live" | "restart" | "removed"),
 --- on_cancel() }. Both callbacks run once.
 function GesturePicker.show(opts)
@@ -390,7 +391,8 @@ function GesturePicker.show(opts)
     local mode_data = data[section_key] or {}
     local G = rawget(_G, "G_reader_settings")
     local function settingOn(key) return G ~= nil and G:isTrue(key) end
-    local where = live and _("A pick starts working right away.") or _("A pick takes effect after a restart.")
+    local where = opts.wizard and "" or "\n" .. (live and _("A pick starts working right away.")
+        or _("A pick takes effect after a restart."))
     local head = T(_("%1 (%2)"), opts.action_label or action_id, GesturePicker.modeLabel(section_key))
 
     local sections_dialog
@@ -445,7 +447,7 @@ function GesturePicker.show(opts)
             end }}
         end
         buttons[#buttons + 1] = {{ text = _("Back"), id = "close", callback = back }}
-        local title = head .. "\n" .. section.label .. "\n" .. where
+        local title = head .. "\n" .. section.label .. where
         if section.ignore_setting and settingOn(section.ignore_setting) then
             title = title .. "\n" .. _("KOReader ignores corner long-presses while its \"Ignore long-press on corners\" setting is on (Taps and gestures).")
         end
@@ -470,7 +472,7 @@ function GesturePicker.show(opts)
         cancel()
     end }}
     sections_dialog = ButtonDialog:new{
-        title = head .. "\n" .. _("Pick a gesture. A gesture in use shows what holds it; it can be replaced.") .. "\n" .. where,
+        title = head .. "\n" .. _("Pick a gesture. A gesture in use shows what holds it; it can be replaced.") .. where,
         buttons = buttons,
         tap_close_callback = function() sections_dialog = nil; cancel() end,
     }

@@ -9,6 +9,11 @@ screen (this can be the first thing they see of the plugin). This file draws
 what stands between the heading and the buttons, and closes the window before
 an answer runs.
 
+A question of the setup has a foot (B1196): a tap on an answer marks it and
+changes nothing else, and the buttons of the foot say what becomes of the mark.
+The foot stays in sight under a list that scrolls, a tap beside the window does
+nothing, and the device's Back key does what its Back does.
+
 A KOReader from before that dialog told how wide such a part may be (2025.08)
 gets the same words as one text under the heading.
 
@@ -30,10 +35,24 @@ local function paragraphs(text)
     return { text }
 end
 
+-- What an item says of itself now: a mark that a tap moves is asked for each time
+local function now(value)
+    if type(value) == "function" then return value() end
+    return value
+end
+
+-- A button's words, with its mark: ● ○ for one of several, ☑ ☐ for as many as wanted
+local function labelOf(item)
+    local text, on = now(item.text), now(item.on)
+    if on == nil then return text end
+    if item.box then return (on and "☑ " or "☐ ") .. text end
+    return (on and "● " or "○ ") .. text
+end
+
 -- The answers as KOReader's buttons. One tap is one answer: the window closes
 -- first, and whatever is tapped after that does nothing.
 -- @param shown function the window, once it is there
--- @return table the button rows, function once(fn)
+-- @return table the button rows, table the rows of its foot, function once(fn)
 local function buttonRows(spec, close, shown)
     local answered = false
     local function once(fn)
@@ -43,28 +62,55 @@ local function buttonRows(spec, close, shown)
             if fn then fn() end
         end
     end
-    local rows = {}
-    for _idx, row in ipairs(spec.rows or {}) do
-        local out = {}
-        for _j, item in ipairs(row) do
-            local text = item.text
-            if item.on ~= nil then text = (item.on and "● " or "○ ") .. text end
-            local button = { text = text, id = item.id, align = item.align, hold_callback = item.hold }
-            if item.quiet then button.font_bold = false end
-            if item.stays then
-                button.callback = function() item.run(shown()) end
-            else
-                local run = once(item.run)
-                button.callback = function()
-                    close()
-                    run()
-                end
+    -- Every button that says something else after a tap in the window is drawn again
+    local items = {}
+    local function refresh(window)
+        local UIManager = require("ui/uimanager")
+        if not (window and UIManager:isWidgetShown(window)) then return end
+        local WindowButtons = require("koassistant.ui.window_buttons")
+        for _idx, item in ipairs(items) do
+            if item.shown_as ~= labelOf(item.of) then
+                item.shown_as = labelOf(item.of)
+                WindowButtons.relabel(window, item.id, item.shown_as)
             end
-            out[#out + 1] = button
+            local button = item.of.enabled and window:getButtonById(item.id)
+            if button and item.usable ~= item.of.enabled() then
+                item.usable = item.of.enabled()
+                -- (KOReader asks a button whether it can be tapped each time it draws it)
+                UIManager:setDirty(window, function() return "ui", button.dimen end)
+            end
         end
-        rows[#rows + 1] = out
     end
-    return rows, once
+    local function build(from, name, foot)
+        local rows = {}
+        for i, row in ipairs(from or {}) do
+            local out = {}
+            for j, item in ipairs(row) do
+                local id = item.id or name .. i .. "_" .. j
+                local button = { text = labelOf(item), id = id, align = item.align, hold_callback = item.hold,
+                    enabled_func = item.enabled }
+                items[#items + 1] = { of = item, id = id, shown_as = button.text, usable = item.enabled and item.enabled() }
+                -- (over a foot the answers are as light as a panel's tiles, and Next stands out)
+                if item.quiet or spec.foot and not foot then button.font_bold = false end
+                if item.stays then
+                    button.callback = function()
+                        item.run(shown())
+                        refresh(shown())
+                    end
+                else
+                    local run = once(item.run)
+                    button.callback = function()
+                        close()
+                        run()
+                    end
+                end
+                out[#out + 1] = button
+            end
+            rows[#rows + 1] = out
+        end
+        return rows
+    end
+    return build(spec.rows, "answer"), build(spec.foot, "foot", true), once
 end
 
 --- The words between the heading and the answers, as one text: for a KOReader
@@ -140,6 +186,71 @@ local function factLines(facts, width)
     return lines
 end
 
+-- A window whose list is too long for the screen: KOReader's scrolls all of its
+-- buttons, the foot with them. Here the list alone scrolls, over a foot that
+-- stays where it is.
+-- @param top number where the window is to begin
+local function pinFoot(dialog, rows, foot, top)
+    local group = dialog.movable[1][1]
+    local ButtonTable = require("ui/widget/buttontable")
+    local FocusManager = require("ui/widget/focusmanager")
+    local Geom = require("ui/geometry")
+    local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
+    local Size = require("ui/size")
+    local VerticalSpan = require("ui/widget/verticalspan")
+    local width = dialog.buttontable:getSize().w
+    local wide = width + ScrollableContainer:getScrollbarWidth()
+    dialog.buttontable:free()
+    local list = ButtonTable:new{ buttons = rows, width = width, show_parent = dialog }
+    local under = ButtonTable:new{ buttons = foot, width = wide, show_parent = dialog }
+    list:setupGridScrollBehaviour()
+    local grid = list:getStepScrollGrid()
+    local row_h = grid[1].bottom + 1 - grid[1].top
+    local taken = group[1]:getSize().h + under:getSize().h + 2 * Size.padding.buttontable
+        + 2 * Size.line.medium + 2 * Size.border.window
+    -- (whole rows, as KOReader's own scrolls)
+    local room = math.floor((require("device").screen:getHeight() - top - Size.margin.default - taken) / row_h)
+    dialog.cropping_widget = ScrollableContainer:new{
+        dimen = Geom:new{ w = wide, h = row_h * math.max(1, math.min(#grid, room)) },
+        show_parent = dialog, step_scroll_grid = grid, list,
+    }
+    group[3] = require("ui/widget/verticalgroup"):new{
+        VerticalSpan:new{ width = Size.padding.buttontable },
+        dialog.cropping_widget,
+        VerticalSpan:new{ width = Size.padding.buttontable },
+        require("ui/widget/linewidget"):new{ background = require("ffi/blitbuffer").COLOR_GRAY,
+            dimen = Geom:new{ w = wide, h = Size.line.medium } },
+        under,
+    }
+    group:resetLayout()
+    -- both are one table for whoever asks the window for a button, and for the arrow keys
+    local both = {}
+    for _idx, part in ipairs({ list, under }) do
+        for _j, row in ipairs(part.buttons_layout) do both[#both + 1] = row end
+    end
+    dialog.buttontable = { buttons = dialog.buttons, buttons_layout = both,
+        getButtonById = function(_table, id) return list:getButtonById(id) or under:getButtonById(id) end }
+    local in_list = #list.buttons_layout
+    dialog.layout = list.layout and {} or nil
+    if dialog.layout then
+        dialog:mergeLayoutInVertical(list)
+        dialog:mergeLayoutInVertical(under)
+    end
+    local scrollTo = dialog.onFocusMove
+    dialog.onFocusMove = function(self, args)
+        local crop = self.cropping_widget
+        -- (KOReader's scrolls to whatever the keys have reached: the foot is not in the list)
+        self.cropping_widget = nil
+        local done = scrollTo(self, args)
+        self.cropping_widget = crop
+        local focus = FocusManager.getFocusItem(self)
+        if self.selected.y <= in_list and focus and focus.dimen and crop.dimen then
+            crop:_scrollBy(0, focus.dimen.y - crop.dimen.y, true)
+        end
+        return done
+    end
+end
+
 -- Everything between the heading and the answers, `width` wide
 local function body(spec, width)
     local Blitbuffer = require("ffi/blitbuffer")
@@ -182,14 +293,19 @@ end
 ---                       name, drawn as it is written)
 ---   after string|list|nil  text under those lines
 ---   note string|nil     a grey line at the end
----   rows list           rows of { text, run, on, quiet, stays, id, align, hold }: run()
----                       after the window has closed; on = true or false draws the
----                       picked and the other choices' mark; quiet = not bold (the way
----                       past a question); stays = the window stays open, and run gets
----                       it (new words for a button of it: WindowButtons.relabel, and
----                       the same into the item's `text`, for a screen that turns);
----                       hold = what a long press does. An empty row = a double line
----   outside function|nil  a tap beside the window, or Back: it closes by itself
+---   rows list           rows of { text, run, on, box, enabled, quiet, stays, id, align,
+---                       hold }: run() after the window has closed; on = true or false
+---                       draws the picked and the other choices' mark (box = a tick box);
+---                       quiet = not bold (the way past a question); stays = the window
+---                       stays open, and run gets it; hold = what a long press does. An
+---                       empty row = a double line. text and on can be functions, and
+---                       enabled is one: they are asked again after a tap on an item that
+---                       stays, and what has changed is drawn again
+---   foot list|nil       the rows under them, always in sight, of the same items. A window
+---                       with a foot is left by its own buttons alone: a tap beside it does
+---                       nothing
+---   back function|nil   what the device's Back key does there (nil: nothing)
+---   outside function|nil  without a foot: a tap beside the window, or Back: it closes by itself
 ---   modal boolean|nil   for a question that comes by itself: a window that
 ---                       opens after it (the answer to what the reader had
 ---                       started) goes beneath it
@@ -198,7 +314,11 @@ function QuestionWindow.show(spec)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
-    local rows, once = buttonRows(spec, function() UIManager:close(dialog) end, function() return dialog end)
+    local answers, foot, once = buttonRows(spec, function() UIManager:close(dialog) end, function() return dialog end)
+    local rows = {}
+    for _idx, row in ipairs(answers) do rows[#rows + 1] = row end
+    if #answers > 0 and #foot > 0 then rows[#rows + 1] = {} end
+    for _idx, row in ipairs(foot) do rows[#rows + 1] = row end
     local words = QuestionWindow.words(spec)
     local drawn = type(ButtonDialog.getAddedWidgetAvailableWidth) == "function"
     dialog = ButtonDialog:new{
@@ -213,11 +333,25 @@ function QuestionWindow.show(spec)
     if drawn then
         local part = body(spec, dialog:getAddedWidgetAvailableWidth())
         if part then dialog:addWidget(part) end
+        local screen_h = require("device").screen:getHeight()
+        if dialog.cropping_widget and #foot > 0 then
+            pinFoot(dialog, answers, foot, spec.step and math.floor(screen_h * TOP) or 0)
+        end
         if spec.step then
-            local screen_h = require("device").screen:getHeight()
             local h = dialog.movable[1]:getSize().h
             local top = math.max(0, math.min(math.floor(screen_h * TOP), screen_h - h))
             dialog.movable:setMovedOffset({ x = 0, y = top - math.floor((screen_h - h) / 2) })
+        end
+    end
+    if #foot > 0 then
+        dialog.onTapClose = function() return true end
+        local back = once(spec.back)
+        dialog.onClose = function()
+            if spec.back then
+                UIManager:close(dialog)
+                back()
+            end
+            return true
         end
     end
     -- The screen got another shape (a phone turned, a window on a desktop):

@@ -1,21 +1,23 @@
 --[[
-The first setup, walked as a new reader walks it (B1063), in KOReader's own
-dialogs: through the door that brings it (the first thing opened), one answer
-to a window.
+The first setup, walked as a new reader walks it (B1063, B1196), in KOReader's
+own dialogs: through the door that brings it (the first thing opened), a question
+to a window: a tap marks an answer, Next writes it, Back shows the one before.
 
   1. Its page: it covers the screen, the reader's book and what they had just
      opened with it, from the first question to the last.
   2. Every window begins at one height, is whole on the screen, and scrolls
      only where it is the list of all languages. Its heading stands alone, the
      strip under it has a bar for each question.
-  3. The arrow keys reach every answer, and nothing else.
+  3. The arrow keys reach every answer, and nothing else. What a tap on one
+     changes is drawn: the marks, a row that names the answer, Next.
   4. A key saved in the box between two windows; each answer stored; what the
      last window says of them. Then the page is gone and nothing is left on
      the screen but the topics. The backup that the answer Weekly begins (B1128)
      is made meanwhile, in a real child process, with nothing on the screen.
   5. The screen turned in the middle of it (an Android phone: every window is
      told): the page fills it, the question stands on it as before.
-  6. A tap that finds no question closes the page: nobody is shut in.
+  6. The long list of languages scrolls over the three buttons, which stay.
+  7. A tap that finds no question closes the page: nobody is shut in.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local UIManager = S.UIManager
@@ -58,17 +60,47 @@ local function question(title, name, opts)
     local whole = box.y >= 0 and box.y + box.h <= Screen:getHeight() and box.x >= 0 and box.x + box.w <= Screen:getWidth()
     S.check(whole and (math.abs(box.y - top) <= 1 or box.y < top and box.y + box.h > Screen:getHeight() - 3),
         string.format("%s: at %d of %d, %d high", name, box.y, Screen:getHeight(), box.h))
-    S.check((w.cropping_widget ~= nil) == (opts.scrolls == true), name .. (opts.scrolls and ": a list that scrolls" or ": nothing scrolls"))
+    -- (a list of everything there is, longer than some screens: opts.scrolls = it may)
+    if not opts.scrolls then S.check(w.cropping_widget == nil, name .. ": nothing scrolls") end
     local p, over = page()
     S.check(p ~= nil and over == 1 and p.dimen.w == Screen:getWidth() and p.dimen.h == Screen:getHeight(),
         name .. ": over the page, and nothing else in between")
     -- the part under the heading takes no place among the arrow keys' stops
-    if KEYS then S.check(#w.layout == #w.buttons, name .. ": the arrow keys stop at the answers (" .. #w.layout .. " rows)") end
+    if KEYS then
+        local rows = 0
+        for _i, row in ipairs(w.buttons) do rows = rows + (#row > 0 and 1 or 0) end
+        S.check(#w.layout == rows, name .. ": the arrow keys stop at the answers (" .. #w.layout .. " of " .. rows .. " rows)")
+    end
     S.shot(name)
     return w
 end
 
 local function features() return S.plugin.settings:readSetting("features") end
+
+-- What a tap on an answer changes is drawn by itself: the window's part of the screen,
+-- before and after a whole repaint, is the same (but for its round corners, which are
+-- blended with what is under them each time)
+local function drawnWell(w, name)
+    UIManager:forceRePaint()
+    local bb, box, corner = Screen.bb, w.movable.dimen, Screen:scaleBySize(12)
+    local before = bb:copy()
+    UIManager:setDirty("all", "full")
+    UIManager:forceRePaint()
+    local other, first = 0, nil
+    for y = box.y, box.y + box.h - 1, 2 do
+        local at_end = y < box.y + corner or y >= box.y + box.h - corner
+        for x = box.x + (at_end and corner or 0), box.x + box.w - 1 - (at_end and corner or 0), 2 do
+            if before:getPixel(x, y):getColor8().a ~= bb:getPixel(x, y):getColor8().a then
+                other, first = other + 1, first or (x - box.x) .. "," .. (y - box.y)
+            end
+        end
+    end
+    before:free()
+    S.check(other == 0, name .. ": drawn as it is (" .. other .. " points, the first at " .. tostring(first) .. ")")
+end
+
+-- The rows of a question, its buttons with them
+local function rowsOf(w) return table.concat(S.texts(w), " | ") end
 
 -- ── 1. to 5. The setup ──────────────────────────────────────────────────────
 S.plugin:onKOAssistantBookChat()
@@ -96,7 +128,19 @@ if KEYS then
     for _i = 1, #w.layout - 1 do w:onFocusMove({ 0, -1 }) end
     S.check(w.selected.y == 1, "and up again")
 end
-S.tap("DeepSeek")
+S.check(not w:getButtonById("foot1_2").enabled, "nothing is marked: Next is grey")
+S.tap("○ DeepSeek")
+drawnWell(w, "02_marked")
+S.check(S.top() == w and w:getButtonById("foot1_2").enabled and features().provider == nil, "a mark, and nothing else")
+S.tap("○ OpenAI")
+drawnWell(w, "02_another")
+S.check(rowsOf(w):find("○ DeepSeek", 1, true) ~= nil and rowsOf(w):find("● OpenAI |", 1, true) ~= nil, "one of them: " .. rowsOf(w))
+S.tap("○ DeepSeek")
+-- a tap beside the window is no answer
+w:onTapClose(nil, { pos = require("ui/geometry"):new{ x = 1, y = Screen:getHeight() - 2, w = 0, h = 0 } })
+S.settle()
+S.check(S.top() == w, "a tap beside the window does nothing")
+S.tap("Next")
 local box
 for i = #UIManager._window_stack, 1, -1 do
     local win = UIManager._window_stack[i].widget
@@ -105,8 +149,13 @@ end
 S.check(box ~= nil and box.input_hint:find("platform.deepseek.com", 1, true) ~= nil, "the key box says where a key comes from")
 S.shot("03_key")
 S.tap("Cancel")
-question("Connect an AI provider", "03b_cancelled")
-S.tap("DeepSeek")
+w = question("Connect an AI provider", "03b_cancelled")
+S.check(rowsOf(w):find("● DeepSeek", 1, true) ~= nil, "as it was marked")
+S.tap("Other providers…")
+question("Other providers", "03c_others", { scrolls = true })
+S.top():onClose()   -- the device's Back key
+S.settle()
+S.tap("Next")
 for i = #UIManager._window_stack, 1, -1 do
     local win = UIManager._window_stack[i].widget
     if win.setInputText and win.input_hint then box = win break end
@@ -114,7 +163,7 @@ end
 box:setInputText("a-made-up-key")
 S.tap("Save")
 question("AI provider", "04_after_key")
-S.tap("Continue")
+S.tap("Next")
 
 question("Privacy", "05_privacy")
 do
@@ -134,35 +183,84 @@ do
     question("Privacy", "05a_and_back")
 end
 S.tap("○ Block everything")
+S.tap("Next")
 question("Everything is blocked", "05b_blocked")
-S.tap("Continue")
+S.tap("Next")
 
-question("Language", "06_language")
-S.tap("Another language…")
-question("Language", "06b_languages", { scrolls = Screen:getHeight() < 1500 })
-S.top():onClose()   -- Back, or a tap beside it
+-- every language at once, over buttons that stay
+do
+    w = question("Language", "06_languages", { scrolls = true })
+    S.check(rowsOf(w):find("☑ English |", 1, true) == 1 and rowsOf(w):find("Answer Language: English | Back | Skip | Next", 1, true) ~= nil,
+        "KOReader's own is ticked: " .. rowsOf(w))
+    S.tap("☐ Deutsch")
+    drawnWell(w, "06_ticked")
+    S.tap("Answer Language: English")
+    drawnWell(w, "06_answer_language")
+    S.check(rowsOf(w):find("Answer Language: Deutsch", 1, true) ~= nil, "the answers' language: " .. rowsOf(w))
+    S.check(w.cropping_widget ~= nil or Screen:getHeight() > 1500, "longer than this screen")
+    if w.cropping_widget then
+        local list, last = w.cropping_widget, w:getButtonById("foot2_3")
+        local foot_at = last.dimen.y
+        list:_scrollBy(0, 100000)
+        drawnWell(w, "06_scrolled")
+        S.check(last.dimen.y == foot_at and foot_at >= list.dimen.y + list.dimen.h, "the buttons stay under the list")
+        S.shot("06b_scrolled")
+        if KEYS then
+            -- the arrow keys: into the list, which follows them, and out of it to the buttons
+            for _i = 1, #w.layout - 1 do w:onFocusMove({ 0, 1 }) end
+            UIManager:forceRePaint()
+            S.check(w:getFocusItem().text == "Back" and last.dimen.y == foot_at, "down to Back: " .. tostring(w:getFocusItem().text))
+            for _i = 1, #w.layout - 1 do w:onFocusMove({ 0, -1 }) end
+            UIManager:forceRePaint()
+            local focus = w:getFocusItem()
+            S.check(focus.text:find("English", 1, true) ~= nil and focus.dimen.y >= list.dimen.y
+                and focus.dimen.y + focus.dimen.h <= list.dimen.y + list.dimen.h, "and up again, to the first one: " .. tostring(focus.text))
+        else
+            list:_scrollBy(0, -100000)
+        end
+    end
+    S.check(#(features().interaction_languages or {}) == 0, "nothing is written yet")
+    S.tap("Next")
+end
+
+-- the question before, as it was answered, by the device's Back key
+w = question("Long press on a word", "07_word")
+w:onClose()
 S.settle()
-question("Language", "06c_back")
-S.tap("English")
+w = question("Language", "07b_back", { scrolls = true })
+S.check(rowsOf(w):find("☑ English | ☑ Deutsch |", 1, true) == 1 and rowsOf(w):find("Answer Language: Deutsch", 1, true) ~= nil,
+    "with its answer: " .. rowsOf(w))
+S.tap("☑ Deutsch")
+S.tap("Next")
+S.tap("Another action for the bypass…")
+question("Dictionary Bypass", "07c_actions", { scrolls = true })
+S.tap("Back")
+question("Long press on a word", "07d_word_again")
+S.tap("○ KOReader's Dictionary in the Minimal Popup")
+S.tap("Next")
 
-question("Long press on a word", "07_word")
-S.tap("○ The dictionary in a small popup")
-
-question("Open it with a gesture", "08_gestures")
-S.tap("Assign both to tap bottom-right corner")
-question("Open it with a gesture", "08b_assigned")
-S.tap("Done")
+w = question("Open it with a gesture", "08_gestures")
+local CORNER = "Tap bottom-right corner for both (recommended)"
+S.check(rowsOf(w) == "☑ " .. CORNER .. " | Quick Actions: Tap bottom-right corner | Quick Settings: Tap bottom-right corner | Back | Skip | Next",
+    "the corner is suggested: " .. rowsOf(w))
+S.tap("☑ " .. CORNER)
+drawnWell(w, "08_off")
+S.check(rowsOf(w):find("Quick Actions: not set | Quick Settings: not set", 1, true) ~= nil, "taken off, both rows say so")
+S.tap("☐ " .. CORNER)
+drawnWell(w, "08_on")
+S.tap("Next")
 
 w = question("Automatic backup", "08c_backup")
-S.check(table.concat(S.texts(w), " | ") == "○ Weekly (recommended) | ○ Daily | ○ Monthly | ● No automatic backup | Skip",
-    "off is what holds, Weekly is what it recommends")
+S.check(rowsOf(w) == "● Weekly (recommended) | ○ Daily | ○ Monthly | ○ No automatic backup | Back | Skip | Next",
+    "Weekly is what it recommends")
 S.check(features().auto_backup == nil, "nothing is on before an answer")
 S.allowForks()
 local function backups() return require("koassistant.storage.backup_manager"):new():listBackups() end
 S.check(#backups() == 0, "and there is no backup yet")
-S.tap("○ Weekly (recommended)")
+S.tap("Next")
 
-question("Icons", "09_icons")
+w = question("Icons", "09_icons")
+S.check(rowsOf(w) == "● Show icons | ○ No icons | Back | Skip | Next", "the icons are suggested: " .. rowsOf(w))
 S.waitFor(function() return #backups() == 1 end, 60)
 do
     local made = backups()[1]
@@ -171,11 +269,18 @@ do
         "the first one is made meanwhile, without the key that was just saved")
     S.check(S.top().title == "Icons", "and nothing came over the question")
 end
-S.tap("● No icons")
+S.tap("○ No icons")
+drawnWell(w, "09_no_icons")
+S.tap("Next")
 
 w = question("Setup complete", "10_finish")
+S.tap("Back")
+w = question("Icons", "10b_back")
+S.check(rowsOf(w):find("○ Show icons | ● No icons", 1, true) == 1, "back at the last question, with the No just given: " .. rowsOf(w))
+S.tap("Next")
+w = S.top()
 for _i, line in ipairs({ "AI provider: DeepSeek", "Privacy: Block everything", "Language: English",
-    "Long press on a word: the dictionary in a small popup", "Automatic backup: Weekly", "Icons: off" }) do
+    "Long press on a word: KOReader's Dictionary in the Minimal Popup", "Automatic backup: Weekly", "Icons: off" }) do
     S.check(w.text:find("• " .. line, 1, true) ~= nil, "the last window says it: " .. line)
 end
 S.check(select(2, w.text:gsub("[Tt]ap bottom%-right corner", "")) == 2, "and both panels' gesture")
@@ -188,10 +293,11 @@ UIManager:forceRePaint()
 w = S.top()
 S.check(w.title == "Setup Wizard" and page() == nil, "the topics stand over the reader's own page")
 S.check(not w.cropping_widget, "all of them at once")
+S.check(rowsOf(w):find("Long press on a word: ✓ Minimal Popup | ", 1, true) ~= nil, rowsOf(w))
 S.shot("11_topics")
 S.tap("Close")
 
--- ── 6. A page with no question on it ────────────────────────────────────────
+-- ── 7. A page with no question on it ────────────────────────────────────────
 S.closeAll()
 local QuestionWindow = require("koassistant.ui.question_window")
 local alone = QuestionWindow.page("KOAssistant Setup Wizard")
