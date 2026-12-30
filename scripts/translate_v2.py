@@ -14,6 +14,7 @@ Usage:
     translate_v2.py LANG combine                 # Combine batch files
     translate_v2.py LANG run --api anthropic     # Translate via Anthropic API
     translate_v2.py LANG run --api openai        # Translate via OpenAI API
+    translate_v2.py LANG run --api anthropic --limit 50   # A first try: 50 strings
 
 Key behaviors:
 - AI only sees plain text with [NL] markers for newlines
@@ -55,6 +56,15 @@ TECH_TERMS = ["API"]
 
 # Newline marker for v2 format
 NEWLINE_MARKER = "[NL]"
+
+# The model of a run with --api anthropic, unless --model names another
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-6"
+
+# Dollars per million tokens (in, out), for the line that says what a run cost
+PRICES = {
+    "claude-sonnet-5-6": (2, 10),
+    "claude-sonnet-5-5": (2, 10),
+}
 
 # ============================================================================
 # Language Configuration
@@ -839,6 +849,19 @@ class APITranslator:
         self.provider = provider
         self.model = model
         self.api_key = api_key
+        # What the requests of this run used (languages run in parallel threads)
+        self.tokens_in = 0
+        self.tokens_out = 0
+        self._usage_lock = threading.Lock()
+
+    def usage_line(self) -> str:
+        """What the run used, and what it cost where the price is known."""
+        line = f"Used: {self.tokens_in:,} tokens in, {self.tokens_out:,} out"
+        price = PRICES.get(self.model)
+        if price:
+            dollars = (self.tokens_in * price[0] + self.tokens_out * price[1]) / 1e6
+            line += f", about ${dollars:.2f}"
+        return line
 
     @classmethod
     def pack_batches(cls, items: List[Tuple[int, str]]) -> List[List[Tuple[int, str]]]:
@@ -1013,23 +1036,28 @@ CRITICAL RULES:
             "anthropic-version": "2023-06-01"
         }
 
-        # Sonnet 5 and 5.5 run adaptive thinking by default when this is omitted;
-        # thinking tokens count against max_tokens. Turn it off for mechanical
-        # translation (matches the old Sonnet 4.6 behavior). Sonnet 5.5 refuses
-        # "disabled" and names "between_tools" as its lowest setting (no thinking
-        # at all on a prompt without tools, probed 2026-09-29); Sonnet 5 and
-        # older take "disabled" and refuse "between_tools".
-        thinking_off = "between_tools" if self.model.startswith("claude-sonnet-5-5") else "disabled"
         data = {
             "model": self.model,
-            # 16384: a batch of long strings in a script that costs more tokens
-            # per character (Bengali, Thai, Urdu) overflowed 8192 (2026-10-20)
-            "max_tokens": 16384,
-            "thinking": {"type": thinking_off},
+            # A batch of long strings in a script that costs more tokens per
+            # character (Bengali, Thai, Urdu) overflowed 8192 (2026-10-20), and
+            # what the model thinks counts against this too
+            "max_tokens": 32000,
             "messages": [
                 {"role": "user", "content": prompt}
             ]
         }
+        # As little thinking as each Sonnet allows, for mechanical translation.
+        # Sonnet 5.6 cannot turn it off (it refuses "disabled" and
+        # "between_tools", probed 2026-12-22): the lowest effort. Sonnet 5.5
+        # refuses "disabled" and names "between_tools" as its lowest setting (no
+        # thinking at all on a prompt without tools, probed 2026-09-29); Sonnet 5
+        # and older take "disabled" and refuse "between_tools".
+        if self.model.startswith("claude-sonnet-5-6"):
+            data["output_config"] = {"effort": "low"}
+        elif self.model.startswith("claude-sonnet-5-5"):
+            data["thinking"] = {"type": "between_tools"}
+        else:
+            data["thinking"] = {"type": "disabled"}
 
         req = urllib.request.Request(
             url,
@@ -1038,10 +1066,16 @@ CRITICAL RULES:
             method='POST'
         )
 
-        with urllib.request.urlopen(req, timeout=120) as response:
+        with urllib.request.urlopen(req, timeout=600) as response:
             result = json.loads(response.read().decode('utf-8'))
 
-        return result['content'][0]['text']
+        usage = result.get('usage') or {}
+        with self._usage_lock:
+            self.tokens_in += usage.get('input_tokens') or 0
+            self.tokens_out += usage.get('output_tokens') or 0
+
+        # A block of thinking can come before the text
+        return ''.join(block['text'] for block in result['content'] if block.get('type') == 'text')
 
     def _call_openai(self, prompt: str) -> str:
         """Call OpenAI Chat Completions API."""
@@ -1304,7 +1338,7 @@ def cmd_run(args, entries: List[POEntry], po_path: Path, script_dir: Path):
     if args.model:
         model = args.model
     elif provider == 'anthropic':
-        model = 'claude-sonnet-5-5'
+        model = DEFAULT_ANTHROPIC_MODEL
     else:
         model = 'gpt-5.2'
 
@@ -1320,7 +1354,7 @@ def cmd_run(args, entries: List[POEntry], po_path: Path, script_dir: Path):
     else:
         mode = 'empty'
 
-    to_translate = filter_entries(entries, mode)
+    to_translate = filter_entries(entries, mode)[:args.limit]
 
     if not to_translate:
         print(f"Nothing to translate (no {mode} strings).")
@@ -1355,6 +1389,7 @@ def cmd_run(args, entries: List[POEntry], po_path: Path, script_dir: Path):
 
     print()
     results = translator.translate_strings(strings, args.lang, progress_callback=progress)
+    print(translator.usage_line())
 
     # Validate and apply
     translations = {}
@@ -1485,14 +1520,15 @@ def cmd_all_run(args, script_dir: Path, locale_dir: Path):
 
 
 def translate_one_language(translator: APITranslator, mode: str, lang_code: str,
-                           po_path: Path, entries: List[POEntry], log) -> int:
+                           po_path: Path, entries: List[POEntry], log,
+                           limit: Optional[int] = None) -> int:
     """Translate one language and write its PO file. Returns applied count.
 
     Validates like cmd_run: invalid strings (placeholder/brand/[NL] mismatches
     that auto-fix couldn't repair) are skipped with a logged reason, never
     written to the PO file.
     """
-    to_translate = filter_entries(entries, mode)
+    to_translate = filter_entries(entries, mode)[:limit]
 
     # Build strings dict (same pattern as cmd_run)
     strings = {}
@@ -1561,7 +1597,7 @@ def cmd_multi_run(args, langs: List[str], script_dir: Path, locale_dir: Path):
     if args.model:
         model = args.model
     elif provider == 'anthropic':
-        model = 'claude-sonnet-5-5'
+        model = DEFAULT_ANTHROPIC_MODEL
     else:
         model = 'gpt-5.2'
 
@@ -1595,7 +1631,7 @@ def cmd_multi_run(args, langs: List[str], script_dir: Path, locale_dir: Path):
             continue
 
         entries = parse_po_file(po_path)
-        to_translate = filter_entries(entries, mode)
+        to_translate = filter_entries(entries, mode)[:args.limit]
 
         if to_translate:
             languages_to_process.append((lang_code, len(to_translate), po_path, entries))
@@ -1636,7 +1672,7 @@ def cmd_multi_run(args, langs: List[str], script_dir: Path, locale_dir: Path):
                 print(f"[{lang_code}] {msg.strip()}")
 
         log(f"{lang_name}: {count} strings")
-        return translate_one_language(translator, mode, lang_code, po_path, entries, log)
+        return translate_one_language(translator, mode, lang_code, po_path, entries, log, args.limit)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
@@ -1657,6 +1693,7 @@ def cmd_multi_run(args, langs: List[str], script_dir: Path, locale_dir: Path):
     print(f"Success: {success_count} languages")
     if fail_count:
         print(f"Failed: {fail_count} languages")
+    print(translator.usage_line())
 
     return 0 if fail_count == 0 else 1
 
@@ -1781,7 +1818,8 @@ ALL AI translations are marked fuzzy. Verified translations are never touched.
 
     # API options
     parser.add_argument("--api", help="API provider (anthropic or openai)")
-    parser.add_argument("--model", help="Model name (default: claude-sonnet-5-5 for anthropic, gpt-5.2 for openai)")
+    parser.add_argument("--model", help=f"Model name (default: {DEFAULT_ANTHROPIC_MODEL} for anthropic, gpt-5.2 for openai)")
+    parser.add_argument("--limit", type=int, help="Translate at most N strings per language (a first try before a long run)")
     parser.add_argument("--concurrency", type=int, default=4,
                         help="Languages translated in parallel for multi-language runs (default: 4)")
 

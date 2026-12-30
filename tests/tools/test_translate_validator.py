@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The translation script's warnings (scripts/translate_v2.py, PlaceholderValidator).
+"""The translation script's warnings and its requests to Claude (scripts/translate_v2.py).
 
 Run: python3 tests/tools/test_translate_validator.py
 (the unit suite runs it through tests/unit/test_translate_validator.lua)
@@ -9,9 +9,14 @@ translation. It tested the term as letters anywhere in the source, and
 "capitals" holds "api": in one fill the status table's Warn column went from
 7 to 156, with nothing wrong in any of the 149 new ones. The term now counts
 only as a word of its own in the source.
+
+Each Sonnet has its own way to think as little as it can, and refuses the
+others' with an error: a new default model that keeps the old one's setting
+fails every request of a run. No request is sent here.
 """
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -80,7 +85,56 @@ for source, translation in KEPT:
 # A provider's name missing is still its own warning
 check("provider", warnings_of("Ask Claude", "Frag die KI"), ["Provider 'Claude' should be preserved"])
 
-total = len(NO_TERM) + len(STILL_WARNS) + len(KEPT) + 1
+
+# What a request asks of each Sonnet, and the text of an answer whose first
+# block is thinking
+sent = []
+
+
+class Answer:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return json.dumps(self.body).encode("utf-8")
+
+
+def answer(request, timeout=None):
+    sent.append(json.loads(request.data.decode("utf-8")))
+    return Answer({
+        "content": [{"type": "thinking", "thinking": "", "signature": "x"},
+                    {"type": "text", "text": "1. Fermer\n2. Page %1"}],
+        "usage": {"input_tokens": 1000, "output_tokens": 3000},
+    })
+
+
+translate_v2.urllib.request.urlopen = answer
+LEAST_THINKING = [
+    (translate_v2.DEFAULT_ANTHROPIC_MODEL, None, {"effort": "low"}),
+    ("claude-sonnet-5-6", None, {"effort": "low"}),
+    ("claude-sonnet-5-5", {"type": "between_tools"}, None),
+    ("claude-sonnet-5", {"type": "disabled"}, None),
+]
+for model, thinking, output_config in LEAST_THINKING:
+    translator = translate_v2.APITranslator("anthropic", model, "no-key")
+    got = translator.translate_strings({7: "Close", 9: "Page %1"}, "fr", log=lambda *_: None, use_spinner=False)
+    body = sent[-1]
+    check(f"{model}: what is asked", (body["model"], body.get("thinking"), body.get("output_config")),
+          (model, thinking, output_config))
+    check(f"{model}: the text after the thinking", got, {7: "Fermer", 9: "Page %1"})
+check("what a run used", translator.usage_line(), "Used: 1,000 tokens in, 3,000 out")
+priced = translate_v2.APITranslator("anthropic", "claude-sonnet-5-6", "no-key")
+priced.tokens_in, priced.tokens_out = 1000, 3000
+check("what a run cost", priced.usage_line(), "Used: 1,000 tokens in, 3,000 out, about $0.03")
+check("the default model has a price", translate_v2.DEFAULT_ANTHROPIC_MODEL in translate_v2.PRICES, True)
+
+total = len(NO_TERM) + len(STILL_WARNS) + len(KEPT) + 1 + 2 * len(LEAST_THINKING) + 3
 if failed:
     print(f"{failed} of {total} failed")
     sys.exit(1)
