@@ -37,6 +37,7 @@ require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 local XrayPage = require("koassistant.xray.xray_page")
 local XrayParser = require("koassistant.xray.xray_parser")
+local WordForms = require("koassistant.xray.word_forms")
 local NameLinks = require("koassistant.xray.name_links")
 local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
 
@@ -329,7 +330,8 @@ TestRunner:test("whether a name stands in a text is answered as a plain search o
         for _i = 1, 60 do
             local name = made(1 + rnd(9), round % 2 == 0)
             local form = XrayParser.matchNormalize(name):match("^%s*(.-)%s*$")
-            local want = #form > 2 and hay:find(form, 1, true) ~= nil
+            -- (a Russian name is asked for by what its case forms have in common)
+            local want = #form > 2 and hay:find(WordForms.anchor(form), 1, true) ~= nil
             TestRunner:assertEqual(probe(name), want, "[" .. name .. "] in [" .. text .. "]")
             if want then there = there + 1 else not_there = not_there + 1 end
         end
