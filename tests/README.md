@@ -360,6 +360,7 @@ What they pin, file by file (newer files are not all in this list):
 - `test_update_versions.lua` - update checker version order: SemVer pre-release identifiers (rc.11 > rc.9), one-to-three-part tags, a release beats its rc
 - `test_update_cooldown.lua` - the automatic update check's session gate: one check after a success, never two at once, a failed attempt tried again only after the 30-minute cooldown, and the gate sits before the fork (#121)
 - `test_user_input_placeholder.lua` - `{user_input}` puts the typed text in the prompt in place of the tail block
+- `test_word_forms.lua` - Russian names: every case found, a tapped form opens its entry, an entry's page, the marks, the search patterns, joins across the books of a series
 - `test_xai_responses.lua` - the xAI Responses routing and request builder
 - `test_xray_auto.lua` - the background auto-update gate matrix and the checkpoint ring
 - `test_xray_card.lua` - the entity card's identification line (`firstSentence` / `sentenceEnd`) and its resolve ordering

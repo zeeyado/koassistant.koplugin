@@ -276,12 +276,15 @@ end
 -- (2,000 entities: 215 ms became 5 ms on the bench; the pass runs at every
 -- rebuild of the index, on the UI thread). A term of a script the matcher
 -- reads without word boundaries (CJK, Thai, Arabic) or one not edged by
--- word characters keeps the substring walk over every form; the test of a
+-- word characters keeps the substring walk over every form; a Russian term
+-- meets the forms with a word that begins as its case forms do ("маг" stands
+-- in "путь мага огня"); the test of a
 -- candidate is the pairwise pass's own. Writes `longer` (the entities whose
 -- forms contain one of this entity's minimal terms, ascending) and
 -- `handles` (those forms, sorted) on each entity.
 local function containment(ents, XrayParser)
-  local map = {}
+  local WordForms = require("koassistant.xray.word_forms")
+  local map, starts = {}, {}
   for j, b in ipairs(ents) do
     if b.set then
       for _tb, tb in ipairs(b.set.all) do
@@ -292,6 +295,11 @@ local function containment(ents, XrayParser)
             map[run] = list
           end
           list[#list + 1] = { j, tb }
+          if run:find("^[\208\209]") then
+            local start = run:sub(1, 4)
+            starts[start] = starts[start] or {}
+            table.insert(starts[start], list[#list])
+          end
         end
       end
     end
@@ -301,13 +309,18 @@ local function containment(ents, XrayParser)
     if a.set then
       for _ta, ta in ipairs(a.set.minimal) do
         local candidates
-        if XrayParser._skipBoundaryCheck(ta) or not wordEdged(ta, XrayParser) then
+        local anchor = WordForms.anchor(ta)
+        local declines = WordForms.compile(ta) and true
+        if XrayParser._skipBoundaryCheck(ta) or not wordEdged(ta, XrayParser)
+            or declines and not anchor:find("^[\208\209].[\208\209].") then
           candidates = nil  -- every form
+        elseif declines then
+          candidates = starts[anchor:sub(1, 4)] or {}
         else
           candidates = map[ta] or {}
         end
         local function consider(j, tb)
-          if j ~= i and #tb > #ta and tb:find(ta, 1, true)
+          if j ~= i and #tb > #ta and tb:find(anchor, 1, true)
               and XrayParser.handleContainsWord(tb, ta) then
             if not (seen_j and seen_j[j]) then
               seen_j = seen_j or {}

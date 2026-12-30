@@ -8,6 +8,7 @@ local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 local JsonRepair = require("koassistant.core.json_repair")
 local XrayEntry = require("koassistant.xray.xray_entry")
+local WordForms = require("koassistant.xray.word_forms")
 
 local XrayParser = {}
 
@@ -2487,7 +2488,7 @@ function XrayParser.searchAll(data, query, opts)
         return (priority[a.match_field] or 9) < (priority[b.match_field] or 9)
     end)
 
-    return results
+    return exact and XrayParser._preferAsWritten(results, qkeys) or results
 end
 
 --- Search the dormant ledger ("Carried from earlier books") the way
@@ -2576,8 +2577,12 @@ end
 -- The same substitution runs in every normalization the matching reads
 -- (both match copies, the exact keys, the handles), so a span keeps its
 -- bytes on each side; KOReader's own search folds the same way
--- (FOLD_APOSTROPHES, FOLD_HYPHENS).
+-- (FOLD_APOSTROPHES, FOLD_HYPHENS). The Russian ё is folded to е here too: books
+-- print either for the same name (Лёха, Леха), and both are two bytes.
 local function foldPunctuation(s)
+    if s:find("[\208\209][\129\145]") then
+        s = s:gsub("\209\145", "\208\181"):gsub("\208\129", "\208\149")
+    end
     return (s:gsub("\226\128[\152\153]", "'"):gsub("\202\188", "'"):gsub("\226\128[\144\145]", "-"))
 end
 XrayParser.foldPunctuation = foldPunctuation
@@ -2591,6 +2596,17 @@ local function exactKey(s)
     -- 2026-11-06)
     s = XrayParser.normalizeArabic(XrayParser.foldCase(foldPunctuation(repairSeparators(s)))):gsub("\194\160", " "):gsub("%s+", " ")
     return s:match("^%s*(.-)%s*$") or s
+end
+
+-- The handles of a foldExactHandles set that decline (word_forms.lua), as
+-- { key, required, words }: read only when no key equals the query. The key
+-- of the list holds a byte no normalized name has.
+local DECLINED_KEY = "\1declined"
+local function foldDeclined(set, k, req, words)
+    if WordForms.compile(k) then
+        set[DECLINED_KEY] = set[DECLINED_KEY] or {}
+        table.insert(set[DECLINED_KEY], { k, req, words })
+    end
 end
 
 --- Fold every exact-matchable handle (name/term/event + aliases) of data's
@@ -2617,6 +2633,7 @@ function XrayParser.foldExactHandles(data, set)
                 set[k] = set[k] or {}
                 table.insert(set[k], { req, words })
             end
+            foldDeclined(set, k, req, words)
         end
     end
     for _idx, cat in ipairs(XrayParser.getCategories(data) or {}) do
@@ -2652,6 +2669,11 @@ function XrayParser.matchExactHandle(set, query)
                 if XrayParser.textCapsOk(query, c[1], c[2]) then return true end
             end
         end
+        -- The tapped word is a name in another case ("Михаилу")
+        for _j, d in ipairs(set[DECLINED_KEY] or {}) do
+            if WordForms.same(d[1], k)
+                and (not d[2] or XrayParser.textCapsOk(query, d[2], d[3])) then return true end
+        end
     end
     return false
 end
@@ -2677,6 +2699,7 @@ function XrayParser.foldLedgerHandles(data, set)
                 set[k] = set[k] or {}
                 table.insert(set[k], { req, words })
             end
+            foldDeclined(set, k, req, words)
         end
     end
     for _idx, stub in ipairs(ledger) do
@@ -2720,7 +2743,7 @@ function XrayParser.collectSearchTerms(item, item_title)
                 seen[k] = true
                 local term = {
                     text = t,
-                    regex = XrayParser.buildArabicSearchRegex(t),
+                    regex = XrayParser.buildSearchRegex(t),
                 }
                 -- B533 S2: a name set to capitals only carries what it
                 -- requires (the PDF pass and KOReader's search session)
@@ -3162,6 +3185,9 @@ end
 --- @param needle string Needle (already lowered)
 --- @return table spans Array of {start, end_pos} pairs
 function XrayParser._collectMatchSpans(text, needle)
+    -- A Russian name matches in every case (word_forms.lua)
+    local declined = WordForms.compile(needle)
+    if declined then return WordForms.spans(text, declined, isWordCharAt) end
     local spans = {}
     local pos = 1
     local needle_len = #needle
@@ -3633,6 +3659,32 @@ local function regexAtom(ch)
     return string.format("\\u%04X", cp)
 end
 
+-- The typed apostrophe or hyphen, or the book's typeset one (B596: the plain
+-- search folds them itself, a regex does not); nil for any other character
+local function typesetAtom(ch)
+    return ch == "'" and "['" .. regexAtom("\226\128\153") .. regexAtom("\226\128\152") .. regexAtom("\202\188") .. "]"
+        or ch == "-" and "[-" .. regexAtom("\226\128\144") .. regexAtom("\226\128\145") .. "]" or nil
+end
+
+-- The matcher's text has е for ё (foldPunctuation): each finds both
+local YE, YO = WordForms.YE, WordForms.YO
+
+--- WordForms.regex of a name as written; nil when it does not decline.
+local function declinedRegex(text, emit, upper)
+    return WordForms.regex(XrayParser.matchNormalize(text):match("^%s*(.-)%s*$"), emit, upper)
+end
+
+--- The pattern a name needs in KOReader's search: the Arabic one, or a
+--- Russian name in every case; nil when plain text finds it.
+function XrayParser.buildSearchRegex(text)
+    return XrayParser.buildArabicSearchRegex(text)
+        or declinedRegex(text, function(s)
+            return (s:gsub("[%.%+%*%?%[%]%^%$%(%)%{%}%|\\'%-]", function(ch)
+                return typesetAtom(ch) or "\\" .. ch
+            end):gsub(" ", "\\s+"):gsub(YE, "[" .. YE .. YO .. "]"))
+        end)
+end
+
 --- KOReader's search pattern for one name, for a case-sensitive session, as
 --- the matcher reads it: the first letter of each word `required` names
 --- exact, every other letter in either case (B533: prev/next then stops where
@@ -3640,6 +3692,25 @@ end
 --- @param text string the name as written (brackets stripped)
 --- @param required number|nil capsRequired of the name (nil/0 = any case)
 function XrayParser.caseSearchRegex(text, required)
+    local function upper(s) return (s:gsub("[\208\209][\128-\191]", upperChar)) end
+    local declined = declinedRegex(text, function(s, word)
+        local out = {}
+        for ch in s:gmatch("[\1-\127\194-\244][\128-\191]*") do
+            local up, low = upperChar(ch), lowerChar(ch)
+            local exact = word and #out == 0 and math.floor((required or 0) / 2 ^ (word - 1)) % 2 == 1
+            if ch == " " then
+                out[#out + 1] = "\\s+"
+            elseif ch == YE then
+                out[#out + 1] = "[" .. (exact and "" or YE .. YO) .. upper(YE .. YO) .. "]"
+            elseif exact or up == low then
+                out[#out + 1] = typesetAtom(ch) or regexAtom(up)
+            else
+                out[#out + 1] = "[" .. regexAtom(low) .. regexAtom(up) .. "]"
+            end
+        end
+        return table.concat(out)
+    end, upper)
+    if declined then return declined end
     local out, word, at_word_start, req = {}, 0, true, required or 0
     local i, n = 1, #text
     while i <= n do
@@ -3654,12 +3725,8 @@ function XrayParser.caseSearchRegex(text, required)
             if at_word_start then word = word + 1 end
             local exact = at_word_start and math.floor(req / 2 ^ (word - 1)) % 2 == 1
             local up, low = upperChar(ch), lowerChar(ch)
-            if ch == "'" or ch == "-" then
-                -- the typed apostrophe or hyphen, or the book's typeset one
-                -- (B596: the plain search folds them itself, a regex does not)
-                out[#out + 1] = ch == "'"
-                    and ("['" .. regexAtom("\226\128\153") .. regexAtom("\226\128\152") .. regexAtom("\202\188") .. "]")
-                    or ("[-" .. regexAtom("\226\128\144") .. regexAtom("\226\128\145") .. "]")
+            if typesetAtom(ch) then
+                out[#out + 1] = typesetAtom(ch)
             elseif exact or up == low then
                 out[#out + 1] = regexAtom(ch)
             else
@@ -3872,7 +3939,7 @@ function XrayParser.exactLookupHits(results, query)
             end
         end
     end
-    return out
+    return XrayParser._preferAsWritten(out, qkeys)
 end
 
 function XrayParser.exactQueryKeys(query)
@@ -3890,14 +3957,32 @@ end
 --- True when one of a handle's exact keys is one of the query's keys.
 --- @param h string a name or alias as written
 --- @param qkeys table XrayParser.exactQueryKeys(query)
-function XrayParser.exactHandleHit(h, qkeys)
+--- @param as_written boolean|nil the name itself only, none of its case forms
+function XrayParser.exactHandleHit(h, qkeys, as_written)
     for _i, k in ipairs(XrayParser.exactKeys(h)) do
         for _j, q in ipairs(qkeys) do
-            if k == q then return true end
+            if k == q or (not as_written and WordForms.same(k, q)) then return true end
         end
     end
     return false
 end
+
+--- Exact results without those that are the query only in another case, when
+--- one of them is the query as written: "Александра" opens Александра, not
+--- Александр too.
+local function preferAsWritten(results, qkeys)
+    local kept = {}
+    for _idx, r in ipairs(results) do
+        local item = r.item
+        local hit = XrayParser.exactHandleHit(item.name or item.term or item.event or "", qkeys, true)
+        for _idx2, a in ipairs(ensure_array(item.aliases) or {}) do
+            hit = hit or (type(a) == "string" and XrayParser.exactHandleHit(a, qkeys, true))
+        end
+        if hit then kept[#kept + 1] = r end
+    end
+    return #kept > 0 and kept or results
+end
+XrayParser._preferAsWritten = preferAsWritten
 
 --- What a handle set to capitals only requires (B533 S2), read from its name
 --- without brackets: required, word count; nil when it is not set to
@@ -3924,11 +4009,12 @@ local term_set_memo = setmetatable({}, { __mode = "k" })
 --- the forms that contain no other form, `source` maps each form to the name
 --- or alias as written (what a tap on it opens), `caps` the forms of a name
 --- set to capitals only with the capitals each requires (capsRequired; nil
---- when none). nil when the name is two bytes or shorter (the counting rule
---- since the Mentions view shipped).
+--- when none), `anchors` what every case form of a form starts with. nil when
+--- the name is two bytes or shorter (the counting rule since the Mentions view
+--- shipped).
 --- @param item table X-Ray entry
 --- @param item_title string|nil name fallback
---- @return table|nil { all, minimal, source, caps }
+--- @return table|nil { all, minimal, source, caps, anchors }
 function XrayParser.matchTermSet(item, item_title)
     if type(item) ~= "table" then return nil end
     local name = getItemSearchName(item) or item_title
@@ -4038,7 +4124,10 @@ function XrayParser.matchTermSet(item, item_title)
             end
             if not contains then minimal[#minimal + 1] = t end
         end
-        set = { all = all, minimal = minimal, source = source, caps = next(caps) and caps or nil }
+        local anchors = {}
+        for _idx, t in ipairs(all) do anchors[t] = WordForms.anchor(t) end
+        set = { all = all, minimal = minimal, source = source, caps = next(caps) and caps or nil,
+            anchors = anchors }
     end
     term_set_memo[item] = { sig = sig, set = set }
     return set
@@ -4107,7 +4196,7 @@ end
 function XrayParser.occurrencesIn(norm, set, handles, keep)
     local spans = {}
     for _idx, t in ipairs(set.all) do
-        if norm:find(t, 1, true) then
+        if norm:find(set.anchors and set.anchors[t] or WordForms.anchor(t), 1, true) then
             local req = keep and set.caps and set.caps[t]
             for _idx2, sp in ipairs(XrayParser._collectMatchSpans(norm, t)) do
                 if not req or XrayParser.spanCapsOk(norm, keep, sp[1], sp[2], req) then
@@ -4120,7 +4209,7 @@ function XrayParser.occurrencesIn(norm, set, handles, keep)
     if handles and #handles > 0 then
         local ex = {}
         for _idx, h in ipairs(handles) do
-            if norm:find(h, 1, true) then
+            if norm:find(WordForms.anchor(h), 1, true) then
                 for _idx2, sp in ipairs(XrayParser._collectMatchSpans(norm, h)) do
                     ex[#ex + 1] = sp
                 end
@@ -4480,11 +4569,13 @@ end
 --- answer as hay:find(form, 1, true) (inside a word too: no word boundaries),
 --- for one pass over the text: a name is searched for only when each four
 --- bytes of it are there, and from the first place where all of them can be.
+--- (A Russian name is asked for by what its case forms have in common.)
 --- @param hay string a text as the matcher reads it (matchNormalize), as `form` is
 --- @return function has(form) -> boolean
 local function formProbe(hay)
     local first_at = gramsOf(hay)
     return function(form)
+        form = WordForms.anchor(form)
         local from = 1
         for i = 1, #form - 3 do
             local at = first_at[gramAt(form, i)]
@@ -4564,7 +4655,7 @@ function XrayParser.nameFinder(data, text, opts)
         end
         if german or key ~= "characters" and key ~= "key_figures" then return end
         for form, short in pairs(shortNames(item, set, key == "characters")) do
-            if words[form] or form:find("%p") and has(form) then
+            if words[form] or (form:find("%p") or WordForms.compile(form)) and has(form) then
                 bearers[form] = bearers[form] or {}
                 table.insert(bearers[form], { who = who, short = short })
             end
@@ -4607,7 +4698,8 @@ function XrayParser.nameFinder(data, text, opts)
     -- sentence, on this page or in another entry ("Will he come?" says nothing)
     local function writtenAsName(word)
         local function inside(t)
-            for _idx, sp in ipairs(t:find(word, 1, true) and XrayParser._collectMatchSpans(t, word) or {}) do
+            for _idx, sp in ipairs(t:find(WordForms.anchor(word), 1, true)
+                    and XrayParser._collectMatchSpans(t, word) or {}) do
                 if standsAlone(t, sp[1], sp[2]) == "inside" then return true end
             end
         end
@@ -4646,6 +4738,7 @@ function XrayParser.nameFinder(data, text, opts)
     for i, a in ipairs(asked) do
         for _idx, form in ipairs(a.set.all) do
             local list = always
+            form = WordForms.anchor(form)
             if #form >= 4 then
                 local start = gramAt(form, 1)
                 by_start[start] = by_start[start] or {}
@@ -4720,11 +4813,14 @@ function XrayParser.nameFinder(data, text, opts)
         local keys = XrayParser.exactQueryKeys(mention)
         local by_name, near
         for _idx, o in ipairs(sharing) do
-            local item = o.who.item
-            if XrayParser.exactHandleHit(getItemSearchName(item), keys) then
-                by_name = by_name == nil and o or false
+            if linked[o.who.item] then near = near == nil and o or false end
+        end
+        for _idx, as_written in ipairs({ true, false }) do
+            for _idx2, o in ipairs(by_name == nil and sharing or {}) do
+                if XrayParser.exactHandleHit(getItemSearchName(o.who.item), keys, as_written) then
+                    by_name = by_name == nil and o or false
+                end
             end
-            if linked[item] then near = near == nil and o or false end
         end
         if by_name or near then return by_name or near end
         return #sharing == 1 and not inFullName(sharing[1].form) and sharing[1] or nil
@@ -4802,7 +4898,11 @@ end
 --- Does normalized handle `h` contain normalized term `t` as whole words?
 function XrayParser.handleContainsWord(h, t)
     if not (h and t) or #t == 0 or #t >= #h then return false end
-    return #XrayParser._collectMatchSpans(h, t) > 0
+    for _idx, sp in ipairs(XrayParser._collectMatchSpans(h, t)) do
+        -- all of h is t in another case, not a longer name around it
+        if sp[1] > 1 or sp[2] < #h then return true end
+    end
+    return false
 end
 
 --- Build a compact entity index listing existing names per category.
@@ -5341,6 +5441,50 @@ XrayParser.CATEGORY_FAMILY = {
     core_concepts = "concepts",
     key_concepts = "concepts",
 }
+
+local DECLINED_FAMILIES = { places = true, terms = true, concepts = true }
+local link_memo, link_memo_n, LINK_MEMO_MAX = { [true] = {}, [false] = {} }, 0, 6000
+
+--- The key a name is looked up by when two books' entries are joined and no
+--- name is equal byte for byte: the exact-lookup normalization (string.lower
+--- leaves Cyrillic capitals, "Путь Мага Огня" and "Путь мага огня" stayed two
+--- entries) and, for a place or a term of several words, the case forms of a
+--- Russian name as one. Never for people: "Александра Орлова" is no form of
+--- "Александр Орлов". Starts with a byte no lowered name starts with, so both
+--- kinds of key share one map.
+--- @param name string as written
+--- @param category string|nil category key or family
+function XrayParser.linkKey(name, category)
+    -- (string.lower is all an ASCII name needs: foldLedger asks at every parse)
+    if not name:find("[\128-\255]") then return "\1" .. name:lower() end
+    local declines = DECLINED_FAMILIES[XrayParser.CATEGORY_FAMILY[category] or category] or false
+    local memo = link_memo[declines]
+    local k = memo[name]
+    if not k then
+        k = exactKey(name)
+        k = "\1" .. (declines and WordForms.linkKey(k) or k)
+        if link_memo_n >= LINK_MEMO_MAX then
+            link_memo, link_memo_n = { [true] = {}, [false] = {} }, 0
+            memo = link_memo[declines]
+        end
+        memo[name], link_memo_n = k, link_memo_n + 1
+    end
+    return k
+end
+
+--- Bind a name into a lookup under both its keys; the first entry wins.
+function XrayParser.linkBind(map, name, category, entry)
+    local raw, key = name:lower(), XrayParser.linkKey(name, category)
+    if map[raw] == nil then map[raw] = entry end
+    if map[key] == nil then map[key] = entry end
+end
+
+--- The entry a lookup holds for a name: as written first, then by linkKey.
+function XrayParser.linkFind(map, name, category)
+    local hit = map[name:lower()]
+    if hit ~= nil then return hit end
+    return map[XrayParser.linkKey(name, category)]
+end
 
 --- Canonical parsed→text serialization (the strip helpers' idiom, shared so
 --- install-time carries write the same shape the create path caches).
@@ -6082,11 +6226,16 @@ function XrayParser.foldLedger(data, never_pairs, target_file)
     for i = 1, n do
         local stub = ledger[i]
         if type(stub) == "table" and type(stub.name) == "string" and stub.name ~= "" then
-            local aliases = {}
+            local fam = rowFamily(stub)
+            local aliases, link_aliases = {}, {}
             for _idx, a in ipairs(ensure_array(stub.aliases) or {}) do
-                if type(a) == "string" and a ~= "" then aliases[#aliases + 1] = a:lower() end
+                if type(a) == "string" and a ~= "" then
+                    aliases[#aliases + 1] = a:lower()
+                    link_aliases[#link_aliases + 1] = XrayParser.linkKey(a, fam)
+                end
             end
-            keys[i] = { name = stub.name:lower(), fam = rowFamily(stub) .. "\0", aliases = aliases }
+            keys[i] = { name = stub.name:lower(), fam = fam .. "\0", aliases = aliases,
+                link = XrayParser.linkKey(stub.name, fam), link_aliases = link_aliases }
             any_never = any_never or stub.never_with ~= nil
         else
             keys[i] = false
@@ -6140,6 +6289,46 @@ function XrayParser.foldLedger(data, never_pairs, target_file)
             for _idx, a in ipairs(k.aliases) do
                 local i = by_name[k.fam .. a]
                 if i and i ~= j then union(i, j) end
+            end
+        end
+    end
+    -- The same by linkKey, across books only: two rows of ONE book that differ
+    -- in a case or number form were told apart there, and the fold keeps one
+    -- description per source. So no two groups that share a book are joined,
+    -- not through a third book's row either
+    local books = {}
+    for i = 1, n do
+        if keys[i] then
+            local r = find(i)
+            books[r] = books[r] or {}
+            books[r][ledger[i].source or ""] = true
+        end
+    end
+    local function unionAcross(i, j)
+        local ri, rj = find(i), find(j)
+        if ri == rj then return end
+        for book in pairs(books[rj]) do
+            if books[ri][book] then return end
+        end
+        union(ri, rj)
+        local r = find(ri)
+        if r ~= find(rj) then return end -- (the reader keeps them apart)
+        for book in pairs(books[r == ri and rj or ri]) do books[r][book] = true end
+    end
+    local by_link = {}
+    for i = 1, n do
+        local k = keys[i]
+        if k then
+            local nk = k.fam .. k.link
+            if by_link[nk] then unionAcross(by_link[nk], i) else by_link[nk] = i end
+        end
+    end
+    for j = 1, n do
+        local k = keys[j]
+        if k then
+            for _idx, a in ipairs(k.link_aliases) do
+                local i = by_link[k.fam .. a]
+                if i then unionAcross(i, j) end
             end
         end
     end
@@ -6283,7 +6472,9 @@ end
 --- Rows stay in their family (round 26: a dormant CHARACTER woke into a LEXICON
 --- entry that merely shared its name, "Keeper"; the synonyms still bridge,
 --- `characters` in a novel and `key_figures` in a companion volume), a category
---- of no family is its own (round 27: a theme meets themes alone), and a row
+--- of no family is its own (round 27: a theme meets themes alone). A name is
+--- looked up as written first, then by linkKey (capitals of any script, and the
+--- case forms of a Russian term or place). A row
 --- with no category recorded (from before the ledger kept them) meets every
 --- entry. One the reader keeps a row apart from is nobody for it (B580). Pure.
 --- @param data table Parsed X-Ray
@@ -6309,9 +6500,11 @@ function XrayParser.entriesOfRows(data, rows, arriving)
         known[low] = true
         for _idx, key in ipairs(anywhere and { family, ANY } or { family }) do
             index[key] = index[key] or {}
-            local holders = index[key][low] or {}
-            index[key][low] = holders
-            if holders[#holders] ~= item then holders[#holders + 1] = item end
+            for _idx2, written in ipairs({ low, XrayParser.linkKey(name, key) }) do
+                local holders = index[key][written] or {}
+                index[key][written] = holders
+                if holders[#holders] ~= item then holders[#holders + 1] = item end
+            end
         end
     end
     local function learnAll(cat_key, items)
@@ -6343,16 +6536,17 @@ function XrayParser.entriesOfRows(data, rows, arriving)
     local function bookOf(row)
         return type(row.description) == "string" and row.description ~= "" and (row.file or row.source) or nil
     end
-    -- By the row's own name: known at once. By a nickname of it: only once
-    -- every row has been asked, `claims` = how many of a book an entry may be
+    -- By the row's own name: known at once. By a nickname of it or by another
+    -- form of its name: only once every row has been asked, `claims` = how many of a book an entry may be
     local whose, may_be, claims = {}, {}, {}
     for i, row in ipairs(rows) do
         if type(row) == "table" then
             local family = familyOf(row)
-            local function find(index, name)
+            local function find(index, name, link)
                 local found = {}
-                for _idx, item in ipairs(type(name) == "string" and index[family]
-                        and index[family][name:lower()] or {}) do
+                local key = type(name) == "string" and index[family]
+                    and (link and XrayParser.linkKey(name, family) or name:lower())
+                for _idx, item in ipairs(key and index[family][key] or {}) do
                     if not keptApart(row, main_of[item]) then found[#found + 1] = item end
                 end
                 for _idx, item in ipairs(#found > 1 and found or {}) do
@@ -6362,12 +6556,21 @@ function XrayParser.entriesOfRows(data, rows, arriving)
             end
             local fits = find(mains, row.name)
             if #fits == 0 then fits = find(others, row.name) end
+            local linked = #fits == 0
+            if linked then
+                fits = find(mains, row.name, true)
+                if #fits == 0 then fits = find(others, row.name, true) end
+            end
             if #fits == 1 then
-                whose[i] = fits[1]
+                -- (another form of the name is as weak a claim as a nickname:
+                -- a book may have both forms, as two entries)
+                if linked then may_be[i] = fits[1] else whose[i] = fits[1] end
             elseif #fits == 0 then
                 local listed = {}
                 for _idx, alias in ipairs(type(row.aliases) == "table" and row.aliases or {}) do
-                    for _idx2, item in ipairs(find(mains, alias)) do
+                    local named = find(mains, alias)
+                    if #named == 0 then named = find(mains, alias, true) end
+                    for _idx2, item in ipairs(named) do
                         if not listed[item] then
                             listed[item] = true
                             fits[#fits + 1] = item

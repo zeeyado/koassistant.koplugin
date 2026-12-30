@@ -443,18 +443,17 @@ local ENTITY_CATEGORIES = {
 local function buildEntityLookup(base_data)
     local XrayParser = require("koassistant.xray.xray_parser")
     local lookup = {}
-    local function learn(key, item)
+    local function learn(key, item, category)
         if type(key) == "string" and key ~= "" then
-            local norm = key:lower()
-            if lookup[norm] == nil then lookup[norm] = item end
+            XrayParser.linkBind(lookup, key, category, item)
         end
     end
     for _idx, cat in ipairs(XrayParser.getCategories(base_data or {})) do
         if not PROTECTED_CATEGORIES[cat.key] and type(cat.items) == "table" then
             for _idx2, item in ipairs(cat.items) do
-                learn(XrayParser.getItemName(item, cat.key), item)
+                learn(XrayParser.getItemName(item, cat.key), item, cat.key)
                 if type(item.aliases) == "table" then
-                    for _idx3, alias in ipairs(item.aliases) do learn(alias, item) end
+                    for _idx3, alias in ipairs(item.aliases) do learn(alias, item, cat.key) end
                 end
             end
         end
@@ -513,7 +512,7 @@ function XrayMerge.applyBackgroundUpdates(base_data, updates, source_title, sour
     local lookup = buildEntityLookup(base_data)
     for _idx, upd in ipairs(updates) do
         local name = type(upd) == "table" and type(upd.name) == "string" and upd.name
-        local item = name and lookup[name:lower()]
+        local item = name and XrayParser.linkFind(lookup, name)
         if item and type(upd.background) == "string" and upd.background ~= "" then
             item.background = XrayParser.mergeBackground(item.background,
                 { { source = source_title, text = upd.background, file = source_file } })
@@ -803,6 +802,9 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                             aliases = {}
                             for _idx3, a in ipairs(item.aliases) do aliases[#aliases + 1] = a end
                         end
+                        -- (without the percents of that book its later news
+                        -- stand under; a term's text is its `definition`)
+                        local text = require("koassistant.xray.xray_entry").plainText(item, cat.key)
                         local stub = {
                             name = name,
                             aliases = aliases,
@@ -811,10 +813,7 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                             -- like a live one ("Cast (Innkeeper)")
                             role = type(item.role) == "string" and item.role ~= ""
                                 and item.role or nil,
-                            -- (without the percents of that book its later
-                            -- news stand under)
-                            description = type(item.description) == "string" and item.description ~= ""
-                                and require("koassistant.xray.xray_entry").plainText(item, cat.key) or nil,
+                            description = type(text) == "string" and text ~= "" and text or nil,
                             source = source_title,
                             file = source_file,
                             -- Only cleanly attributable carried lines ride along
@@ -1655,6 +1654,7 @@ function XrayMerge.crossBookTransform(source_title, source_parsed, target_title,
         source_file, target_file, stats)
     return function(delta, base_parsed)
         if type(delta) ~= "table" or type(base_parsed) ~= "table" then return end
+        local XrayParser = require("koassistant.xray.xray_parser")
         local updates = delta.background_updates
         delta.background_updates = nil
         local applied, unmatched = XrayMerge.applyBackgroundUpdates(
@@ -1667,7 +1667,7 @@ function XrayMerge.crossBookTransform(source_title, source_parsed, target_title,
                 local kept = {}
                 for _idx, entry in ipairs(arr) do
                     local name = type(entry) == "table" and (entry.name or entry.term)
-                    local hit = type(name) == "string" and lookup[name:lower()]
+                    local hit = type(name) == "string" and XrayParser.linkFind(lookup, name, key)
                     if hit then
                         mergeAliasesInto(hit, entry.aliases)
                         dropped = dropped + 1

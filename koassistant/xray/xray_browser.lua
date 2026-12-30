@@ -223,7 +223,9 @@ local function buildSearchPattern(terms)
         if t.caps then
             local parts = {}
             for _j, u in ipairs(terms) do
-                parts[#parts + 1] = u.regex or XrayParser.caseSearchRegex(u.text, u.caps)
+                -- (a declined Russian name has a pattern for either session)
+                parts[#parts + 1] = XrayParser.containsArabic(u.text) and u.regex
+                    or XrayParser.caseSearchRegex(u.text, u.caps)
             end
             local pattern = table.concat(parts, "|")
             if #pattern <= CASED_PATTERN_MAX then return pattern, true end
@@ -5465,11 +5467,10 @@ end
 --- @param query string the tapped text
 --- @return table one row
 function XrayBrowser.tappedNameRow(rows, query)
-    local keys = {}
-    for _idx, k in ipairs(XrayParser.exactQueryKeys(query)) do keys[k] = true end
-    for _idx, row in ipairs(rows) do
-        for _j, k in ipairs(XrayParser.exactKeys(row.name)) do
-            if keys[k] then return row end
+    local qkeys = XrayParser.exactQueryKeys(query)
+    for _idx, as_written in ipairs({ true, false }) do
+        for _idx2, row in ipairs(rows) do
+            if XrayParser.exactHandleHit(row.name, qkeys, as_written) then return row end
         end
     end
     return { name = query, kind = "ai", matched = true }
@@ -8466,7 +8467,7 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
     end
     table.sort(extra)
     for _idx, src in ipairs(extra) do
-        terms[#terms + 1] = { text = src, regex = XrayParser.buildArabicSearchRegex(src) }
+        terms[#terms + 1] = { text = src, regex = XrayParser.buildSearchRegex(src) }
     end
     if #terms == 0 then return end
     local no_clip = opts.no_clip
