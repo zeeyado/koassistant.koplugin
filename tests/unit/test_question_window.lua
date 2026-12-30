@@ -105,7 +105,7 @@ end
 
 local SPEC = {
     title = "A question",
-    sample = { text = "A B C" },
+    sample = "A B C",
     text = { "First.", "Second." },
     facts = { { "One", "1" }, { "Two", "2\n3" } },
     after = "Last.",
@@ -116,8 +116,6 @@ TestRunner:test("the words under a heading, as one text", function()
     TestRunner:assertEqual(QuestionWindow.words(SPEC), "A B C\nFirst.\nSecond.\n• One: 1\n• Two: 2, 3\nLast.\nIn grey.")
     TestRunner:assertEqual(QuestionWindow.words({ text = "One line." }), "One line.")
     TestRunner:assertEqual(QuestionWindow.words({}), "")
-    -- (a font of its own: in the text's font these would be empty boxes)
-    TestRunner:assertEqual(QuestionWindow.words({ sample = { text = "A B C", face = {} }, text = "T." }), "T.")
 end)
 
 TestRunner:test("answers two to a row, under the rows there are", function()
@@ -150,13 +148,6 @@ TestRunner:test("a bold heading, and under it the text, the lines and the grey n
             "Icons (18) | Off (18) | AI provider (18) | xAI (Grok) (18) | Language (18) | \u{440}\u{443} (18)")
     end)
     TestRunner:assertEqual(QuestionWindow.words({ facts = facts }), "• Icons: off\n• AI provider: xAI (Grok)\n• Language: \u{440}\u{443}")
-end)
-
-TestRunner:test("a question that comes by itself stays above what opens after it", function()
-    with(300, function()
-        TestRunner:assertEqual(QuestionWindow.show({ title = "T", modal = true }).modal, true, "KOReader's own word for it")
-        TestRunner:assertEqual(QuestionWindow.show({ title = "T" }).modal, nil, "the others may be covered: a key's box opens from them")
-    end)
 end)
 
 TestRunner:test("a chain's windows keep one top edge and show how far along the reader is", function()

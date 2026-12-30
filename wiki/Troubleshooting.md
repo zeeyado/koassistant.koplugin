@@ -27,7 +27,7 @@ Actions that use document text still work without it: they do not fail, the AI i
 
 **Quick fix:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included; **Default (Ask)** brings the questions back. A preset leaves each book's own values alone, so a book set to Never stays that way.
 
-**See what an action needs:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
+**See what an action needs:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)).
 
 ## Text extraction not working
 
@@ -49,31 +49,6 @@ Why it asks: extraction sends the book's content to the provider, raises token u
 **Quick check:** if a Recap or a context-aware highlight action answers from the book's title and author alone, the book's text was not allowed for that run. X-Ray shows the refusal with a button to the screen that holds the value.
 
 **A PDF can have no text to send.** A PDF made of page images (a scan without a text layer) gives no text even with Book text allowed. In some other PDFs the text is damaged though the pages look fine: the file does not say which letters its signs are, and copying from it gives odd boxes. KOAssistant sends nothing of such pages. An X-Ray says "No readable text was found in these pages" and what works instead, and is not asked for; a checkpoint build passes over such a part and stops where no text comes after it, and an update leaves the X-Ray as it was. For any other action the message asks whether to send anyway, in which case the AI answers from its general knowledge, not the book. (At the beginning of a book the message says that there is no text before your position yet: the file is fine, read on.) A selection on such a page has no text either: an action you tap there says "There is no text in this selection" and sends nothing, and Translate Page says the same of the page. Both messages have a **Select from Page Image** button: tap a word or a figure there, mark a passage or take the whole page, and the AI gets an image of it ([Select from Page Image](Select-from-Page-Image)). With **Always do this in this book**, the last button of the first message, a long-press on such a page does it by itself from then on ([A long-press on the page](Select-from-Page-Image#a-long-press-on-the-page)). It helps as well in a PDF whose text comes out as the wrong letters. (RTL words whose letters only come in the wrong order are put right by themselves: [Languages](Languages#arabic-and-rtl-text-in-pdfs).) For the whole book, use an EPUB of it, or run the PDF once through an OCR tool on a computer: the copy has a text layer the plugin can read ([A whole scanned book](Select-from-Page-Image#a-whole-scanned-book)).
-
-## Emoji font setup
-
-Emoji icons in the plugin's menus and buttons (Emoji Menu Icons, Emoji Action Indicators) need an emoji font installed in KOReader, which ships none. The icons work in menus, the action manager, the X-Ray browser and chat-window buttons. The Markdown chat view needs no install: it draws emoji with the plugin's bundled copy of the same font. Plain Text windows, and the Minimal Popup when your View Mode is Plain Text, use KOReader's interface fonts, so they show emoji only once the font is installed.
-
-**The short route:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Font** installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font. KOReader uses it at once, without a restart, and the row shows the icons and asks whether you see them: **Yes, turn the icons on**. Once the font is there, or an emoji font of your own, a tap on the row asks the same any time (with the icons already on, its answers are **Yes** and **No, install the font again**, which copies the font once more). The row's label says where you are (Not Installed, Restart KOReader, Installed); a restart is needed only where your own **Additional UI fallback fonts** leave no room for one more until KOReader's next start, or after the font was copied again. The Setup Wizard's Icons question (**Settings → Setup Wizard**) does the same install. If the icons are on and no emoji font is there, the plugin offers the install once when it starts. The steps below are the same thing by hand.
-
-**Step 1, install the font.** KOAssistant carries a copy in its own folder, `koassistant.koplugin/fonts/NotoEmoji-Regular.ttf`; you can also download **Noto Emoji** (monochrome, `.ttf`) from [Google Fonts](https://fonts.google.com/noto/specimen/Noto+Emoji): `NotoEmoji-Regular.ttf`, not Noto Color Emoji, which KOReader's text renderer cannot use. Copy it to KOReader's fonts folder (KOReader does not look for fonts inside plugin folders) and restart KOReader:
-
-| Platform | Font folder |
-|---|---|
-| Kobo | `/.adds/koreader/fonts/` |
-| Kindle | `koreader/fonts/` (on the USB root) |
-| PocketBook | `/applications/koreader/fonts/` |
-| Android | `/koreader/fonts/` on device storage |
-
-On Android, KOReader's **Enable system fonts** does not help here: the only emoji font the Additional UI fallback fonts menu offers is one named Noto Emoji, and Android's own is Noto Color Emoji, so copy the file as on the other platforms.
-
-**Step 2, enable it as a UI fallback font.** Installing the file is not enough: from any screen, open KOReader's gear menu → **Device** → **Additional UI fallback fonts**, check **Noto Emoji**, and restart when asked.
-
-**Step 3, enable the icons in KOAssistant:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons** and, if you want them, **Emoji Action Indicators**.
-
-Platform notes: Android, Kobo and PocketBook: copy the file, enable it as a fallback. Kindle has limited emoji support; some glyphs may stay question marks even with the font installed, and if results are poor, turn the emoji options off.
-
-Still not working? The font must be Noto Emoji itself (the fallback menu lists no other emoji font); the font must be enabled under Additional UI fallback fonts, not just copied; restart KOReader fully, not just the book; as a last resort turn Emoji Menu Icons off, the plugin works without them.
 
 ## Font issues with Arabic and other right-to-left scripts
 

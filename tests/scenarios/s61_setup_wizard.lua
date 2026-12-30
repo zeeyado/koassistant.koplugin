@@ -259,17 +259,17 @@ local function backups() return require("koassistant.storage.backup_manager"):ne
 S.check(#backups() == 0, "and there is no backup yet")
 S.tap("Next")
 
-w = question("Icons", "09_icons")
-S.check(rowsOf(w) == "● Show icons | ○ No icons | Back | Skip | Next", "the icons are suggested: " .. rowsOf(w))
+w = question("Emoji icons", "09_icons")
+S.check(rowsOf(w) == "● Show emojis | ○ No emojis | Back | Skip | Next", "the emojis are suggested: " .. rowsOf(w))
 S.waitFor(function() return #backups() == 1 end, 60)
 do
     local made = backups()[1]
     local manifest = made and require("koassistant.storage.backup_manager"):new():validateBackup(made.path).manifest
     S.check(manifest and made.auto and made.ours and manifest.contents.kinds.settings == true and manifest.contents.kinds.api_keys == nil,
         "the first one is made meanwhile, without the key that was just saved")
-    S.check(S.top().title == "Icons", "and nothing came over the question")
+    S.check(S.top().title == "Emoji icons", "and nothing came over the question")
 end
-S.tap("○ No icons")
+S.tap("○ No emojis")
 drawnWell(w, "09_no_icons")
 S.tap("Next")
 
@@ -278,12 +278,12 @@ w = question("Setup complete", "10_finish")
 local for_gestures = w.text:find("Restart KOReader to finish.", 1, true) ~= nil
 S.check(for_gestures == (S.plugin.ui.gestures == nil), "a restart is asked for where the gestures need one, and only there")
 S.tap("Back")
-w = question("Icons", "10b_back")
-S.check(rowsOf(w):find("○ Show icons | ● No icons", 1, true) == 1, "back at the last question, with the No just given: " .. rowsOf(w))
+w = question("Emoji icons", "10b_back")
+S.check(rowsOf(w):find("○ Show emojis | ● No emojis", 1, true) == 1, "back at the last question, with the No just given: " .. rowsOf(w))
 S.tap("Next")
 w = S.top()
 for _i, line in ipairs({ "AI provider: DeepSeek", "Privacy: Block everything", "Language: English",
-    "Long press on a word: KOReader's Dictionary in the Minimal Popup", "Automatic backup: Weekly", "Icons: off" }) do
+    "Long press on a word: KOReader's Dictionary in the Minimal Popup", "Automatic backup: Weekly", "Emoji icons: off" }) do
     S.check(w.text:find("• " .. line, 1, true) ~= nil, "the last window says it: " .. line)
 end
 S.check(select(2, w.text:gsub("[Tt]ap bottom%-right corner", "")) == 2, "and both panels' gesture")
@@ -292,45 +292,29 @@ S.check(f.provider == "deepseek" and f.api_keys.deepseek ~= nil and f.dictionary
     and f.auto_backup == "weekly" and f.enable_emoji_icons == false and f.interaction_languages[1] == "English", "every answer is stored")
 S.check(S.plugin.settings:readSetting("setup_wizard_completed") == true, "and the setup is done")
 
--- Show icons after all: KOReader draws them from that moment, with no restart, whether it had a font for
--- them (KOA_EMOJI) or gets ours now (into this run's own folder). KOReader's own fonts say so, and a picture
+-- Show emojis after all: they are on from that moment, with no restart and no word about a font
+-- (this KOReader has none for them; what draws them: s98_emojis_lent)
 do
-    local SetupWizard, MarkFont = require("koassistant.ui.setup_wizard"), require("koassistant.ui.mark_font")
-    local ICONS, own = "📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖", require("datastorage"):getDataDir() .. "/fonts"
-    local FontSettings = require("ui/elements/font_settings")
-    local getPath = FontSettings.getPath
-    FontSettings.getPath = function() return own end
-    S.check(MarkFont.draws(ICONS) == (S.EMOJI == true) and SetupWizard.readFontState() == (S.EMOJI and "installed" or "missing"),
-        "before it KOReader " .. (S.EMOJI and "has" or "has not") .. " got a font for the icons: " .. SetupWizard.readFontState())
     S.tap("Back")
-    w = question("Icons", "10c_icons_after_all")
-    S.check((w.text:find("Show icons adds it to KOReader.", 1, true) ~= nil) == not S.EMOJI, "it says so: " .. w.text)
-    S.tap("○ Show icons")
+    w = question("Emoji icons", "10c_emojis_after_all")
+    S.tap("○ Show emojis")
     S.tap("Next")
-    w = question("Setup complete", "10d_with_icons")
-    S.check(w.text:find("• Icons: on\n", 1, true) ~= nil and (w.text:find("estart", 1, true) ~= nil) == for_gestures,
-        "the last window follows, and the icons ask for no restart: " .. w.text)
-    S.check(MarkFont.draws(ICONS) == true and SetupWizard.readFontState() == "installed", "KOReader draws every one of them now")
+    w = question("Setup complete", "10d_with_emojis")
+    S.check(w.text:find("• Emoji icons: on\n", 1, true) ~= nil and (w.text:find("estart", 1, true) ~= nil) == for_gestures,
+        "the last window follows, and the emojis ask for no restart: " .. w.text)
     f = features()
-    S.check(f.enable_emoji_icons and f.enable_emoji_panel_icons and f.enable_data_access_indicators
-        and f._wizard_font_pending_confirm == nil, "and the three switches are on")
-    if not S.EMOJI then
-        S.check(require("libs/libkoreader-lfs").attributes(own .. "/" .. SetupWizard.FONT_FILE, "mode") == "file"
-            and G_reader_settings:readSetting("font_ui_fallbacks")[1] == own .. "/" .. SetupWizard.FONT_FILE,
-            "the font is there for KOReader's next starts")
-    end
+    S.check(f.enable_emoji_icons and f.enable_emoji_panel_icons and f.enable_data_access_indicators, "and the three switches are on")
     S.tap("Open Quick Settings")
     S.settle()
     UIManager:forceRePaint()
-    S.shot("10e_panel_with_icons")
+    S.shot("10e_panel_with_emojis")
     S.closeAll()
-    -- (what follows reads rows without icons)
+    -- (what follows reads rows without emojis)
     f = features()
     for _i, key in ipairs({ "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }) do f[key] = false end
     S.plugin.settings:saveSetting("features", f)
     S.plugin.settings:flush()
     S.plugin:updateConfigFromSettings()
-    FontSettings.getPath = getPath
     SetupWizard.showTopicMenu(S.plugin)
 end
 UIManager:forceRePaint()

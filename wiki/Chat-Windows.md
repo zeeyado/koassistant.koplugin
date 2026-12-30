@@ -295,8 +295,8 @@ KOAssistant offers two view modes for displaying AI responses.
 
 **Plain Text view**
 
-- Uses KOReader's interface fonts, which fall back letter by letter (Noto faces for Arabic, Devanagari and Bengali, and emoji once the emoji font is installed)
-- Thai and the other scripts the Markdown view has no face of its own for read better here; Arabic reads well in both views. Emoji need the installed emoji font here ([Troubleshooting](Troubleshooting#emoji-font-setup)); the Markdown view draws them on its own
+- Uses KOReader's interface fonts, which fall back letter by letter (Noto faces for Arabic, Devanagari and Bengali, and the emoji font KOAssistant brings)
+- Thai and the other scripts the Markdown view has no face of its own for read better here; Arabic and emoji read well in both views
 - Markdown is stripped to keep the text readable (**Settings → Answer Windows → Text & Fonts → Strip Markdown in Plain Text**, on by default; turn it off to see the raw markdown):
   - Headers → hierarchical symbols (`▉ **H1**`, `◤ **H2**`, `◆ **H3**`)
   - **Bold** → renders as actual bold

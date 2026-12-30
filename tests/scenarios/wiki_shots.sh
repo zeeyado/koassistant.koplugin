@@ -1,6 +1,6 @@
 #!/bin/sh
 # Wiki screenshots: the w_*.lua scenarios on a Kobo Clara's screen (1072x1448,
-# 300 dpi, grayscale), the emoji font registered when the desktop has it, the
+# 300 dpi, grayscale), our emojis on, the
 # shots books copied in from the folder KOA_BOOKS names (none without it). Each
 # scenario runs through run.sh in a run of its own (a fresh home, so one
 # scenario's settings never reach the next; nothing of a real KOReader home

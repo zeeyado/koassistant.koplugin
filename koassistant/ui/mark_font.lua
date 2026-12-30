@@ -1,8 +1,12 @@
 --[[
-The crossed-out marks beside an action's name (B920): the glyphs, and the one
-place that makes KOReader able to draw them. The emoji font of our icons joins
-KOReader's fonts here too when the reader wants the icons (`add`), so that
-nothing waits for a restart; `draws` asks KOReader what it can draw already.
+The two fonts KOAssistant lends KOReader while it runs: the emojis of our menus, buttons
+and panels (`lendEmoji`), and the crossed-out marks beside an action's name (B920). The
+one place that makes KOReader able to draw them.
+
+KOReader ships no emoji font. Ours is lent, never installed: no file goes into a font
+folder, no setting of KOReader's is written, nothing waits for a restart, and there is no
+device where our emojis cannot be shown. A reader who checked an emoji font of their own
+in KOReader keeps that one.
 
 A mark after an action's name says what a tap will use; the same mark crossed
 out says the action needs it and cannot have it here (ActionService decides
@@ -13,18 +17,16 @@ so each crossed mark is a glyph of a small font of our own
 the emoji font the plugin ships), at a private code point.
 
 KOReader looks a glyph up in the text's font and then in Font.fallbacks, a
-plain list its text widgets read as they need it. `add` puts a font of ours at
-the END of that list, in memory (`ensure` = the marks', the first time a crossed
-mark is wanted):
+plain list its text widgets read as they need it. A widget on the screen remembers its
+glyphs by the font's NUMBER in that list, and a face remembers the fallbacks it has met
+by number too, the list's end included (`false`). So `lend`:
 
-  * at the end, never in between: a widget on the screen remembers its glyphs
-    by the font's NUMBER in that list, and a face remembers the fallbacks it
-    has met by number too. An entry put in between would have texts already
-    drawn read their glyphs from the wrong font;
-  * a face that has once looked through the whole list remembers that nothing
-    follows (`false`): that answer is taken back, or it would never see ours;
-  * nothing of KOReader's is written: no file in its folders, no setting. With
-    the marks off nothing is registered, and a restart starts afresh.
+  * takes that end back, or a face that has looked through the whole list would never
+    see what came in after it;
+  * where a font comes in between (`lendEmoji`), leaves every face that has looked past
+    that place the numbers it has, gives it ours as the next one, and has KOReader make
+    a new face for whatever is drawn from then on. Otherwise a text on the screen would
+    read its glyphs from the wrong font.
 
 KOReader's text engine takes a main font and 15 more (MAX_FONT_NUM in its
 xtext.cpp). With more than that before ours the crossed marks stay away
@@ -35,6 +37,7 @@ empty box.
 local MarkFont = {}
 
 MarkFont.FILE = "fonts/KOAssistantMarks-Regular.ttf"   -- under the plugin's root
+MarkFont.EMOJI = "fonts/NotoEmoji-Regular.ttf"
 MarkFont.MAX_FALLBACKS = 15
 
 --- The crossed copy of each mark, by the mark's name in ActionService.MARKS
@@ -94,93 +97,94 @@ function MarkFont.fontsBefore(Font)
     return n
 end
 
-local added = {}   -- a font file of ours -> whether KOReader has it (nil = not tried yet in this run of KOReader)
-local drawn = {}   -- a text -> whether KOReader can draw it, as asked in this run
-
---- Put a font file of the plugin's at the end of KOReader's fallback fonts, once.
---- @param file string under the plugin's root
---- @return boolean whether KOReader draws from it
-function MarkFont.add(file)
-    if added[file] ~= nil then return added[file] end
-    added[file] = false
-    local Font = MarkFont._fontModule()
-    if not Font or type(Font.fallbacks) ~= "table" then return false end
-    local path = MarkFont._path(file)
-    if not path then return false end
-    for _idx, name in ipairs(Font.fallbacks) do
-        if name == path then added[file] = true end
+-- Where a font stands in KOReader's list; nil when it is not in it
+local function placeOf(Font, name)
+    for i, listed in ipairs(Font.fallbacks) do
+        if listed == name then return i end
     end
-    if added[file] then return true end
-    if MarkFont.fontsBefore(Font) + 1 > MarkFont.MAX_FALLBACKS then
-        require("koassistant.core.logger").dbg("KOAssistant: no room for", file, "after",
-            #Font.fallbacks, "fallback fonts")
-        return false
-    end
-    -- (a font KOReader cannot open is no use at the end of its list)
-    local ok, face = pcall(Font.getFace, Font, path, 20)
-    if not ok or not face then return false end
-    Font.fallbacks[#Font.fallbacks + 1] = path
-    for _hash, known in pairs(type(Font.faces) == "table" and Font.faces or {}) do
-        local met = type(known) == "table" and known.fallbacks or nil
-        if type(met) == "table" and met[#met] == false then met[#met] = nil end
-    end
-    added[file], drawn = true, {}
-    return true
-end
-
---- The marks' own font.
---- @return boolean whether KOReader can draw the crossed marks
-function MarkFont.ensure()
-    return MarkFont.add(MarkFont.FILE)
-end
-
--- The code point of one UTF-8 character
-local function codeOf(char)
-    local a, b, c, d = char:byte(1, 4)
-    if d then return (a % 8) * 262144 + (b % 64) * 4096 + (c % 64) * 64 + d % 64 end
-    if c then return (a % 16) * 4096 + (b % 64) * 64 + c % 64 end
-    if b then return (a % 32) * 64 + b % 64 end
-    return a
-end
-
--- Whether a font of KOReader's holds a character; nil where it cannot be asked
--- (KOReader before 2023.08 has the question under another name)
-local function holds(face, code)
-    local ok, has = pcall(function() return face.ftsize:hasGlyph(code) end)
-    if ok then return has == true end
-    ok, has = pcall(function() return face.ftface:checkGlyph(code) ~= 0 end)
-    if ok then return has end
     return nil
 end
 
---- Whether KOReader can draw every character of a text in its menus, whatever font
---- it takes them from: their font is asked, then each one it falls back on, in the
---- order its own text goes through them.
---- @param text string
---- @return boolean|nil nil where this KOReader cannot be asked
-function MarkFont.draws(text)
-    if drawn[text] ~= nil then return drawn[text] end
-    local Font = MarkFont._fontModule()
-    local ok, menu = pcall(function() return Font:getFace("cfont") end)
-    if not ok or type(menu) ~= "table" then return nil end
-    local missing = {}
-    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-        if char ~= " " then missing[#missing + 1] = codeOf(char) end
+-- Put a font of ours into the list at `place`. False where KOReader cannot open it.
+local function lend(Font, path, place)
+    local ok, face = pcall(Font.getFace, Font, path, 20)
+    if not ok or not face then return false end
+    local in_use = {}
+    for hash, known in pairs(type(Font.faces) == "table" and Font.faces or {}) do
+        if type(known) == "table" and type(known.fallbacks) == "table" then in_use[hash] = known end
     end
-    local face, n = menu, 0
-    while face and #missing > 0 do
-        for i = #missing, 1, -1 do
-            local has = holds(face, missing[i])
-            if has == nil then return nil end
-            if has then table.remove(missing, i) end
+    local between = place <= #Font.fallbacks
+    for hash, known in pairs(in_use) do
+        local met = known.fallbacks
+        if met[#met] == false then met[#met] = nil end
+        local last = between and met[#met]
+        local at = last and placeOf(Font, Font:getRegularVariantName(last.realname))
+        if at and at >= place then
+            local ours = Font:getFace(path, known.orig_size)
+            ours.getFallbackFont(0)   -- (what KOReader needs of a face to draw it bold)
+            met[#met + 1] = ours
+            Font.faces[hash] = nil
         end
-        n = n + 1
-        local got, following = pcall(menu.getFallbackFont, n)
-        if not got then return nil end
-        face = following
     end
-    drawn[text] = #missing == 0
-    return drawn[text]
+    table.insert(Font.fallbacks, place, path)
+    return true
+end
+
+local marks    -- whether KOReader draws the crossed marks (nil = not asked for yet in this run of KOReader)
+local emojis   -- how the emoji font was lent in this run: "icons", "end" (lendEmoji)
+
+--- Put the marks' font at the end of KOReader's fallback fonts, once.
+--- @return boolean whether KOReader can draw the crossed marks
+function MarkFont.ensure()
+    if marks ~= nil then return marks end
+    marks = false
+    local Font = MarkFont._fontModule()
+    local path = Font and type(Font.fallbacks) == "table" and MarkFont._path()
+    if not path then return false end
+    if placeOf(Font, path) then
+        marks = true
+    elseif MarkFont.fontsBefore(Font) + 1 > MarkFont.MAX_FALLBACKS then
+        require("koassistant.core.logger").dbg("KOAssistant: no room for the crossed marks' font after",
+            #Font.fallbacks, "fallback fonts")
+    else
+        marks = lend(Font, path, #Font.fallbacks + 1)
+    end
+    return marks
+end
+
+-- Whether KOReader has an emoji font by itself: one the reader checked under Additional UI
+-- fallback fonts, or one that KOAssistant installed before v0.27. One whose file is gone
+-- is none.
+local function hasEmojis(Font, ours)
+    for _idx, name in ipairs(Font.fallbacks) do
+        if name ~= ours and name:match("[^/]*$"):find("Emoji", 1, true) then
+            local ok, face = pcall(Font.getFace, Font, name, 20)
+            if ok and face then return true end
+        end
+    end
+    return false
+end
+
+--- Lend KOReader the emoji font (main.lua: at the start and after every change of a
+--- setting). With our icons on it stands where KOReader puts a reader's own additional
+--- fonts, before its symbol fonts, so that all icons come from this one font. With them off
+--- it stands at the end: KOReader's own symbols stay as they are, and an emoji in an
+--- answer or in a chat's name can be read all the same.
+--- @param icons boolean whether any of our icons are on
+function MarkFont.lendEmoji(icons)
+    if emojis == "icons" or emojis and not icons then return end
+    local Font = MarkFont._fontModule()
+    local path = Font and type(Font.fallbacks) == "table" and MarkFont._path(MarkFont.EMOJI)
+    if not path then return end
+    local first = Font.additional_fallback_insert_indice or 3
+    local at = placeOf(Font, path)
+    if at and at <= first or hasEmojis(Font, path) then
+        emojis = "icons"
+    elseif icons then
+        if lend(Font, path, math.min(first, #Font.fallbacks + 1)) then emojis = "icons" end
+    elseif at or lend(Font, path, #Font.fallbacks + 1) then
+        emojis = "end"
+    end
 end
 
 --- A mark crossed out.
@@ -194,7 +198,7 @@ end
 
 --- For the tests: as after a restart.
 function MarkFont.reset()
-    added, drawn = {}, {}
+    marks, emojis = nil, nil
 end
 
 return MarkFont

@@ -74,8 +74,6 @@ local function tile(hold)
     S.closeAll()
     S.plugin:onKOAssistantQuickActions()
     S.settle()
-    -- (a home without the emoji font is asked once whether to install it)
-    if S.find("Not now") then S.tap("Not now") end
     local text = row("^X%-Ray")
     if hold then return S.hold(text) end
     return S.tap(text)

@@ -22,8 +22,8 @@ A scenario:
 Wiki shots (tests/scenarios/wiki_shots.sh sets these; every one is off by
 default): KOA_SCREEN=WxH draws on a screen of that size (a Kobo Clara's
 1072x1448) instead of 600x800, grayscale as before; EMULATE_READER_DPI is
-KOReader's own; KOA_EMOJI registers the emoji font the plugin installs as a UI
-fallback when the desktop's user font folder holds it (read only); KOA_BOOKS
+KOReader's own; KOA_EMOJI = a run for pictures, with our emojis on (S.EMOJI:
+their font is the plugin's, which lends it to KOReader); KOA_BOOKS
 names a books folder run.sh copied into <run>/Books, its roles (series,
 standalone, nonfiction) read from the koashots.lua it carries (S.shotsBook).
 S.wiki("name.png") writes <run>/wiki/name.png for a manifest name of
@@ -66,15 +66,7 @@ do
     G_reader_settings:saveSetting("plugins_disabled", disabled)
     G_reader_settings:saveSetting("koassistant_last_update_check", os.time())
 end
--- KOA_EMOJI: the plugin's emoji font as a UI fallback, before ui/font loads
--- (it reads the fallbacks once); only when the user font folder has it
-if os.getenv("KOA_EMOJI") then
-    local font = (os.getenv("HOME") or "") .. "/Library/Fonts/NotoEmoji-Regular.ttf"
-    if lfs.attributes(font, "mode") == "file" then
-        G_reader_settings:saveSetting("font_ui_fallbacks", { font })
-        S.EMOJI = true
-    end
-end
+S.EMOJI = os.getenv("KOA_EMOJI") ~= nil
 
 -- ── Results ─────────────────────────────────────────────────────────────────
 local passed, failed = 0, 0

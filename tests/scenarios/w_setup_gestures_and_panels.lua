@@ -39,7 +39,7 @@ S.closeAll()
 -- Three questions of the Setup Wizard as a first setup asks them, on its page:
 -- what a long press on a word brings up (a home of the tests holds no
 -- dictionary of KOReader's: it is told that there is one), the gestures (none
--- given yet), the icons (off, and no font for them)
+-- given yet), the emojis
 do
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local function question(name, at, step)
@@ -51,7 +51,7 @@ do
         S.wiki("setup-wizard-" .. name .. ".png")
         S.closeAll()
     end
-    local dictionariesInUse, readFontState = SetupWizard.dictionariesInUse, SetupWizard.readFontState
+    local dictionariesInUse = SetupWizard.dictionariesInUse
     SetupWizard.dictionariesInUse = function() return 1 end
     question("word", 4, SetupWizard.stepDictionary)
     SetupWizard.dictionariesInUse = dictionariesInUse
@@ -69,9 +69,7 @@ do
     S.plugin.settings:saveSetting("features", f)
     S.plugin.settings:flush()
     S.plugin:updateConfigFromSettings()
-    SetupWizard.readFontState = function() return "missing" end
     question("icons", 7, SetupWizard.stepIcons)
-    SetupWizard.readFontState = readFontState
     local values = {}
     for _idx, key in ipairs(icons) do values[key] = true end
     W.features(values)

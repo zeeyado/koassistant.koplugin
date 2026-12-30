@@ -1776,6 +1776,10 @@ function AskGPT:updateConfigFromSettings(opts)
   require("koassistant.ui.constants").setExpandedWindows(
     features.chat_window_size == "expanded")
 
+  -- KOReader has no emoji font: ours is lent to it while it runs
+  require("koassistant.ui.mark_font").lendEmoji(features.enable_emoji_icons
+    or features.enable_emoji_panel_icons or features.enable_data_access_indicators)
+
   -- Console Debug raises KOReader's log level so the plugin's logger.dbg
   -- tracing prints (issue #104). Applied here rather than only in the schema's
   -- on_change so it survives a restart and reaches the OTHER plugin instance,
@@ -20497,12 +20501,6 @@ function AskGPT:rtlFontMenuItems()
   return require("koassistant.ui.script_fonts").menuItems(self)
 end
 
--- The setting "Emoji Font" (B397): the bundled
--- Noto Emoji font installed into KOReader, the wizard's installer reused
-function AskGPT:showEmojiFontSetup()
-  require("koassistant.ui.setup_wizard").showFontRow(self)
-end
-
 -- Quick reset: Settings only
 function AskGPT:quickResetSettings()
   self:_resetFeatureSettingsInternal()
@@ -21634,9 +21632,8 @@ end
 -- Ensure plugin is initialized before first use
 -- Call this from the settings menu, action entry points and every gesture of
 -- ours that opens something (tests/unit/test_setup_wizard.lua reads them): what
--- the wizard left for this start (the glyph test after the font's restart, a
--- chain the restart cut), the update note and the one-time questions come with
--- it, over whatever was opened (B980)
+-- the wizard has for this start (the welcome, the update note) and the one-time
+-- questions come with it, over whatever was opened (B980)
 function AskGPT:ensureInitialized()
   -- Only run once per session
   if self._initialized then
@@ -21680,7 +21677,7 @@ function AskGPT:ensureInitialized()
 
   -- The Setup Wizard (two faces: the welcome chain, the update check); when
   -- one opened, the one-time prompts below wait for the next start, and the
-  -- update check carries the privacy notice and the font offer itself
+  -- update check carries the privacy notice itself
   if self:checkSetupWizard() then
     return
   end
@@ -21693,13 +21690,7 @@ function AskGPT:ensureInitialized()
   end
 
   -- One-time language prompt for existing users who never configured languages
-  local language_prompted = self:checkLanguagePrompt()
-
-  -- One-time offer of the bundled emoji font when icons are on without one
-  -- (B397); not on top of the language prompt
-  if not language_prompted then
-    require("koassistant.ui.setup_wizard").maybeOfferFont(self)
-  end
+  self:checkLanguagePrompt()
 end
 
 --[[
@@ -21725,7 +21716,6 @@ function AskGPT:checkSetupWizard()
     return false
   end
   local SetupWizard = require("koassistant.ui.setup_wizard")
-  if SetupWizard.resumePending(self) then return true end
   local face = SetupWizard.face(self)
   -- One tick later, so the first dialog lands above whatever the entry
   -- point shows next (a menu, an input dialog); shown inline it opened
@@ -21805,7 +21795,6 @@ function AskGPT:checkLanguagePrompt()
       end
     end,
   })
-  return true
 end
 
 --- The Chat button for a lookup window that takes no button a plugin

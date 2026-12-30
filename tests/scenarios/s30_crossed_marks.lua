@@ -101,8 +101,6 @@ end
 local function openWindow()
     openMenu()
     S.tap({ "^Chat/Action" })
-    -- (a home without the emoji font is asked once whether to install it)
-    if S.find("Not now") then S.tap("Not now") end
 end
 
 -- ── Before any mark is crossed out ──────────────────────────────────────────

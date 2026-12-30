@@ -1,11 +1,13 @@
--- Unit tests for koassistant/ui/mark_font.lua (B920): the crossed-out marks'
--- small font, how it joins KOReader's fallback fonts, and the three places
--- that must name the same marks (ActionService.MARKS, MarkFont.CROSSED and
--- scripts/build_marks_font.py), read against the font file itself.
+-- Unit tests for koassistant/ui/mark_font.lua: the two fonts lent to KOReader
+-- while it runs. The crossed-out marks' small one (B920): how it joins KOReader's
+-- fallback fonts, and the three places that must name the same marks
+-- (ActionService.MARKS, MarkFont.CROSSED and scripts/build_marks_font.py), read
+-- against the font file itself. The emojis' (B1196): where it stands, and that
+-- whatever was drawn before it came keeps its fonts.
 --
--- What KOReader does with a font at the end of the list (the drawing, texts
--- already on the screen, the engine's limit) is the headless scenario's:
--- tests/scenarios/s30_crossed_marks.lua.
+-- What KOReader itself does with them (the drawing, texts already on the screen,
+-- the engine's limit) is the headless scenarios': tests/scenarios/
+-- s30_crossed_marks.lua and s62_emojis_lent.lua.
 --
 -- Run: lua tests/unit/test_mark_font.lua  (or lua tests/run_tests.lua --unit)
 
@@ -121,63 +123,124 @@ TestRunner:test("KOReader's text engine takes 15 fonts after the text's own: no 
     TestRunner:assertEqual(MarkFont.ensure(), false, "13 fallbacks, two of them with a bold file")
 end)
 
--- a KOReader whose fonts can be asked: name -> the characters it holds. old = KOReader before 2023.08
-local function askable(main, fallbacks, old)
-    local Font = { fallbacks = {}, faces = {}, asked = 0 }
-    for _i, one in ipairs(fallbacks) do Font.fallbacks[_i] = one.name end
-    local holds = { cfont = main, [PATH] = "📖" }
-    for _i, one in ipairs(fallbacks) do holds[one.name] = one.holds end
-    local function face(name)
-        if not holds[name] then return nil end
-        local function has(_self, code)
-            Font.asked = Font.asked + 1
-            for char in holds[name]:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-                if utf8.codepoint(char) == code then return not old and true or 7 end
-            end
-            return not old and false or 0
-        end
-        local got = { getFallbackFont = function(n) return Font.fallbacks[n] and face(Font.fallbacks[n]) or false end }
-        if old then got.ftface = { checkGlyph = has } else got.ftsize = { hasGlyph = has } end
-        return got
-    end
-    function Font:getFace(name) return face(name) end
+-- ── The emojis ─────────────────────────────────────────────────────────────
+
+local EMOJI = "/plugin/fonts/NotoEmoji-Regular.ttf"
+
+-- KOReader's font module in small: a face, and how it goes through the list by number,
+-- keeping what it has met (ui/font.lua, _getFallbackFont). gone = names it cannot open
+local function numbered(list, gone)
+    local Font = { fallbacks = list, faces = {}, additional_fallback_insert_indice = 3 }
     function Font:hasBoldVariant() return false end
+    function Font:getRegularVariantName(name) return name end
+    function Font:getFace(name, size)
+        if gone and gone[name] then return nil end
+        local hash = name .. size
+        if self.faces[hash] then return self.faces[hash] end
+        local face = { realname = name, orig_size = size }
+        face.getFallbackFont = function(num)
+            if num == 0 then
+                face.for_bold = true
+                return face
+            end
+            face.fallbacks = face.fallbacks or {}
+            if face.fallbacks[num] ~= nil then return face.fallbacks[num] end
+            local next_num, n = #face.fallbacks + 1, 0
+            for _idx, listed in ipairs(self.fallbacks) do
+                local follows = listed ~= name and self:getFace(listed, size)
+                if follows then n = n + 1 end
+                if follows and n == next_num then
+                    face.fallbacks[n] = follows
+                    return follows
+                end
+            end
+            face.fallbacks[next_num] = false
+            return false
+        end
+        self.faces[hash] = face
+        return face
+    end
     MarkFont.reset()
     MarkFont._fontModule = function() return Font end
-    MarkFont._path = function() return PATH end
+    MarkFont._path = function(file) return file == MarkFont.EMOJI and EMOJI or PATH end
     return Font
 end
 
-TestRunner:test("whether KOReader can draw a text: every font it goes through is asked, by any KOReader", function()
-    for _i, old in ipairs({ false, true }) do
-        local why = old and "before 2023.08" or "since 2023.08"
-        askable("abc", { { name = "one", holds = "🔍" }, { name = "their own", holds = "📖é" } }, old)
-        TestRunner:assertEqual(MarkFont.draws("a 🔍 📖 é"), true, why)
-        TestRunner:assertEqual(MarkFont.draws("a 🔍 ⚡"), false, why .. ": one is missing")
-        askable("abc", {}, old)
-        TestRunner:assertEqual(MarkFont.draws("📖"), false, why .. ": no font but the menus' own")
+-- the fonts a face goes through, in its own numbers, `upto` of them or to the end
+local function goesThrough(face, upto)
+    local out, n = {}, 1
+    while n <= (upto or 20) do
+        local follows = face.getFallbackFont(n)
+        if not follows then break end
+        out[n] = follows.realname:match("[^/]+$")
+        n = n + 1
+    end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("the emojis' font: with our icons on where KOReader puts a reader's own fonts, else at the end", function()
+    local Font = numbered({ "sans", "cjk", "arabic", "symbols" })
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(table.concat(Font.fallbacks, " "), "sans cjk " .. EMOJI .. " arabic symbols")
+    MarkFont.lendEmoji(true)
+    MarkFont.lendEmoji(false)
+    TestRunner:assertEqual(#Font.fallbacks, 5, "once in a run")
+    MarkFont.reset()
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(#Font.fallbacks, 5, "by a second instance of the module too")
+    TestRunner:assertEqual(MarkFont.ensure(), true)
+    TestRunner:assertEqual(Font.fallbacks[6], PATH, "the marks' font still comes last")
+
+    Font = numbered({ "sans", "cjk", "arabic", "symbols" })
+    MarkFont.lendEmoji(false)
+    TestRunner:assertEqual(table.concat(Font.fallbacks, " "), "sans cjk arabic symbols " .. EMOJI, "no icons: KOReader's own symbols come first")
+    MarkFont.lendEmoji(nil)
+    MarkFont.reset()
+    MarkFont.lendEmoji(false)
+    TestRunner:assertEqual(#Font.fallbacks, 5)
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(Font.fallbacks[3], EMOJI, "turned on later in the same run")
+end)
+
+TestRunner:test("KOReader's own emoji font is kept; one that was deleted counts for none", function()
+    for _idx, name in ipairs({ "/fonts/NotoEmoji-Regular.ttf", "/fonts/NotoEmoji-VariableFont_wght.ttf" }) do
+        local Font = numbered({ "sans", "cjk", name, "symbols" })
+        MarkFont.lendEmoji(true)
+        TestRunner:assertEqual(#Font.fallbacks, 4, name .. ": nothing is added")
+        Font = numbered({ "sans", "cjk", name, "symbols" }, { [name] = true })
+        MarkFont.lendEmoji(true)
+        TestRunner:assertEqual(table.concat(Font.fallbacks, " "), "sans cjk " .. EMOJI .. " " .. name .. " symbols", name)
     end
 end)
 
-TestRunner:test("the answer is kept, and asked for again once a font of ours came in", function()
-    local Font = askable("abc", { { name = "one", holds = "🔍" } })
-    TestRunner:assertEqual(MarkFont.draws("📖"), false)
-    local asked = Font.asked
-    TestRunner:assertEqual(MarkFont.draws("📖"), false)
-    TestRunner:assertEqual(Font.asked, asked, "a menu's label asks at every drawing")
-    TestRunner:assertEqual(MarkFont.add("fonts/NotoEmoji-Regular.ttf"), true)
-    TestRunner:assertEqual(Font.fallbacks[2], PATH)
-    TestRunner:assertEqual(MarkFont.draws("📖"), true)
+TestRunner:test("whatever was drawn before the emojis came keeps its fonts by number, and finds ours next", function()
+    local Font = numbered({ "sans", "cjk", "arabic", "symbols" })
+    local whole, part, none = Font:getFace("sans", 1), Font:getFace("sans", 2), Font:getFace("sans", 3)
+    TestRunner:assertEqual(goesThrough(whole), "cjk arabic symbols")
+    TestRunner:assertEqual(goesThrough(part, 2), "cjk arabic")
+    TestRunner:assertEqual(goesThrough(none, 1), "cjk")
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(goesThrough(whole), "cjk arabic symbols NotoEmoji-Regular.ttf")
+    TestRunner:assertEqual(goesThrough(part), "cjk arabic NotoEmoji-Regular.ttf symbols", "none is left out, none comes twice")
+    TestRunner:assertEqual(goesThrough(none), "cjk NotoEmoji-Regular.ttf arabic symbols")
+    TestRunner:assertTrue(whole.getFallbackFont(4).for_bold, "it can be drawn bold")
+    -- what is drawn from now on gets a face of the new order; one that had not come so far is kept
+    for _idx, size in ipairs({ 1, 2 }) do
+        TestRunner:assertEqual(goesThrough(Font:getFace("sans", size)), "cjk NotoEmoji-Regular.ttf arabic symbols")
+    end
+    TestRunner:assertTrue(Font:getFace("sans", 3) == none)
 end)
 
-TestRunner:test("a KOReader that cannot be asked gives no answer, never a no", function()
-    MarkFont.reset()
-    MarkFont._fontModule = function() return nil end
-    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "no font module")
-    MarkFont._fontModule = function() return { getFace = function() return {} end } end
-    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "a face without the question")
-    MarkFont._fontModule = function() return { getFace = function() error("no such font") end } end
-    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "no face")
+TestRunner:test("no emojis where the file is not there or KOReader cannot open it: its list is as it was", function()
+    local Font = numbered({ "sans", "cjk", "symbols" }, { [EMOJI] = true })
+    MarkFont.lendEmoji(true)
+    MarkFont.lendEmoji(false)
+    TestRunner:assertEqual(#Font.fallbacks, 3)
+    MarkFont._path = function() return nil end
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(#Font.fallbacks, 3)
+    MarkFont._fontModule = function() return {} end
+    MarkFont.lendEmoji(true)
 end)
 
 TestRunner:test("a name KOReader has no crossed copy for gives none", function()

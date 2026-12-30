@@ -138,7 +138,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of a Chat/Action window and the action manager. An action has the same marks in all of them. Only a Chat/Action window's own **Web** and **Quick** chips change them, for that window.
+Turn on **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of a Chat/Action window and the action manager. An action has the same marks in all of them. Only a Chat/Action window's own **Web** and **Quick** chips change them, for that window.
 
 How the action gets the book:
 

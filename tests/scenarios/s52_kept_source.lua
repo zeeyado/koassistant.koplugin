@@ -25,7 +25,7 @@ would go out:
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 local UIManager = S.UIManager
-local FACE = os.getenv("KOA_EMOJI") ~= nil -- a run for pictures, with the icons font
+local FACE = os.getenv("KOA_EMOJI") ~= nil -- a run for pictures, with our emojis on
 
 -- Every request as it would go out, nothing on the network
 local sent = {}

@@ -118,8 +118,7 @@ end
 --- Pure.
 function QuestionWindow.words(spec)
     local lines = {}
-    -- (a sample with a font of its own would be empty boxes here)
-    if spec.sample and not spec.sample.face then lines[#lines + 1] = spec.sample.text end
+    if spec.sample then lines[#lines + 1] = spec.sample end
     for _idx, text in ipairs(paragraphs(spec.text)) do lines[#lines + 1] = text end
     for _idx, fact in ipairs(spec.facts or {}) do
         lines[#lines + 1] = "• " .. fact[1] .. ": " .. (tostring(fact[2]):gsub("\n", ", "))
@@ -267,8 +266,8 @@ local function body(spec, width)
     end
     if spec.step and spec.step.of > 0 then add(progressBar(spec.step, width)) end
     if spec.sample then
-        add(require("ui/widget/textwidget"):new{ text = spec.sample.text, max_width = width,
-            face = spec.sample.face or Font:getFace(SAMPLE_FACE[1], SAMPLE_FACE[2]) })
+        add(require("ui/widget/textwidget"):new{ text = spec.sample, max_width = width,
+            face = Font:getFace(SAMPLE_FACE[1], SAMPLE_FACE[2]) })
     end
     for _idx, words in ipairs(paragraphs(spec.text)) do text(words, TEXT_FACE) end
     if spec.facts and #spec.facts > 0 then add(factLines(spec.facts, width)) end
@@ -285,8 +284,7 @@ end
 ---                       windows all keep one top edge, so that only what is
 ---                       asked changes from one to the next
 ---   page widget|nil     the plain page those questions stand on (page)
----   sample {text, face}|nil  a line of small pictures: in `face`, or in the
----                       font every menu has (what they look like there)
+---   sample string|nil   a line of emojis, in the font every menu has
 ---   text string|list|nil  the question, in two or three sentences (a list:
 ---                       one paragraph each)
 ---   facts list|nil      { label, value } lines (as_is = true: the value is a
@@ -306,9 +304,6 @@ end
 ---                       nothing
 ---   back function|nil   what the device's Back key does there (nil: nothing)
 ---   outside function|nil  without a foot: a tap beside the window, or Back: it closes by itself
----   modal boolean|nil   for a question that comes by itself: a window that
----                       opens after it (the answer to what the reader had
----                       started) goes beneath it
 --- @return table KOReader's dialog; its `text` holds the words under the heading
 function QuestionWindow.show(spec)
     local UIManager = require("ui/uimanager")
@@ -327,7 +322,6 @@ function QuestionWindow.show(spec)
         use_info_style = not drawn,
         title_face = drawn and require("ui/font"):getFace("smalltfont") or nil,
         buttons = rows,
-        modal = spec.modal,
         tap_close_callback = once(spec.outside),
     }
     if drawn then

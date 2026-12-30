@@ -252,7 +252,7 @@ SettingsOrder.SETTINGS = {
             door("dict_popup_buttons"), "window_button_rows", "window_button_icons",
         }),
         page("emoji_settings", { text = _("Emoji & Icons") }, {
-            "emoji_font", "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators",
+            "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators",
             door("window_button_icons"),
         }),
         "gestures_screen",

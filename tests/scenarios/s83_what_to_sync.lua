@@ -238,7 +238,6 @@ function steps.B3()
     PanelStore.change(S.plugin.settings, function(f) PanelStore.put(f, "quick_actions", "sync_now") end)
     S.plugin:onKOAssistantQuickActions()
     S.settle()
-    if S.find("Not now") then S.tap("Not now") end
     S.hold({ "Sync Now ✓$" })
     S.check(S.find("Sync this book: Off ▾") ~= nil and S.find("What to Sync ▾") ~= nil,
         "the tile Sync Now's window says that this book is left out")

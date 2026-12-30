@@ -1,10 +1,8 @@
 -- Unit tests for koassistant/ui/setup_wizard.lua pure helpers (2026-08-11).
 --
--- The wizard's UI steps are device-tested; these pin the decision logic the
--- steps stand on: the font install dir rule (maintainer 2026-08-11: the user
--- koreader folder everywhere, desktop the lone exception), the
--- font_ui_fallbacks append semantics (position 1, cap 4, never evict, never
--- duplicate), and the completer probes (respect what is already set).
+-- The wizard's windows are test_flow_setup_wizard.lua's; these pin the decision
+-- logic the steps stand on: the completer probes (respect what is already set),
+-- the two faces, and which steps an update asks.
 -- No API calls.
 --
 -- Run: lua tests/run_tests.lua --unit   (or: lua tests/unit/test_setup_wizard.lua)
@@ -89,92 +87,6 @@ function TestRunner:summary()
 end
 
 print("\nSetup wizard pure helpers")
-
---=== resolveFontDir ===--
-
-TestRunner:suite("resolveFontDir — the koreader folder everywhere, desktop excepted")
-
-TestRunner:test("e-ink (non-desktop): data_dir/fonts", function()
-    local dir = SetupWizard.resolveFontDir({
-        is_desktop = false, data_dir = ".", user_font_path = nil,
-    })
-    TestRunner:assertEqual(dir, "./fonts")
-end)
-
-TestRunner:test("android (non-desktop, external-storage data dir): data_dir/fonts", function()
-    local dir = SetupWizard.resolveFontDir({
-        is_desktop = false, data_dir = "/sdcard/koreader",
-        user_font_path = "/sdcard/fonts;/sdcard/koreader/fonts",
-    })
-    TestRunner:assertEqual(dir, "/sdcard/koreader/fonts")
-end)
-
-TestRunner:test("desktop: first getPath() entry wins", function()
-    local dir = SetupWizard.resolveFontDir({
-        is_desktop = true,
-        data_dir = "/Users/x/Library/Application Support/koreader",
-        user_font_path = "/Users/x/Library/fonts;/Library/fonts",
-    })
-    TestRunner:assertEqual(dir, "/Users/x/Library/fonts")
-end)
-
-TestRunner:test("desktop with nil getPath(): falls back to data_dir/fonts", function()
-    local dir = SetupWizard.resolveFontDir({
-        is_desktop = true, data_dir = "/home/x/.config/koreader",
-        user_font_path = nil,
-    })
-    TestRunner:assertEqual(dir, "/home/x/.config/koreader/fonts")
-end)
-
-TestRunner:test("desktop with empty getPath(): falls back to data_dir/fonts", function()
-    local dir = SetupWizard.resolveFontDir({
-        is_desktop = true, data_dir = "/d", user_font_path = "",
-    })
-    TestRunner:assertEqual(dir, "/d/fonts")
-end)
-
---=== appendFallback ===--
-
-TestRunner:suite("appendFallback — position 1, cap, dedupe, no mutation")
-
-TestRunner:test("nil list: creates one-entry list", function()
-    local list = SetupWizard.appendFallback(nil, "/f/NotoEmoji-Regular.ttf", 4)
-    TestRunner:assertEqual(#list, 1)
-    TestRunner:assertEqual(list[1], "/f/NotoEmoji-Regular.ttf")
-end)
-
-TestRunner:test("inserts at position 1, preserves existing order, input unmutated", function()
-    local existing = { "/a/NotoSansHebrew-Regular.ttf", "/b/NotoSansThai-Regular.ttf" }
-    local list = SetupWizard.appendFallback(existing, "/f/NotoEmoji-Regular.ttf", 4)
-    TestRunner:assertEqual(#list, 3)
-    TestRunner:assertEqual(list[1], "/f/NotoEmoji-Regular.ttf")
-    TestRunner:assertEqual(list[2], "/a/NotoSansHebrew-Regular.ttf")
-    TestRunner:assertEqual(list[3], "/b/NotoSansThai-Regular.ttf")
-    TestRunner:assertEqual(#existing, 2, "input list must not be mutated")
-end)
-
-TestRunner:test("same basename in another dir: nil + 'present'", function()
-    local list, reason = SetupWizard.appendFallback(
-        { "/elsewhere/NotoEmoji-Regular.ttf" }, "/f/NotoEmoji-Regular.ttf", 4)
-    TestRunner:assertFalse(list)
-    TestRunner:assertEqual(reason, "present")
-end)
-
-TestRunner:test("full list (cap 4): nil + 'cap', never evicts", function()
-    local four = { "/1/a.ttf", "/2/b.ttf", "/3/c.ttf", "/4/d.ttf" }
-    local list, reason = SetupWizard.appendFallback(four, "/f/NotoEmoji-Regular.ttf", 4)
-    TestRunner:assertFalse(list)
-    TestRunner:assertEqual(reason, "cap")
-    TestRunner:assertEqual(#four, 4)
-end)
-
-TestRunner:test("findEmojiFallback: matches by basename, nil when absent", function()
-    TestRunner:assertEqual(
-        SetupWizard.findEmojiFallback({ "/x/a.ttf", "/y/NotoEmoji-Regular.ttf" }),
-        "/y/NotoEmoji-Regular.ttf")
-    TestRunner:assertFalse(SetupWizard.findEmojiFallback({ "/x/a.ttf" }))
-    TestRunner:assertFalse(SetupWizard.findEmojiFallback(nil))
-end)
 
 --=== probes ===--
 
@@ -421,14 +333,6 @@ TestRunner:test("updateStepsFor: the steps of every listed release since the las
         "the shipped table: v0.25.0 to a v0.26.1")
 end)
 
-TestRunner:test("iconsPlan: by the icons and the font", function()
-    TestRunner:assertEqual(SetupWizard.iconsPlan(false, "missing"), "offer")
-    TestRunner:assertEqual(SetupWizard.iconsPlan(false, "installed"), "offer")
-    TestRunner:assertEqual(SetupWizard.iconsPlan(true, "installed"), "test")
-    TestRunner:assertEqual(SetupWizard.iconsPlan(true, "restart"), "restart")
-    TestRunner:assertEqual(SetupWizard.iconsPlan(true, "missing"), "install")
-end)
-
 TestRunner:test("shouldRun: the update check runs the listed steps forced and the unset ones", function()
     local upd = { update = true, only = { privacy = true } }
     local run, forced = SetupWizard.shouldRun("privacy", upd, true)
@@ -458,41 +362,6 @@ TestRunner:test("shouldRun: button marks and text selection wait until a reader 
     end
     for _i, key in ipairs({ "provider", "privacy", "language", "dictionary", "gestures", "backup", "icons" }) do
         TestRunner:assertTrue(SetupWizard.shouldRun(key, {}, false), key .. ": one of the seven")
-    end
-end)
-
---=== the Emoji Font row (B397) ===--
-
-TestRunner:suite("fontState / fontRowLabel — the Emoji Font row in Settings")
-
-TestRunner:test("not registered: missing", function()
-    TestRunner:assertEqual(SetupWizard.fontState(nil, false, false), "missing")
-end)
-
-TestRunner:test("registered but the file is gone: missing (the install copies it again)", function()
-    TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", false, false), "missing")
-end)
-
-TestRunner:test("registered, present, not loaded yet: restart", function()
-    TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", true, false), "restart")
-end)
-
-TestRunner:test("registered, present, loaded: installed", function()
-    TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", true, true), "installed")
-end)
-
-TestRunner:test("the icons are drawn and ours is not registered: installed too (a font of the reader's own)", function()
-    TestRunner:assertEqual(SetupWizard.fontState(nil, false, true), "installed")
-    TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", false, true), "installed")
-end)
-
-TestRunner:test("every state has its own label, all under the static head", function()
-    local seen = {}
-    for _idx, state in ipairs({ "missing", "restart", "installed" }) do
-        local label = SetupWizard.fontRowLabel(state)
-        TestRunner:assertTrue(label:find("^Emoji Font: ") ~= nil, state .. " label starts with the head")
-        TestRunner:assertFalse(seen[label], "label reused for " .. state)
-        seen[label] = true
     end
 end)
 
@@ -573,29 +442,17 @@ TestRunner:test("marks: the step sits in the chain, the topic menu, the probes a
     TestRunner:assertTrue(src:find('elseif name == "marks" then', 1, true) ~= nil, "probeRaw answers it")
 end)
 
-TestRunner:test("provider probe: a keyless main provider counts; the chain resumes after a font restart", function()
+TestRunner:test("provider probe: a keyless main provider counts", function()
     local function ph(k) return k == "YOUR_KEY" end
     local function name(id) return id end
     local ok, detail = SetupWizard.probeProviderF(nil, nil, false, ph, { main = "ollama", keyless_main = true, name = name })
     TestRunner:assertTrue(ok, "Ollama as the main provider counts as connected")
     TestRunner:assertEqual(detail, "ollama")
     TestRunner:assertFalse(SetupWizard.probeProviderF(nil, nil, false, ph, { main = "anthropic", keyless_main = false, name = name }))
-    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/setup_wizard.lua", "r"))
-    local src = f:read("*a"); f:close()
-    TestRunner:assertTrue(src:find("_wizard_resume", 1, true) ~= nil, "Restart now records the resume")
-    TestRunner:assertTrue(src:find("opts.from", 1, true) ~= nil, "runChain resumes at a step")
-    TestRunner:assertTrue(src:find("function SetupWizard.resumePending", 1, true) ~= nil, "the resume entry exists")
-    local m = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
-    local main_src = m:read("*a"); m:close()
-    TestRunner:assertTrue(main_src:find("SetupWizard.resumePending(self)", 1, true) ~= nil, "the entry point resumes first")
-    local r = assert(io.open(PLUGIN_DIR .. "/koassistant/storage/storage_registry.lua", "r"))
-    local reg = r:read("*a"); r:close()
-    TestRunner:assertTrue(reg:find('"_wizard_resume"', 1, true) ~= nil, "the resume key is registered")
 end)
 
 TestRunner:test("whatever a gesture of ours opens first brings what the wizard left for this start (B980)", function()
-    -- The glyph test after the font's restart, a chain the restart cut and
-    -- the update note come with ensureInitialized, which every door calls
+    -- The welcome and the update note come with ensureInitialized, which every door calls
     local m = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
     local src = m:read("*a"); m:close()
     local function body(name)

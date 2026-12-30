@@ -1047,7 +1047,7 @@ TestRunner:test("a settings reset leaves it as it ships: the default is not writ
         TestRunner:assertEqual(chosen, false)
     end
     -- one of five rows of that kind (the Setup Wizard asks about the automatic backup, B1128,
-    -- and shows "Show icons" marked, B1196, while nothing is stored): every other default is
+    -- and shows "Show emojis" marked, B1196, while nothing is stored): every other default is
     -- written as before
     local defaults, unset = Schema.getDefaults()
     local left = {}
