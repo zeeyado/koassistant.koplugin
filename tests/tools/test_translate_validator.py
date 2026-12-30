@@ -134,7 +134,33 @@ priced.tokens_in, priced.tokens_out = 1000, 3000
 check("what a run cost", priced.usage_line(), "Used: 1,000 tokens in, 3,000 out, about $0.03")
 check("the default model has a price", translate_v2.DEFAULT_ANTHROPIC_MODEL in translate_v2.PRICES, True)
 
-total = len(NO_TERM) + len(STILL_WARNS) + len(KEPT) + 1 + 2 * len(LEAST_THINKING) + 3
+
+# A connection that is lost on the way: what was translated before it is kept.
+# Lost at the first request (a key or a setting refused), the language fails.
+def lost_after(count):
+    asked = []
+
+    def ask(request, timeout=None):
+        asked.append(request)
+        if len(asked) > count:
+            raise OSError("connection lost")
+        return answer(request, timeout)
+    return ask
+
+
+translate_v2.time.sleep = lambda *_: None
+translate_v2.APITranslator.BATCH_SIZE = 2
+FIVE = {1: "Close", 2: "Page %1", 3: "Close", 4: "Page %1", 5: "Close"}
+for count, want in ((2, [1, 2, 3, 4]), (1, [1, 2]), (0, "connection lost")):
+    translate_v2.urllib.request.urlopen = lost_after(count)
+    try:
+        got = sorted(translate_v2.APITranslator("anthropic", "claude-sonnet-5-6", "no-key").translate_strings(
+            FIVE, "fr", log=lambda *_: None, use_spinner=False))
+    except OSError as e:
+        got = str(e)
+    check(f"lost after {count} requests", got, want)
+
+total = len(NO_TERM) + len(STILL_WARNS) + len(KEPT) + 1 + 2 * len(LEAST_THINKING) + 3 + 3
 if failed:
     print(f"{failed} of {total} failed")
     sys.exit(1)

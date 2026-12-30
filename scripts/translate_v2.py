@@ -908,8 +908,17 @@ class APITranslator:
                 progress_callback(batch_idx + 1, total_batches)
 
             # Translate batch with retry (spinner shows live progress)
-            batch_results = self._translate_batch_with_retry(
-                batch_strings, target_lang, log, use_spinner, label)
+            try:
+                batch_results = self._translate_batch_with_retry(
+                    batch_strings, target_lang, log, use_spinner, label)
+            except Exception as e:
+                if not results:
+                    raise
+                # The .po is written at the end, and what is done is paid for:
+                # a connection lost at batch 59 of 60 must not throw 58 away
+                log(f"  STOPPED at batch {batch_idx + 1}/{total_batches} ({e}): "
+                    f"keeping the {len(results)} done, run again for the rest")
+                break
             results.update(batch_results)
 
             # Small delay between batches to avoid rate limits
