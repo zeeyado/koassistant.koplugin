@@ -15,9 +15,11 @@ Small ButtonDialog stack over koassistant_book_groups.lua:
   with GroupsUI.showGroup, which refreshes the hub in place, or with the
   caller's own `opts.after` refresh (the list).
 - showBookRow: the Book Settings entry — this book's memberships, join/create.
-- showSyncDialog: what the group keeps in step with (a folder, a collection, or
-  a series, an author or a keyword from the books' metadata, B105): the tick
-  when a group is made from one, the hub's row, the ☰ menus. The look itself is
+- askAdd: THE question before the books of a folder, a collection, a series, an
+  author or a keyword go into a group: all of them or some, and a tick that keeps
+  the group in sync with it.
+- showSyncDialog: what the group keeps in sync with (B105, B1200), one row each,
+  behind the hub's row and the ☰ menus. The look itself is
   koassistant/books/group_sync.lua, the picking of a series, an author or a
   keyword koassistant/books/book_details_ui.lua.
 
@@ -59,7 +61,8 @@ end
 
 -- Tick boxes under a dialog's text: KOReader's own, as its search box has
 -- them. `ticks` = { { id, text, checked, unshown = what holds on a KOReader
--- whose dialog takes none }, ... }. Returns ticked(id), read when it is asked.
+-- whose dialog takes none, changed = function after a tap }, ... }. Returns
+-- ticked(id), read when it is asked.
 local function addTicks(dialog, ticks)
     local boxes, state = {}, {}
     for _idx, t in ipairs(ticks or {}) do
@@ -69,7 +72,7 @@ local function addTicks(dialog, ticks)
                 text = t.text,
                 checked = t.checked,
                 parent = dialog,
-                callback = function() end,
+                callback = t.changed or function() end,
             }
             boxes[t.id] = box
             dialog:addWidget(box)
@@ -83,13 +86,15 @@ local function addTicks(dialog, ticks)
     end
 end
 
+-- popts: description, or describe = function(ticked) -> the description, written
+-- anew after every tap on a tick; ticks (addTicks); allow_empty
 local function promptName(title, initial, on_done, on_cancel, popts)
     local InputDialog = require("ui/widget/inputdialog")
     local dialog, ticked
     dialog = InputDialog:new{
         title = title,
         input = initial or "",
-        description = popts and popts.description or nil,
+        description = popts and (popts.describe and popts.describe() or popts.description) or nil,
         buttons = {{
             { text = _("Cancel"), id = "close",
                 callback = function()
@@ -112,6 +117,14 @@ local function promptName(title, initial, on_done, on_cancel, popts)
                 end },
         }},
     }
+    for _idx, tick in ipairs(popts and popts.describe and popts.ticks or {}) do
+        tick.changed = function()
+            local text = popts.describe(ticked)
+            if text == dialog.description then return end
+            dialog.description = text
+            if type(dialog.reinit) == "function" then dialog:reinit() end
+        end
+    end
     ticked = addTicks(dialog, popts and popts.ticks)
     UIManager:show(dialog)
     dialog:onShowKeyboard()
@@ -217,9 +230,10 @@ local function seriesSuggestRow(path, host_close, opts)
     local want = BookGroups.normalizeSeries(series)
     if not want then return nil end
     for _idx, g in ipairs(BookGroups.all()) do
-        local follow = type(g.follow) == "table" and g.follow.field == "series" and g.follow.value
-        if BookGroups.normalizeSeries(g.name) == want
-            or follow and BookGroups.normalizeSeries(follow) == want then return nil end
+        if BookGroups.normalizeSeries(g.name) == want then return nil end
+        for _s, source in ipairs(BookGroups.sourcesOf(g)) do
+            if source.field == "series" and BookGroups.normalizeSeries(source.value) == want then return nil end
+        end
     end
     return {
         text = T(_("New group from series \"%1\"…"), series),
@@ -314,7 +328,7 @@ function GroupsUI.showMoveDialog(group_id, path, opts)
             {{ text = _("Remove from group"), callback = function()
                 UIManager:close(book_dialog)
                 BookGroups.removeBook(group_id, path)
-                -- Its folder still holds it (B105): say that it stays out
+                -- A source still holds it (B105): say that it stays out
                 local follow = BookGroups.followOf(group_id)
                 if follow and follow.out and follow.out[path] then
                     UIManager:show(require("koassistant.ui.notice"):new{
@@ -488,13 +502,14 @@ function GroupsUI.chooseFolder(on_folder, on_cancel, start)
     })
 end
 
--- ── What a group keeps in sync with (B105) ──────────────────────────────────
+-- ── What a group keeps in sync with (B105, B1200) ───────────────────────────
 
---- The row that opens it, in the ☰ menus and the management popup.
+--- The row that opens it, in the ☰ menus and the management popup, and the hub's
+--- where there are several.
 function GroupsUI.syncRowLabel(group_id)
-    local follow = groups().followOf(group_id)
-    if not follow then return _("Keep in sync…") end
-    return T(_("In sync with: %1…"), sync().sourceName(follow, 24))
+    local sources = groups().sourcesOf(groups().byId(group_id))
+    if #sources == 0 then return _("Keep in sync…") end
+    return T(_("In sync with: %1…"), sync().names(sources, #sources == 1 and 24 or 16))
 end
 
 --- The tick that makes a group follow where its books come from.
@@ -513,124 +528,228 @@ function GroupsUI.syncTick(source, checked)
     return { id = "sync", text = text, checked = checked, unshown = false }
 end
 
+local function subfoldersTick(checked)
+    return { id = "subfolders", text = _("Subfolders too"), checked = checked, unshown = true }
+end
+
 local function notify(text)
     UIManager:show(require("koassistant.ui.notice"):new{ text = text })
 end
 
--- One look at what the group follows, a word when books joined, then after(the
--- state it found). Over at once, but where books have to be asked what they say:
--- then behind a message. listed = the places read a moment ago (GroupSync.read).
-local function lookAndSay(group_id, opts, after, listed)
+-- Where a flow lands: the hub's in-place refresh, or the caller's own
+-- refresh (the Groups list) when it passed one
+local function flowDone(group_id, opts)
+    if opts and opts.after then return opts.after() end
+    GroupsUI.showGroup(group_id, opts)
+end
+
+-- One look at what the group follows, a word when books joined, then after().
+-- Over at once, but where books have to be asked what they say: then behind a
+-- message.
+local function lookAndSay(group_id, opts, after)
     detailsUI().wait(function(how, over)
-        how.listed = listed
         sync().lookAt(group_id, { plugin = opts.plugin, ui = opts.ui }, how, over)
-    end, function(joined, state)
+    end, function(joined)
         if #joined > 0 then notify(sync().joinedText(group_id, joined)) end
-        after(state)
+        after()
     end)
 end
 
--- From here on the group follows `source`, and what it lacks joins; then after().
-local function followNow(group_id, source, opts, after, listed)
-    local BookGroups = groups()
-    if not BookGroups.setFollow(group_id, source) then return after() end
-    local group = BookGroups.byId(group_id)
-    if group.name == "?" or group.name == "" then
-        BookGroups.rename(group_id, sync().sourceName(group.follow, 60))
-    end
-    lookAndSay(group_id, opts, after, listed)
-end
-
--- "Keep in sync with this one?": what joins now, by number, and for a folder
--- whether its subfolders count. on_set() once the group follows it,
--- on_cancel() on every other way out. known = { paths, listed } for a series,
--- an author or a keyword: its books were found already (DetailsUI.pick).
-local function askFollow(group_id, source, opts, on_set, on_cancel, known)
-    local BookGroups, GroupSync = groups(), sync()
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local group = BookGroups.byId(group_id)
-    if not group then return on_cancel() end
-    local is_folder = source.kind == "folder"
-    local here = { kind = source.kind, path = source.path, name = source.name }
-    local whole = { kind = source.kind, path = source.path, name = source.name, subfolders = is_folder or nil }
-    local top, deeper, new_top, new_deeper = 0, 0, 0, 0
-    for _idx, p in ipairs(known and known.paths or GroupSync.list(whole) or {}) do
-        local new = BookGroups.positionOf(group, p) and 0 or 1
-        if not is_folder or BookGroups.sourceHolds(here, p) then
-            top, new_top = top + 1, new_top + new
-        else
-            deeper, new_deeper = deeper + 1, new_deeper + new
-        end
-    end
-    local text
-    if top + deeper == 0 then
-        text = _("There are no books in it yet. They join as they come.")
-    elseif new_top + new_deeper == 0 then
-        text = _("All its books are in this group already.")
-    elseif new_deeper > 0 then
-        text = T(_("%1 book(s) in it and %2 in its subfolders are not in this group yet. They join now, at the end of the list."),
-            new_top, new_deeper)
-    elseif source.field == "series" then
-        text = T(_("%1 book(s) of it are not in this group yet. They join now, each at the place its number gives it."), new_top)
-    elseif known then
-        text = T(_("%1 book(s) that name it are not in this group yet. They join now, at the end of the list."), new_top)
-    else
-        text = T(_("%1 book(s) in it are not in this group yet. They join now, at the end of the list."), new_top)
-    end
-    local title = _("Keep this group in sync with the folder \"%1\"?")
+-- "Keep this group in sync with the folder "X"?"
+local function keepTitle(source)
+    local text = _("Keep this group in sync with the folder \"%1\"?")
     if source.kind == "collection" then
-        title = _("Keep this group in sync with the collection \"%1\"?")
-    elseif known then
-        title = source.field == "series" and _("Keep this group in sync with the series \"%1\"?")
+        text = _("Keep this group in sync with the collection \"%1\"?")
+    elseif source.kind == "data" then
+        text = source.field == "series" and _("Keep this group in sync with the series \"%1\"?")
             or source.field == "authors" and _("Keep this group in sync with the author \"%1\"?")
             or _("Keep this group in sync with the keyword \"%1\"?")
     end
-    local ask, ticked
-    ask = ButtonDialog:new{
-        title = T(title, GroupSync.sourceName(source)) .. "\n" .. text,
-        buttons = {
-            {{ text = _("Keep in sync"), callback = function()
-                local subfolders = is_folder and (deeper == 0 or ticked("subfolders")) or nil
-                UIManager:close(ask)
-                followNow(group_id, { kind = source.kind, field = source.field, value = source.value,
-                    path = source.path, name = source.name, subfolders = subfolders },
-                    opts, on_set, known and known.listed)
-            end }},
-            {{ text = _("Cancel"), callback = function()
-                UIManager:close(ask)
-                on_cancel()
-            end }},
-        },
-        tap_close_callback = on_cancel,
-    }
-    ticked = addTicks(ask, deeper > 0
-        and { { id = "subfolders", text = _("Subfolders too"), checked = true, unshown = true } } or nil)
-    UIManager:show(ask)
+    return T(text, sync().sourceName(source))
 end
 
--- `folder` was picked for a group whose folder is not there any more. When its
--- books lie in the picked one under their old names, the folder was renamed or
--- moved outside KOReader: said and asked, and then everything the plugin keeps
--- by path follows, as after a move made in KOReader (no book twice, the order
--- kept), and moved() runs. No sign of it, or a No, = other().
-local function askMoved(group_id, folder, opts, moved, other, on_cancel)
+-- "Add 5 book(s) from "X" to this group, in filename order?"
+local function addTitle(source, count)
+    local text = _("Add %1 book(s) from \"%2\" to this group, in filename order?")
+    if source.kind == "collection" then
+        text = _("Add %1 book(s) from the collection \"%2\" to this group, in the collection's order?")
+    elseif source.kind == "data" then
+        text = source.field == "series" and _("Add %1 book(s) of the series \"%2\" to this group, in the order of their numbers?")
+            or source.field == "authors" and _("Add %1 book(s) by \"%2\" to this group?")
+            or _("Add %1 book(s) with the keyword \"%2\" to this group?")
+    end
+    return T(text, count, sync().sourceName(source))
+end
+
+-- Of a folder's books (with its subfolders) those that lie in it itself
+local function inItself(folder, paths)
+    local top = {}
+    for _idx, p in ipairs(paths) do
+        if not p:find("/", #folder + 2, true) then top[#top + 1] = p end
+    end
+    return top
+end
+
+-- Shared tail for every add path: name an unnamed group after its first
+-- book (kenken QoL #90 — CJK typing is painful in KOReader), report, reopen.
+-- `added` = the paths that joined (G1: the join ask needs them, not a count);
+-- done = where it leads (nil = the hub)
+local function addedDone(group_id, opts, added, done)
+    local BookGroups = groups()
+    local g = BookGroups.byId(group_id)
+    if g and (g.name == "?" or g.name == "") and g.books[1] then
+        BookGroups.rename(group_id, BookGroups.displayTitle(g.books[1], opts.ui))
+    end
+    if #added > 0 then notify(T(_("Added %1 book(s)."), #added)) end
+    if done then done() else flowDone(group_id, opts) end
+    -- G1 (Q-A, "ask on add"): a group that sets values asks once per batch
+    if #added > 0 then
+        require("koassistant.books.group_settings").offerJoin(group_id, added,
+            { plugin = opts.plugin, ui = opts.ui }, function() flowDone(group_id, opts) end)
+    end
+end
+
+-- The question before the books of a folder, a collection, a series, an author or
+-- a keyword go into a group: all of them or some, a folder's subfolders or not,
+-- and whether the group keeps in sync with it from here on.
+-- how = { done = function, after the books are in; back = function, on every other
+--   way out; keep = true: the reader came to keep it in sync, so that is ticked;
+--   instead = the source of the group it is to stand in for;
+--   paths = its books in order, where they were found already (DetailsUI.pick) }
+local function askAdd(group_id, source, opts, how)
+    local BookGroups, GroupSync = groups(), sync()
+    local BookPicker = require("koassistant.ui.book_picker")
+    local group = BookGroups.byId(group_id)
+    if not group then return how.back() end
+    local is_folder = source.kind == "folder"
+    local all = how.paths or GroupSync.list({ kind = source.kind, path = source.path, name = source.name,
+        subfolders = is_folder or nil }) or {}
+    if is_folder then BookPicker.sortByName(all) end
+    if #all == 0 and not how.keep then
+        UIManager:show(require("ui/widget/infomessage"):new{
+            text = is_folder and T(_("No books found in:\n%1"), source.path)
+                or T(_("No books in the collection \"%1\"."), GroupSync.sourceName(source)),
+            timeout = 3,
+        })
+        return how.back()
+    end
+    local top = is_folder and inItself(source.path, all) or all
+    local has = {}
+    for _idx, p in ipairs(group.books) do has[p] = true end
+    local followed = BookGroups.hasSource(group_id, source) ~= nil
+    -- (a group that is being made of it keeps in sync, like one made of it at once)
+    local subfolders, keep = true, how.keep or #group.books == 0
+    local show
+
+    -- `taken` of the source's books `list` go in; from here on in sync with it, if
+    -- so wanted, and then what was listed and not taken counts as taken out
+    local function add(list, taken, stay)
+        local added = BookGroups.addBooks(group_id, taken,
+            GroupSync.byNumber(source.field == "series" and { source.value } or {}, opts.ui))
+        if stay then
+            BookGroups.addSource(group_id, { kind = source.kind, field = source.field, value = source.value,
+                path = source.path, name = source.name, subfolders = subfolders })
+            if how.instead then BookGroups.dropSource(group_id, how.instead) end
+            BookGroups.leaveOut(group_id, list)
+            if group.name == "?" or group.name == "" then
+                BookGroups.rename(group_id, GroupSync.sourceName(source, 60))
+            end
+        end
+        addedDone(group_id, opts, added, how.done)
+    end
+
+    function show()
+        local list = subfolders and all or top
+        local fresh = {}
+        for _idx, p in ipairs(list) do
+            if not has[p] then fresh[#fresh + 1] = p end
+        end
+        local ask, ticked
+        local rows = {}
+        local function row(text, fn)
+            rows[#rows + 1] = {{ text = text, callback = function()
+                keep = ticked("sync")
+                UIManager:close(ask)
+                fn()
+            end }}
+        end
+        local text
+        if #fresh > 0 then
+            text = addTitle(source, #fresh)
+            if #fresh < #list then
+                text = text .. "\n" .. T(_("%1 more of its books are in the group already."), #list - #fresh)
+            end
+            row(T(_("Add all (%1)"), #fresh), function() add(list, fresh, keep) end)
+            row(_("Choose which…"), function()
+                BookPicker:show({
+                    books = { paths = fresh, label = GroupSync.sourceName(source) },
+                    select_all = true,
+                    fixed_source = true,
+                    on_confirm = function(selected)
+                        local taken = {}
+                        for _idx, p in ipairs(fresh) do
+                            if selected[p] then taken[#taken + 1] = p end
+                        end
+                        add(list, taken, keep)
+                    end,
+                    on_close = how.back,
+                })
+            end)
+        else
+            text = #list > 0 and _("All its books are in this group already.")
+                or _("There are no books in it yet. They join as they come.")
+            if not followed then
+                text = keepTitle(source) .. "\n" .. text
+                row(_("Keep in sync"), function() add(list, {}, true) end)
+            end
+        end
+        if followed then text = GroupSync.label(source) .. "\n" .. text end
+        row(#rows > 0 and _("Cancel") or _("Close"), how.back)
+        ask = require("ui/widget/buttondialog"):new{
+            title = text,
+            buttons = rows,
+            tap_close_callback = how.back,
+        }
+        local ticks = {}
+        if #all > #top then
+            ticks[1] = subfoldersTick(subfolders)
+            -- The count above goes by it: the window again, with the other one
+            ticks[1].changed = function()
+                subfolders = ticked("subfolders")
+                if #fresh > 0 and not followed then keep = ticked("sync") end
+                UIManager:close(ask)
+                show()
+            end
+        end
+        if #fresh > 0 and not followed then ticks[#ticks + 1] = GroupsUI.syncTick(source, keep) end
+        ticked = addTicks(ask, ticks)
+        UIManager:show(ask)
+    end
+    show()
+end
+
+-- `folder` was picked for a source that is not there any more. When its books lie
+-- in the picked one under their old names, the folder was renamed or moved
+-- outside KOReader: said and asked, and then everything the plugin keeps by path
+-- follows, as after a move made in KOReader (no book twice, the order kept), and
+-- moved() runs. No sign of it, or a No, = other().
+local function askMoved(group_id, source, folder, opts, moved, other, on_cancel)
     local GroupSync = sync()
-    local before = groups().followOf(group_id)
     local there, had = 0, 0
-    if before and before.path and GroupSync.isAway(before) then
-        there, had = GroupSync.movedCount(groups().byId(group_id), before.path, folder)
+    if source.path and GroupSync.isAway(source) then
+        there, had = GroupSync.movedCount(groups().byId(group_id), source.path, folder)
     end
     if there == 0 then return other() end
     local ask
     ask = require("ui/widget/buttondialog"):new{
         title = T(_("%1 of the %2 books from \"%3\" are in this folder under the same names. Was the folder renamed or moved?"),
-            there, had, GroupSync.placeName(before)),
+            there, had, GroupSync.placeName(source)),
         buttons = {
             {{ text = _("Yes, the books keep their places"), callback = function()
                 UIManager:close(ask)
                 local plugin = opts.plugin
                 local _count, changed = require("koassistant.storage.storage_registry").followFolderMove(
-                    before.path, folder, plugin and plugin.settings)
+                    source.path, folder, plugin and plugin.settings)
                 if changed and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
                 lookAndSay(group_id, opts, moved)
             end }},
@@ -648,202 +767,204 @@ local function askMoved(group_id, folder, opts, moved, other, on_cancel)
     UIManager:show(ask)
 end
 
---- Pick the folder a group follows. on_set() once it does, on_cancel() on every
---- other way out.
-function GroupsUI.followFolderFlow(group_id, opts, on_set, on_cancel)
-    GroupsUI.chooseFolder(function(folder)
-        folder = require("ffi/util").realpath(folder) or folder
-        local function follow()
-            askFollow(group_id, { kind = "folder", path = folder }, opts, on_set, on_cancel)
-        end
-        local before = groups().followOf(group_id)
-        if not before or before.kind ~= "folder" then return follow() end
-        askMoved(group_id, folder, opts, on_set, follow, on_cancel)
-    end, on_cancel)
-end
-
---- Pick the KOReader collection a group follows (on_set, on_cancel: as above).
-function GroupsUI.followCollectionFlow(group_id, opts, on_set, on_cancel)
-    require("koassistant.ui.book_picker").pickCollection(function(name)
-        askFollow(group_id, { kind = "collection", name = name }, opts, on_set, on_cancel)
-    end, on_cancel)
-end
-
---- Pick the series, the author or the keyword a group follows (on_set,
---- on_cancel: as above).
-function GroupsUI.followDetailsFlow(group_id, opts, on_set, on_cancel)
-    local follow = groups().followOf(group_id)
-    detailsUI().pick({
-        plugin = opts.plugin, ui = opts.ui,
-        title = _("Keep in sync with a series, an author or a keyword") .. "\n"
-            .. _("Pick one from the metadata of your books. The books that name it join this group."),
-        place = follow and follow.kind == "data" and follow or nil,
-        on_pick = function(source, paths, finish, listed)
-            askFollow(group_id, source, opts, function()
-                finish()
-                on_set()
-            end, function() end, { paths = paths, listed = listed })
-        end,
-        back = on_cancel,
-    })
-end
-
---- What a group keeps in sync with: a folder, a KOReader collection, or a
---- series, an author or a keyword to pick while it follows none; else where its
---- books come from and what can be changed about it. A tap acts at once and the
---- popup comes back with what changed. on_done runs when it closes (nil = the
---- group's hub is refreshed). opts as showGroupDialog takes them.
-function GroupsUI.showSyncDialog(group_id, opts, on_done)
-    opts = opts or {}
-    local ButtonDialog = require("ui/widget/buttondialog")
+-- One of the things a group keeps in sync with: what is said of it, its own
+-- settings, and the way to stop it. A tap acts at once and the popup comes back
+-- with what changed; back() leads to the list of all.
+local function showSource(group_id, source, opts, back)
     local BookGroups, GroupSync = groups(), sync()
-    if not BookGroups.byId(group_id) then return end
-    -- What the last look found; none in this session yet = look now
-    local follow = BookGroups.followOf(group_id)
-    local state = follow and GroupSync.stateOf(group_id)
-    if follow and GroupSync.isAway(follow) then
-        state = "away"
-    elseif follow and follow.kind == "data" then
-        -- (its books have to be asked what they say: the hub's page does that)
-        if state == "away" then state = nil end
-    elseif follow and (state == nil or state == "away") then
-        lookAndSay(group_id, opts, function(now) state = now end)
-        follow = BookGroups.followOf(group_id)
-    end
-    local group = BookGroups.byId(group_id)
+    local is_folder, by_word = source.kind == "folder", source.kind == "data"
+    local away = GroupSync.isAway(source)
+    local name = GroupSync.sourceName(source)
     local dialog
-    local function refresh()
-        if opts.after then opts.after() else GroupsUI.showGroup(group_id, opts) end
+    -- What it follows changed: the look, and the popup again
+    local function changed(now)
+        lookAndSay(group_id, opts, function()
+            flowDone(group_id, opts)
+            showSource(group_id, now or source, opts, back)
+        end)
     end
-    local function again()
-        refresh()
-        GroupsUI.showSyncDialog(group_id, opts, on_done)
-    end
-    local function done()
-        if on_done then on_done() else refresh() end
-    end
+    local function again() showSource(group_id, source, opts, back) end
     local rows = {}
-    -- `look`: what the group follows changed, so it is looked at before the
-    -- popup comes back
-    local function row(text, fn, look)
+    local function row(text, fn)
         rows[#rows + 1] = {{ text = text, callback = function()
             UIManager:close(dialog)
             fn()
-            if look then
-                lookAndSay(group_id, opts, again)
-            elseif look == false then
-                again()
-            end
         end }}
     end
-    local function onOff(on) return on and _("On") or _("Off") end
-    local title
-    if not follow then
-        title = BookGroups.shortName(displayName(group)) .. "\n"
-            .. _("Pick a folder, a collection, or a series, an author or a keyword from the metadata of your books: its books join this group, and the ones that come later join by themselves.")
-        row(_("Choose a folder…"), function() GroupsUI.followFolderFlow(group_id, opts, done, again) end)
-        if GroupsUI.hasCollections() then
-            row(_("Choose a collection…"), function() GroupsUI.followCollectionFlow(group_id, opts, done, again) end)
-        end
-        row(_("Choose a series, author or keyword…"), function() GroupsUI.followDetailsFlow(group_id, opts, done, again) end)
+    local title = GroupSync.label(source) .. "\n"
+    if by_word and away then
+        title = title .. T(_("Its books are looked for in \"%1\", which is not there now. If its card is out, nothing changes until it is back. Otherwise pick another place below."),
+            GroupSync.placeName(source))
+    elseif source.field == "series" then
+        title = title .. _("New volumes join at the place their number gives them. A book you take out of the group stays out.")
+    elseif by_word then
+        title = title .. _("New books join at the end of the list. A book you take out of the group stays out.")
+    elseif away and is_folder then
+        title = T(_("The folder \"%1\" is not there now."), name) .. "\n"
+            .. _("If its card is out, nothing changes until it is back. If it was renamed or moved, pick it again below: the books keep their places.")
+    elseif away then
+        title = T(_("There is no collection \"%1\" any more."), name) .. "\n"
+            .. _("The books stay in the group. Pick another one below, or stop.")
     else
-        local is_folder, by_word = follow.kind == "folder", follow.kind == "data"
-        local name = GroupSync.sourceName(follow)
-        if by_word then
-            title = GroupSync.label(follow) .. "\n"
-            if state == "away" then
-                title = title .. T(_("Its books are looked for in \"%1\", which is not there now. If its card is out, nothing changes until it is back. Otherwise pick another place below."),
-                    GroupSync.placeName(follow))
-            elseif follow.field == "series" then
-                title = title .. _("New volumes join at the place their number gives them. A book you take out of the group stays out.")
-            else
-                title = title .. _("New books join at the end of the list. A book you take out of the group stays out.")
-            end
-        elseif state == "away" and is_folder then
-            title = T(_("The folder \"%1\" is not there now."), name) .. "\n"
-                .. _("If its card is out, nothing changes until it is back. If it was renamed or moved, pick it again below: the books keep their places.")
-        elseif state == "away" then
-            title = T(_("There is no collection \"%1\" any more."), name) .. "\n"
-                .. _("The books stay in the group. Pick another one below, or stop.")
-        else
-            title = GroupSync.label(follow) .. "\n"
-                .. _("New books in it join at the end of the list. A book you take out of the group stays out.")
-        end
-        local note = require("koassistant.books.group_settings").joinNote(group_id)
-        if note ~= "" and state ~= "away" then title = title .. " " .. note end
-        if is_folder and state ~= "away" then
-            row(T(_("Subfolders too: %1"), onOff(follow.subfolders)), function()
-                BookGroups.setFollow(group_id, { kind = "folder", path = follow.path,
-                    subfolders = not follow.subfolders })
-            end, true)
-        end
-        if by_word then
-            rows[#rows + 1] = { detailsUI().placeButton({
-                plugin = opts.plugin, place = follow, dialog = function() return dialog end,
-            }, function(place)
-                UIManager:close(dialog)
-                local function look()
-                    BookGroups.setFollow(group_id, { kind = "data", field = follow.field, value = follow.value,
-                        path = place.path, name = place.name })
-                    lookAndSay(group_id, opts, again)
-                end
-                if not place.path then return look() end
-                askMoved(group_id, place.path, opts, again, look, again)
-            end) }
-        end
-        -- (nothing to take while the group sets nothing)
-        if follow.settings == false or next(BookGroups.settingsOf(group_id)) ~= nil then
-            row(T(_("New books take the group's settings: %1"), onOff(follow.settings ~= false)), function()
-                BookGroups.setFollowSettings(group_id, follow.settings == false)
-            end, false)
-        end
-        local gone = state == "here" and BookGroups.goneFromSource(group) or {}
-        if #gone > 0 then
-            row(T(_("Take out the %1 book(s) that are gone…"), #gone), function()
-                local text = T(by_word
-                    and _("Take the %1 book(s) that are gone, or whose metadata no longer names \"%2\", out of this group? What you saved for them stays with them.")
-                    or _("Take the %1 book(s) that are no longer in \"%2\" out of this group? What you saved for them stays with them."),
-                    #gone, name)
-                if BookGroups.sharesKnowledge(group) then
-                    text = text .. "\n" .. _("The other books' X-Rays drop the entries they carried from them.")
-                end
-                UIManager:show(require("ui/widget/confirmbox"):new{
-                    text = text,
-                    ok_text = _("Take out"),
-                    ok_callback = function()
-                        BookGroups.removeBooks(group_id, gone)
-                        again()
-                    end,
-                    cancel_callback = again,
-                })
-            end)
-        end
-        local taken = 0
-        for _p in pairs(follow.out or {}) do taken = taken + 1 end
-        if taken > 0 and state ~= "away" then
-            row(T(_("Bring back the %1 book(s) you took out"), taken), function()
-                BookGroups.letBackIn(group_id)
-            end, true)
-        end
-        row(is_folder and _("Another folder…") or _("A folder instead…"),
-            function() GroupsUI.followFolderFlow(group_id, opts, done, again) end)
-        if GroupsUI.hasCollections() then
-            row(follow.kind == "collection" and _("Another collection…") or _("A collection instead…"),
-                function() GroupsUI.followCollectionFlow(group_id, opts, done, again) end)
-        end
-        row(by_word and _("Another series, author or keyword…") or _("A series, author or keyword instead…"),
-            function() GroupsUI.followDetailsFlow(group_id, opts, done, again) end)
-        row(_("Stop keeping in sync"), function()
-            BookGroups.setFollow(group_id, nil)
-            notify(_("The books stay in the group. New ones no longer join by themselves."))
-            done()
+        title = title .. _("New books in it join at the end of the list. A book you take out of the group stays out.")
+    end
+    if is_folder and not away then
+        row(T(_("Subfolders too: %1"), source.subfolders and _("On") or _("Off")), function()
+            changed(BookGroups.changeSource(group_id, source,
+                { kind = "folder", path = source.path, subfolders = not source.subfolders }))
         end)
     end
-    rows[#rows + 1] = {{ text = _("Done"), callback = function()
-        UIManager:close(dialog)
-        done()
-    end }}
-    dialog = ButtonDialog:new{
+    if by_word then
+        rows[#rows + 1] = { detailsUI().placeButton({
+            plugin = opts.plugin, place = source, dialog = function() return dialog end,
+        }, function(place)
+            UIManager:close(dialog)
+            local moved_to = { kind = "data", field = source.field, value = source.value, path = place.path, name = place.name }
+            local function look() changed(BookGroups.changeSource(group_id, source, moved_to)) end
+            if not place.path then return look() end
+            askMoved(group_id, source, place.path, opts, function()
+                flowDone(group_id, opts)
+                showSource(group_id, moved_to, opts, back)
+            end, look, again)
+        end) }
+    elseif away and (is_folder or GroupsUI.hasCollections()) then
+        local flow = is_folder and GroupsUI.addFolderFlow or GroupsUI.addCollectionFlow
+        row(is_folder and _("Another folder…") or _("Another collection…"), function()
+            flow(group_id, opts, { keep = true, instead = source, done = back, back = again })
+        end)
+    end
+    row(_("Stop keeping in sync"), function()
+        BookGroups.dropSource(group_id, source)
+        notify(_("The books stay in the group. New ones no longer join by themselves."))
+        flowDone(group_id, opts)
+        back()
+    end)
+    row(_("Done"), back)
+    dialog = require("ui/widget/buttondialog"):new{ title = title, buttons = rows, tap_close_callback = back }
+    UIManager:show(dialog)
+end
+
+-- What is to be kept in sync: a folder, a KOReader collection, or a series, an
+-- author or a keyword. done() once the group follows it, back() on the way out
+-- without a pick.
+local function chooseSource(group_id, opts, done, back)
+    local dialog
+    local rows = {}
+    local how = { keep = true, done = done, back = function() chooseSource(group_id, opts, done, back) end }
+    local function row(text, flow)
+        rows[#rows + 1] = {{ text = text, callback = function()
+            UIManager:close(dialog)
+            if flow then flow(group_id, opts, how) else back() end
+        end }}
+    end
+    row(_("Choose a folder…"), GroupsUI.addFolderFlow)
+    if GroupsUI.hasCollections() then row(_("Choose a collection…"), GroupsUI.addCollectionFlow) end
+    row(_("Choose a series, author or keyword…"), GroupsUI.addDetailsFlow)
+    row(_("Cancel"))
+    dialog = require("ui/widget/buttondialog"):new{
+        title = groups().shortName(displayName(groups().byId(group_id))) .. "\n"
+            .. _("Pick a folder, a collection, or a series, an author or a keyword from the metadata of your books: its books join this group, and the ones that come later join by themselves."),
+        buttons = rows,
+        tap_close_callback = back,
+    }
+    UIManager:show(dialog)
+end
+
+--- What a group keeps in sync with, one row each (its own settings and the way to
+--- stop it), a way to add one more, and what counts for all of them. Nothing yet =
+--- the choice of the first. on_done runs when it closes (nil = the group's hub is
+--- refreshed). opts as showGroupDialog takes them.
+function GroupsUI.showSyncDialog(group_id, opts, on_done)
+    opts = opts or {}
+    local BookGroups, GroupSync = groups(), sync()
+    local group = BookGroups.byId(group_id)
+    if not group then return end
+    local function done()
+        if on_done then on_done() else flowDone(group_id, opts) end
+    end
+    local function again()
+        -- (the last one was stopped)
+        if not BookGroups.sourcesOf(BookGroups.byId(group_id))[1] then return done() end
+        GroupsUI.showSyncDialog(group_id, opts, on_done)
+    end
+    if not BookGroups.sourcesOf(group)[1] then return chooseSource(group_id, opts, done, done) end
+    -- A folder or a collection that no look has seen yet in this session: now
+    -- (a series' books have to be asked what they say: the hub's page does that)
+    for _idx, source in ipairs(BookGroups.sourcesOf(group)) do
+        local state = GroupSync.stateOf(group_id, source)
+        if source.kind ~= "data" and (state == nil or state == "away" and not GroupSync.isAway(source)) then
+            local joined = GroupSync.look(group_id, { plugin = opts.plugin, ui = opts.ui })
+            if #joined > 0 then notify(GroupSync.joinedText(group_id, joined)) end
+            break
+        end
+    end
+    group = BookGroups.byId(group_id)
+    local follow = group.follow
+    local dialog
+    local rows = {}
+    local function row(text, fn)
+        rows[#rows + 1] = {{ text = text, callback = function()
+            UIManager:close(dialog)
+            fn()
+        end }}
+    end
+    for _idx, source in ipairs(follow.sources) do
+        local text = GroupSync.listLabel(source)
+        if GroupSync.isAway(source) then text = T(_("%1 (not there now)"), text) end
+        row(text .. "\u{2026}", function() showSource(group_id, source, opts, again) end)
+    end
+    row(_("Add a source…"), function() chooseSource(group_id, opts, again, again) end)
+    rows[#rows + 1] = {}
+    -- (nothing to take while the group sets nothing)
+    if follow.settings == false or next(BookGroups.settingsOf(group_id)) ~= nil then
+        row(T(_("New books take the group's settings: %1"), follow.settings == false and _("Off") or _("On")), function()
+            BookGroups.setFollowSettings(group_id, follow.settings == false)
+            again()
+        end)
+    end
+    local gone = GroupSync.goneFrom(group)
+    if #gone > 0 then
+        row(T(_("Take out the %1 book(s) that are gone…"), #gone), function()
+            local only = #follow.sources == 1 and follow.sources[1]
+            local text = _("Take the %1 book(s) that are in none of these any more out of this group? What you saved for them stays with them.")
+            if only then
+                text = only.kind == "data"
+                    and _("Take the %1 book(s) that are gone, or whose metadata no longer names \"%2\", out of this group? What you saved for them stays with them.")
+                    or _("Take the %1 book(s) that are no longer in \"%2\" out of this group? What you saved for them stays with them.")
+            end
+            text = T(text, #gone, only and GroupSync.sourceName(only))
+            if BookGroups.sharesKnowledge(group) then
+                text = text .. "\n" .. _("The other books' X-Rays drop the entries they carried from them.")
+            end
+            UIManager:show(require("ui/widget/confirmbox"):new{
+                text = text,
+                ok_text = _("Take out"),
+                ok_callback = function()
+                    BookGroups.removeBooks(group_id, gone)
+                    flowDone(group_id, opts)
+                    again()
+                end,
+                cancel_callback = again,
+            })
+        end)
+    end
+    local taken = 0
+    for _p in pairs(follow.out or {}) do taken = taken + 1 end
+    if taken > 0 then
+        row(T(_("Bring back the %1 book(s) you took out"), taken), function()
+            BookGroups.letBackIn(group_id)
+            lookAndSay(group_id, opts, function()
+                flowDone(group_id, opts)
+                again()
+            end)
+        end)
+    end
+    row(_("Done"), done)
+    local title = BookGroups.shortName(displayName(group)) .. "\n"
+        .. _("New books of these join the group by themselves. A book you take out stays out.")
+    local note = require("koassistant.books.group_settings").joinNote(group_id)
+    if note ~= "" then title = title .. " " .. note end
+    dialog = require("ui/widget/buttondialog"):new{
         title = title,
         buttons = rows,
         tap_close_callback = done,
@@ -867,52 +988,6 @@ end
 -- must get right. Adds now go in natural filename order (vol 2 before vol
 -- 10) and always APPEND, never splice: a hand-tuned order survives, and
 -- one move fixes a stray.
--- Shared tail for every add path: name an unnamed group after its first
--- book (kenken QoL #90 — CJK typing is painful in KOReader), report, reopen.
--- `added` = the paths that joined (G1: the join ask needs them, not a count)
-local function addedDone(group_id, opts, added)
-    local BookGroups = groups()
-    local g = BookGroups.byId(group_id)
-    if g and (g.name == "?" or g.name == "") and g.books[1] then
-        BookGroups.rename(group_id, BookGroups.displayTitle(g.books[1], opts.ui))
-    end
-    if added and #added > 0 then
-        UIManager:show(require("koassistant.ui.notice"):new{
-            text = T(_("Added %1 book(s)."), #added),
-        })
-    end
-    GroupsUI.showGroup(group_id, opts)
-    -- G1 (Q-A, "ask on add"): a group that sets values asks once per batch
-    if added and #added > 0 then
-        require("koassistant.books.group_settings").offerJoin(group_id, added,
-            { plugin = opts.plugin, ui = opts.ui },
-            function() GroupsUI.showGroup(group_id, opts) end)
-    end
-end
-local function addSelected(group_id, opts, selected_files, after_add)
-    local BookPicker = require("koassistant.ui.book_picker")
-    local BookGroups = groups()
-    local added = BookGroups.addBooks(group_id, BookPicker.orderedSelection(selected_files))
-    if after_add then after_add() end
-    addedDone(group_id, opts, added)
-end
-
--- "Keep in sync" in the question before a folder or a collection is added to
--- a group that follows nothing yet (B105); ticked while the group is empty,
--- since then it is being made from it. Returns keepInSync(paths), for after
--- the books are in: what was listed and not chosen counts as taken out.
-local function offerSyncTick(dialog, group_id, source)
-    local BookGroups = groups()
-    local group = BookGroups.byId(group_id)
-    if not group or BookGroups.followOf(group_id) then return function() end end
-    local ticked = addTicks(dialog, { GroupsUI.syncTick(source, #group.books == 0) })
-    return function(paths)
-        if not ticked("sync") then return end
-        BookGroups.setFollow(group_id, source)
-        BookGroups.leaveOut(group_id, paths)
-    end
-end
-
 -- B407: every picker a hub's add row opens stays on that row's source
 -- (fixed_source). "Add from history…" used to open a picker whose menu also
 -- browsed folders and collections, so the row's name was untrue and the two
@@ -921,26 +996,49 @@ function GroupsUI.addBooksFlow(group_id, opts)
     local BookPicker = require("koassistant.ui.book_picker")
     BookPicker:show({
         fixed_source = true,
-        on_confirm = function(selected_files) addSelected(group_id, opts, selected_files) end,
+        on_confirm = function(selected_files)
+            addedDone(group_id, opts, groups().addBooks(group_id, BookPicker.orderedSelection(selected_files)))
+        end,
         on_close = function() GroupsUI.showGroup(group_id, opts) end,
     })
+end
+
+-- Where the add flows lead when nobody says otherwise: the hub
+local function hubHow(group_id, opts, how)
+    local function hub() GroupsUI.showGroup(group_id, opts) end
+    return how or { done = hub, back = hub }
 end
 
 -- Kenken (#90): "designate a folder as a group" without ticking every box.
 -- Round 29 second pass (maintainer: adding a library SCAN folder shows no
 -- list, why does this?): because a scan folder stores the FOLDER PATH and
 -- re-resolves it per request, while a group stores MEMBER PATHS and must
--- enumerate. So enumerate silently: chooser → one confirm naming the count
--- → done. No list. The confirm stays because this appends to a possibly
--- hand-ordered group and a mis-tapped folder could add hundreds of books;
--- curated picking is what "Add from history…" above is for.
--- The group follows the folder afterwards when the tick in that question
--- says so (B105).
+-- enumerate. So enumerate silently: chooser → one question naming the count
+-- (askAdd) → done. The question stays because this appends to a possibly
+-- hand-ordered group and a mis-tapped folder could add hundreds of books.
 -- B405: the same chooser adds ONE book. A book that is not in the history
 -- took nine taps through "Add books…" (the picker, its menu, the folder, a
 -- tick, the menu again, confirm); here it is the browse and two taps.
-function GroupsUI.addFolderFlow(group_id, opts)
+--- @param how table|nil askAdd's: done, back, keep, instead; with `keep` it is a
+---   folder that is looked for, never one book
+function GroupsUI.addFolderFlow(group_id, opts, how)
     local BookGroups = groups()
+    how = hubHow(group_id, opts, how)
+    local function add(folder)
+        folder = require("ffi/util").realpath(folder) or folder
+        askAdd(group_id, { kind = "folder", path = folder }, opts, how)
+    end
+    if how.keep then
+        GroupsUI.chooseFolder(function(folder)
+            folder = require("ffi/util").realpath(folder) or folder
+            if not how.instead then return add(folder) end
+            askMoved(group_id, how.instead, folder, opts, function()
+                flowDone(group_id, opts)
+                how.done()
+            end, function() add(folder) end, how.back)
+        end, how.back)
+        return
+    end
     local PathChooser = require("ui/widget/pathchooser")
     local Device = require("device")
     local DataStorage = require("datastorage")
@@ -960,128 +1058,53 @@ function GroupsUI.addFolderFlow(group_id, opts)
             if item and item.is_file then return chooser:onMenuHold(item) end
             return PathChooser.onMenuSelect(chooser, item)
         end,
-        onConfirm = function(folder)
+        onConfirm = function(path)
             picked = true
-            if require("libs/libkoreader-lfs").attributes(folder, "mode") == "file" then
-                local added = {}
-                if BookGroups.addBook(group_id, folder) then
-                    added[1] = folder
-                else
-                    UIManager:show(require("koassistant.ui.notice"):new{
-                        text = _("That book is already in this group."),
-                    })
-                end
-                addedDone(group_id, opts, added)
-                return
+            if require("libs/libkoreader-lfs").attributes(path, "mode") ~= "file" then return add(path) end
+            local added = {}
+            if BookGroups.addBook(group_id, path) then
+                added[1] = path
+            else
+                notify(_("That book is already in this group."))
             end
-            local BookPicker = require("koassistant.ui.book_picker")
-            local paths, err = BookPicker.listFolderBooks(folder)
-            if not paths or #paths == 0 then
-                UIManager:show(require("ui/widget/infomessage"):new{
-                    text = err or T(_("No books found in:\n%1"), folder),
-                    timeout = 3,
-                })
-                GroupsUI.showGroup(group_id, opts)
-                return
-            end
-            -- Three ways out, because "all of them" is the common case
-            -- but not the only one: add everything, open the picker with
-            -- everything already ticked so a few can be dropped, or back
-            -- out. The picker arm is why BookPicker keeps `select_all`.
-            local ButtonDialog = require("ui/widget/buttondialog")
-            local ask, keepInSync
-            ask = ButtonDialog:new{
-                title = T(_("Add %1 book(s) from \"%2\" to this group, in filename order?"),
-                    #paths, folder:match("([^/]+)/?$") or folder),
-                buttons = {
-                    {{ text = T(_("Add all (%1)"), #paths), callback = function()
-                        UIManager:close(ask)
-                        local added = BookGroups.addBooks(group_id, paths)
-                        keepInSync(paths)
-                        addedDone(group_id, opts, added)
-                    end }},
-                    {{ text = _("Choose which…"), callback = function()
-                        UIManager:close(ask)
-                        BookPicker:show({
-                            initial_source = folder,
-                            select_all = true,
-                            fixed_source = true,
-                            on_confirm = function(selected_files)
-                                addSelected(group_id, opts, selected_files, function() keepInSync(paths) end)
-                            end,
-                            on_close = function() GroupsUI.showGroup(group_id, opts) end,
-                        })
-                    end }},
-                    {{ text = _("Cancel"), callback = function()
-                        UIManager:close(ask)
-                        GroupsUI.showGroup(group_id, opts)
-                    end }},
-                },
-            }
-            keepInSync = offerSyncTick(ask, group_id, { kind = "folder", path = folder, subfolders = true })
-            UIManager:show(ask)
+            addedDone(group_id, opts, added, how.done)
         end,
         close_callback = function()
-            if not picked then GroupsUI.showGroup(group_id, opts) end
+            if not picked then how.back() end
         end,
     })
 end
 
--- Round 6: a collection as the source — the folder flow's shape, in the
--- COLLECTION's order; round 7: "Choose which…" opens the picker on the
--- collection source with everything ticked, like the folder arm
-function GroupsUI.addCollectionFlow(group_id, opts)
-    local BookGroups = groups()
-    local BookPicker = require("koassistant.ui.book_picker")
-    BookPicker.pickCollection(function(name, label, paths)
-        if #paths == 0 then
-            UIManager:show(require("ui/widget/infomessage"):new{
-                text = T(_("No books in the collection \"%1\"."), label),
-                timeout = 3,
-            })
-            GroupsUI.showGroup(group_id, opts)
-            return
-        end
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local ask, keepInSync
-        ask = ButtonDialog:new{
-            title = T(_("Add %1 book(s) from the collection \"%2\" to this group, in the collection's order?"),
-                #paths, label),
-            buttons = {
-                {{ text = T(_("Add all (%1)"), #paths), callback = function()
-                    UIManager:close(ask)
-                    local added = BookGroups.addBooks(group_id, paths)
-                    keepInSync(paths)
-                    addedDone(group_id, opts, added)
-                end }},
-                {{ text = _("Choose which…"), callback = function()
-                    UIManager:close(ask)
-                    BookPicker:show({
-                        initial_source = BookPicker.COLLECTION_PREFIX .. name,
-                        select_all = true,
-                        fixed_source = true,
-                        on_confirm = function(selected_files)
-                            addSelected(group_id, opts, selected_files, function() keepInSync(paths) end)
-                        end,
-                        on_close = function() GroupsUI.showGroup(group_id, opts) end,
-                    })
-                end }},
-                {{ text = _("Cancel"), callback = function()
-                    UIManager:close(ask)
-                    GroupsUI.showGroup(group_id, opts)
-                end }},
-            },
-        }
-        keepInSync = offerSyncTick(ask, group_id, { kind = "collection", name = name })
-        UIManager:show(ask)
-    end, function() GroupsUI.showGroup(group_id, opts) end)
+--- Round 6: a collection as the source, in the COLLECTION's order (how: as for
+--- a folder).
+function GroupsUI.addCollectionFlow(group_id, opts, how)
+    how = hubHow(group_id, opts, how)
+    require("koassistant.ui.book_picker").pickCollection(function(name)
+        askAdd(group_id, { kind = "collection", name = name }, opts, how)
+    end, how.back)
 end
 
--- Where a flow lands: the hub's in-place refresh, or the caller's own
--- refresh (the Groups list) when it passed one
-local function flowDone(group_id, opts)
-    if opts and opts.after then opts.after() return end
-    GroupsUI.showGroup(group_id, opts)
+--- The books of a series, an author or a keyword, picked from the list of what
+--- the books name (B1200; how: as for a folder).
+function GroupsUI.addDetailsFlow(group_id, opts, how)
+    how = hubHow(group_id, opts, how)
+    detailsUI().pick({
+        plugin = opts.plugin, ui = opts.ui,
+        title = (how.keep and _("Keep in sync with a series, an author or a keyword")
+                or _("Add from series, author or keyword")) .. "\n"
+            .. _("Pick one from the metadata of your books. The books that name it join this group."),
+        -- The list stays open under the question: only when the books are in, it goes
+        on_pick = function(source, paths, finish)
+            askAdd(group_id, source, opts, {
+                paths = paths, keep = how.keep, back = function() end,
+                done = function()
+                    finish()
+                    how.done()
+                end,
+            })
+        end,
+        back = how.back,
+    })
 end
 
 function GroupsUI.renameFlow(group_id, opts)
@@ -1275,31 +1298,27 @@ function GroupsUI.newGroupFromFolder(folder, opts)
         back()
         return
     end
-    -- The folder's own books, and how many more lie in its subfolders
-    local top = {}
-    for _idx, p in ipairs(paths) do
-        if BookGroups.sourceHolds({ kind = "folder", path = folder }, p) then top[#top + 1] = p end
-    end
-    local deeper = #paths - #top
+    -- The folder's own books; the others lie in its subfolders
+    local top = inItself(folder, paths)
     local ticks = { GroupsUI.syncTick({ kind = "folder" }, true) }
-    if deeper > 0 then
-        table.insert(ticks, 1, { id = "subfolders", text = _("Subfolders too"), checked = true, unshown = true })
-    end
+    if #paths > #top then table.insert(ticks, 1, subfoldersTick(true)) end
     promptName(_("New group"), folder:match("([^/]+)/?$") or "", function(name, ticked)
-        local whole = deeper == 0 or ticked("subfolders")
+        local whole = #paths == #top or ticked("subfolders")
         local follow = ticked("sync")
         createWithKind(name, function(group)
             local added = BookGroups.addBooks(group.id, whole and paths or top)
             if follow then
-                BookGroups.setFollow(group.id, { kind = "folder", path = folder, subfolders = whole })
+                BookGroups.addSource(group.id, { kind = "folder", path = folder, subfolders = whole })
             end
             notify(T(_("Added %1 book(s), in filename order."), #added))
             GroupsUI.showGroup(group.id, { plugin = opts.plugin, ui = opts.ui, on_close = back })
         end)
     end, back, {
-        description = deeper > 0
-            and T(_("%1 book(s) in the folder and %2 in its subfolders. They are added in filename order."), #top, deeper)
-            or T(_("%1 book(s) from the folder will be added, in filename order."), #paths),
+        -- (the count goes by the tick under it)
+        describe = function(ticked)
+            local whole = not ticked or #paths == #top or ticked("subfolders")
+            return T(_("%1 book(s) from the folder will be added, in filename order."), whole and #paths or #top)
+        end,
         ticks = ticks,
     })
 end
@@ -1341,7 +1360,7 @@ function GroupsUI.newGroupFromCollectionFlow(opts)
                 local follow = ticked("sync")
                 createWithKind(name, function(group)
                     local added = groups().addBooks(group.id, paths)
-                    if follow then groups().setFollow(group.id, source) end
+                    if follow then groups().addSource(group.id, source) end
                     notify(T(_("Added %1 book(s), in the collection's order."), #added))
                     GroupsUI.showGroup(group.id, {
                         plugin = opts.plugin, ui = opts.ui,
@@ -1398,7 +1417,7 @@ function GroupsUI.newGroupFromDetailsFlow(opts, known)
                 local follow = ticked("sync")
                 local function made(group)
                     local added = BookGroups.addBooks(group.id, paths)
-                    if follow then BookGroups.setFollow(group.id, source) end
+                    if follow then BookGroups.addSource(group.id, source) end
                     notify(T(is_series and _("Added %1 book(s), in the order of their numbers.")
                         or _("Added %1 book(s)."), #added))
                     finish()

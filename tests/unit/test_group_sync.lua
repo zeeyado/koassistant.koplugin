@@ -1,10 +1,11 @@
--- Groups that keep in step with a folder, a KOReader collection, or a series, an
--- author or a keyword that the books name (B105, docs/folder_groups_plan.md
+-- Groups that keep in step with folders, KOReader collections, and series, authors
+-- or keywords that the books name (B105, B1200, docs/folder_groups_plan.md
 -- section 4): the store's record
 -- (koassistant/books/book_groups.lua), the look (group_sync.lua), what the
 -- books that join take of the group's settings (group_settings.lua), and the
--- screens: the ticks when a group is made, the popup, the Group Hub's row and
--- marks, the Groups list, a folder's long press, the page a series is picked from.
+-- screens: the ticks when a group is made, the question before books go into one,
+-- the list of what it keeps in sync with, the Group Hub's row and marks, the
+-- Groups list, a folder's long press, the page a series is picked from.
 --
 -- The folders are invented: the file system, KOReader's collections and the
 -- member books' own settings stand in as tables, everything else is the real
@@ -273,16 +274,23 @@ local function booksOf(id)
     for _idx, p in ipairs(BookGroups.byId(id).books) do names[#names + 1] = p:match("([^/]+)%.epub$") or p end
     return table.concat(names, " ")
 end
+local SAGA = { kind = "folder", path = "/lib/saga", subfolders = true }
+local SAGA_ALONE = { kind = "folder", path = "/lib/saga" }
 -- "/lib/saga" with volumes 1 and 2, and a group that follows it and has them
-local function saga(subfolders)
+local function saga(source)
     put("/lib/saga/Vol 1.epub", "/lib/saga/Vol 2.epub")
     local g = BookGroups.create("Saga")
-    BookGroups.setFollow(g.id, { kind = "folder", path = "/lib/saga", subfolders = subfolders ~= false })
+    BookGroups.addSource(g.id, source or SAGA)
     GroupSync.look(g.id, host)
     BookGroups.takeNew(g.id)
     saves, walks, notified = 0, 0, {}
     return g.id
 end
+-- One of the things a group follows (the first), and what the last look at it found
+local function sourceOf(id, n) return BookGroups.sourcesOf(BookGroups.byId(id))[n or 1] end
+local function stateOf(id, n) return GroupSync.stateOf(id, sourceOf(id, n)) end
+-- The members that are marked as gone from everything it follows
+local function goneOf(id) return table.concat(GroupSync.goneFrom(BookGroups.byId(id)), " ") end
 local function notices()
     local out = {}
     for _idx, w in ipairs(ui.shown) do
@@ -300,8 +308,7 @@ test("a new volume joins at the end, in file name order; the order made by hand 
     eq(booksOf(id), "Vol 1 Vol 2")
     BookGroups.moveBook(id, "/lib/saga/Vol 2.epub", -1)
     put("/lib/saga/Vol 10.epub", "/lib/saga/Vol 3.epub")
-    local joined, state = GroupSync.look(id, host)
-    eq(#joined, 2); eq(state, "here")
+    eq(#GroupSync.look(id, host), 2); eq(stateOf(id), "here")
     eq(booksOf(id), "Vol 2 Vol 1 Vol 3 Vol 10", "never spliced into the reader's order")
     eq(BookGroups.newCount(BookGroups.byId(id)), 2)
 end)
@@ -327,10 +334,10 @@ test("one write and one word to the plugin for a whole batch", function()
 end)
 
 test("subfolders only when they were asked for", function()
-    local id = saga(false)
+    local id = saga(SAGA_ALONE)
     put("/lib/saga/extras/Tales.epub")
     eq(#GroupSync.look(id, host), 0)
-    BookGroups.setFollow(id, { kind = "folder", path = "/lib/saga", subfolders = true })
+    BookGroups.changeSource(id, SAGA_ALONE, SAGA)
     eq(#GroupSync.look(id, host), 1)
     eq(booksOf(id), "Vol 1 Vol 2 Tales")
 end)
@@ -339,19 +346,19 @@ test("subfolders switched off: their books stay, and count as gone until it is s
     put("/lib/saga/extras/Tales.epub", "/other/Mine.epub")
     local id = saga()
     BookGroups.addBook(id, "/other/Mine.epub")
-    BookGroups.setFollow(id, { kind = "folder", path = "/lib/saga" })
+    BookGroups.changeSource(id, SAGA, SAGA_ALONE)
     GroupSync.look(id, host)
     eq(booksOf(id), "Tales Vol 1 Vol 2 Mine")
-    eq(table.concat(BookGroups.goneFromSource(BookGroups.byId(id)), " "), "/lib/saga/extras/Tales.epub")
-    BookGroups.setFollow(id, { kind = "folder", path = "/lib/saga", subfolders = true })
-    eq(#BookGroups.goneFromSource(BookGroups.byId(id)), 0)
+    eq(goneOf(id), "/lib/saga/extras/Tales.epub")
+    BookGroups.changeSource(id, SAGA_ALONE, SAGA)
+    eq(goneOf(id), "")
 end)
 
 test("a neighbour folder whose name begins the same is another folder", function()
     local id = saga()
     put("/lib/saga 2/Vol 9.epub")
     eq(#GroupSync.look(id, host), 0)
-    eq(BookGroups.sourceHolds(BookGroups.followOf(id), "/lib/saga 2/Vol 9.epub"), false)
+    eq(BookGroups.sourceHolds(sourceOf(id), "/lib/saga 2/Vol 9.epub"), false)
 end)
 
 print("")
@@ -388,14 +395,14 @@ test("a book from elsewhere is the reader's own: never marked as gone", function
     put("/other/Companion.epub")
     BookGroups.addBook(id, "/other/Companion.epub")
     GroupSync.look(id, host)
-    eq(#BookGroups.goneFromSource(BookGroups.byId(id)), 0)
+    eq(goneOf(id), "")
     -- and what was in the group before it followed anything
     local g = BookGroups.create("Mixed")
     BookGroups.addBook(g.id, "/other/Companion.epub")
-    BookGroups.setFollow(g.id, { kind = "folder", path = "/lib/saga", subfolders = true })
+    BookGroups.addSource(g.id, SAGA)
     GroupSync.look(g.id, host)
     eq(booksOf(g.id), "Companion Vol 1 Vol 2")
-    eq(#BookGroups.goneFromSource(BookGroups.byId(g.id)), 0)
+    eq(goneOf(g.id), "")
 end)
 
 test("a volume deleted after reading stays, marked; removeBooks takes the marked ones out", function()
@@ -403,11 +410,10 @@ test("a volume deleted after reading stays, marked; removeBooks takes the marked
     files["/lib/saga/Vol 1.epub"] = nil
     eq(#GroupSync.look(id, host), 0)
     eq(booksOf(id), "Vol 1 Vol 2", "a group never shrinks by itself")
-    local gone = BookGroups.goneFromSource(BookGroups.byId(id))
-    eq(table.concat(gone, " "), "/lib/saga/Vol 1.epub")
-    eq(BookGroups.removeBooks(id, gone), 1)
+    eq(goneOf(id), "/lib/saga/Vol 1.epub")
+    eq(BookGroups.removeBooks(id, GroupSync.goneFrom(BookGroups.byId(id))), 1)
     eq(booksOf(id), "Vol 2")
-    eq(#BookGroups.goneFromSource(BookGroups.byId(id)), 0)
+    eq(goneOf(id), "")
 end)
 
 print("")
@@ -416,18 +422,17 @@ print("  [a place that cannot be read decides nothing]")
 test("a card that is out: nothing joins, nothing leaves, nothing is marked", function()
     local id = saga()
     files, dirs = {}, {}
-    local joined, state = GroupSync.look(id, host)
-    eq(#joined, 0); eq(state, "away"); eq(saves, 0)
-    eq(booksOf(id), "Vol 1 Vol 2")
-    ok(GroupSync.isAway(BookGroups.followOf(id)))
+    eq(#GroupSync.look(id, host), 0); eq(stateOf(id), "away"); eq(saves, 0)
+    eq(booksOf(id), "Vol 1 Vol 2"); eq(goneOf(id), "")
+    eq(GroupSync.awayCount(BookGroups.byId(id)), 1)
 end)
 
 test("the card's empty place left behind is no reason either", function()
     local id = saga()
     files, dirs = {}, {}
     mkdir("/lib/saga")
-    local joined, state = GroupSync.look(id, host)
-    eq(#joined, 0); eq(state, "empty"); eq(booksOf(id), "Vol 1 Vol 2")
+    eq(#GroupSync.look(id, host), 0); eq(stateOf(id), "empty")
+    eq(booksOf(id), "Vol 1 Vol 2"); eq(goneOf(id), "")
 end)
 
 print("")
@@ -437,13 +442,13 @@ test("its books in its own order; one it dropped stays, marked; one taken out st
     put("/a/One.epub", "/b/Two.epub", "/c/Three.epub")
     ReadCollection.coll["to read"] = collection("/c/Three.epub", "/a/One.epub")
     local g = BookGroups.create("To read")
-    BookGroups.setFollow(g.id, { kind = "collection", name = "to read" })
+    BookGroups.addSource(g.id, { kind = "collection", name = "to read" })
     eq(#GroupSync.look(g.id, host), 2)
     eq(booksOf(g.id), "Three One")
     ReadCollection.coll["to read"] = collection("/a/One.epub", "/b/Two.epub")
     eq(#GroupSync.look(g.id, host), 1)
     eq(booksOf(g.id), "Three One Two")
-    eq(table.concat(BookGroups.goneFromSource(BookGroups.byId(g.id)), " "), "/c/Three.epub")
+    eq(goneOf(g.id), "/c/Three.epub")
     BookGroups.removeBook(g.id, "/a/One.epub")
     eq(#GroupSync.look(g.id, host), 0)
 end)
@@ -452,14 +457,13 @@ test("renamed in KOReader: the group follows on; deleted: it keeps its books", f
     put("/a/One.epub", "/b/Two.epub")
     ReadCollection.coll["to read"] = collection("/a/One.epub")
     local g = BookGroups.create("To read")
-    BookGroups.setFollow(g.id, { kind = "collection", name = "to read" })
+    BookGroups.addSource(g.id, { kind = "collection", name = "to read" })
     GroupSync.look(g.id, host)
     ReadCollection.coll = { ["next up"] = collection("/a/One.epub", "/b/Two.epub") }
     eq(BookGroups.collectionRenamed("to read", "next up"), 1)
     eq(#GroupSync.look(g.id, host), 1)
     ReadCollection.coll = {}
-    local joined, state = GroupSync.look(g.id, host)
-    eq(#joined, 0); eq(state, "away"); eq(booksOf(g.id), "One Two")
+    eq(#GroupSync.look(g.id, host), 0); eq(stateOf(g.id), "away"); eq(booksOf(g.id), "One Two")
 end)
 
 print("")
@@ -474,7 +478,7 @@ test("renamed in KOReader: the members, the lists and the followed path go along
     put("/lib/Epic/Vol 1.epub", "/lib/Epic/Vol 2.epub", "/lib/Epic/Vol 3.epub", "/lib/Epic/Vol 4.epub")
     BookGroups.updateForFolderMove("/lib/saga", "/lib/Epic")
     local follow = BookGroups.followOf(id)
-    eq(follow.path, "/lib/Epic")
+    eq(follow.sources[1].path, "/lib/Epic")
     ok(follow.out["/lib/Epic/Vol 4.epub"], "what was taken out stays out under its new path")
     ok(follow.new["/lib/Epic/Vol 3.epub"])
     eq(#GroupSync.look(id, host), 0, "nothing joins a second time")
@@ -484,10 +488,10 @@ end)
 test("... also with no member left in it, and when a folder above it is renamed", function()
     mkdir("/lib/saga")
     local g = BookGroups.create("Empty")
-    BookGroups.setFollow(g.id, { kind = "folder", path = "/lib/saga", subfolders = true })
+    BookGroups.addSource(g.id, SAGA)
     saves = 0
     BookGroups.updateForFolderMove("/lib", "/library")
-    eq(BookGroups.followOf(g.id).path, "/library/saga")
+    eq(sourceOf(g.id).path, "/library/saga")
     eq(saves, 1, "and that is written")
 end)
 
@@ -506,7 +510,7 @@ test("a book moved out of the folder in KOReader: it stays, and counts as gone f
     put("/read/Vol 1.epub")
     BookGroups.updateForMove("/lib/saga/Vol 1.epub", "/read/Vol 1.epub")
     GroupSync.look(id, host)
-    eq(table.concat(BookGroups.goneFromSource(BookGroups.byId(id)), " "), "/read/Vol 1.epub")
+    eq(goneOf(id), "/read/Vol 1.epub")
 end)
 
 test("one folder under two names (Android): no book twice", function()
@@ -514,12 +518,152 @@ test("one folder under two names (Android): no book twice", function()
     put("/storage/emulated/0/Books/Vol 1.epub", "/storage/emulated/0/Books/Vol 2.epub")
     local g = BookGroups.create("Saga")
     BookGroups.addBook(g.id, "/sdcard/Books/Vol 1.epub")
-    BookGroups.setFollow(g.id, { kind = "folder", path = "/sdcard/Books/", subfolders = true })
-    eq(BookGroups.followOf(g.id).path, "/storage/emulated/0/Books", "kept as the file system spells it")
+    BookGroups.addSource(g.id, { kind = "folder", path = "/sdcard/Books/", subfolders = true })
+    eq(sourceOf(g.id).path, "/storage/emulated/0/Books", "kept as the file system spells it")
     eq(BookGroups.followOf(g.id).own, nil, "the member lies in it under its other name")
     eq(#GroupSync.look(g.id, host), 1)
     eq(booksOf(g.id), "Vol 1 Vol 2")
     eq(#BookGroups.followersOf("/sdcard/Books"), 1)
+end)
+
+print("")
+print("  [several things at once (B1200)]")
+
+-- "Saga" keeps in sync with /lib/saga and the collection "to read", which holds
+-- one book of the folder and one of its own
+local COLL = { kind = "collection", name = "to read" }
+local function sagaAndList()
+    local id = saga()
+    put("/a/One.epub")
+    ReadCollection.coll["to read"] = collection("/a/One.epub", "/lib/saga/Vol 2.epub")
+    BookGroups.addSource(id, COLL)
+    GroupSync.look(id, host)
+    BookGroups.takeNew(id)
+    saves, walks, notified = 0, 0, {}
+    return id
+end
+
+test("a group of the days when it could follow one thing: a list of one, everything else as it was", function()
+    put("/lib/saga/Vol 1.epub")
+    mem.book_groups = { version = 1, next_id = 4, groups = {
+        { id = "g1", name = "Folder", books = { "/lib/saga/Vol 1.epub", "/other/Mine.epub" }, follow = { kind = "folder",
+            path = "/lib/saga", subfolders = true, own = { ["/other/Mine.epub"] = true }, out = { ["/lib/saga/x.epub"] = true }, settings = false } },
+        { id = "g2", name = "Author", books = {}, follow = { kind = "data", field = "authors", value = "Ann Lee", name = "to read" } },
+        { id = "g3", name = "None", books = {} },
+    } }
+    local follow = BookGroups.followOf("g1")
+    eq(#follow.sources, 1); eq(follow.kind, nil); eq(follow.path, nil); eq(follow.subfolders, nil)
+    eq(follow.sources[1].kind, "folder"); eq(follow.sources[1].path, "/lib/saga"); eq(follow.sources[1].subfolders, true)
+    ok(follow.own["/other/Mine.epub"]); ok(follow.out["/lib/saga/x.epub"]); eq(follow.settings, false)
+    eq(sourceOf("g2").field, "authors"); eq(sourceOf("g2").value, "Ann Lee"); eq(sourceOf("g2").name, "to read")
+    eq(BookGroups.followOf("g3"), nil); eq(#BookGroups.sourcesOf(BookGroups.byId("g3")), 0)
+    eq(saves, 0, "read, not written")
+    put("/lib/saga/Vol 2.epub")
+    eq(#GroupSync.look("g1", host), 1)
+    eq(mem.book_groups.groups[1].follow.sources[1].path, "/lib/saga", "the next write keeps it so")
+end)
+
+test("what is new in any of them joins; a book taken out stays out, whichever holds it", function()
+    local id = sagaAndList()
+    eq(booksOf(id), "Vol 1 Vol 2 One")
+    BookGroups.removeBook(id, "/lib/saga/Vol 2.epub")
+    put("/lib/saga/Vol 3.epub", "/a/Two.epub")
+    ReadCollection.coll["to read"] = collection("/a/One.epub", "/lib/saga/Vol 2.epub", "/a/Two.epub")
+    eq(table.concat(GroupSync.look(id, host), " "), "/lib/saga/Vol 3.epub /a/Two.epub")
+    eq(booksOf(id), "Vol 1 One Vol 3 Two")
+    -- gone from the folder, and still in the collection: it goes on staying out
+    files["/lib/saga/Vol 2.epub"] = nil
+    GroupSync.look(id, host)
+    ok(BookGroups.followOf(id).out["/lib/saga/Vol 2.epub"])
+    -- gone from both: when it comes back it is new
+    ReadCollection.coll["to read"] = collection("/a/One.epub", "/a/Two.epub")
+    GroupSync.look(id, host)
+    eq(BookGroups.followOf(id).out, nil)
+end)
+
+test("a book is gone when none of them has it any more, and one that cannot be read says nothing", function()
+    local id = sagaAndList()
+    ReadCollection.coll["to read"] = collection("/lib/saga/Vol 2.epub")
+    GroupSync.look(id, host)
+    eq(goneOf(id), "/a/One.epub")
+    ReadCollection.coll = {}
+    GroupSync.look(id, host)
+    eq(goneOf(id), "", "the collection is not there: whether it had that book cannot be told")
+    ReadCollection.coll["to read"] = collection("/lib/saga/Vol 2.epub")
+    files["/lib/saga/Vol 1.epub"] = nil
+    GroupSync.look(id, host)
+    eq(goneOf(id), "/lib/saga/Vol 1.epub /a/One.epub")
+    -- the folder's card is out: its deleted-looking books are not gone, the collection's own is
+    files, dirs = {}, {}
+    put("/a/One.epub")
+    GroupSync.look(id, host)
+    eq(goneOf(id), "/a/One.epub"); eq(GroupSync.awayCount(BookGroups.byId(id)), 1)
+end)
+
+test("one of them stopped: its books stay as the reader's own, what the other holds stays the other's", function()
+    local id = sagaAndList()
+    BookGroups.removeBook(id, "/lib/saga/Vol 1.epub")
+    BookGroups.addBook(id, "/lib/saga/Vol 1.epub")
+    BookGroups.removeBook(id, "/a/One.epub")
+    ok(BookGroups.dropSource(id, COLL))
+    eq(booksOf(id), "Vol 2 Vol 1"); eq(BookGroups.followOf(id).own, nil)
+    eq(BookGroups.followOf(id).out, nil, "nothing can bring that book any more")
+    BookGroups.addBook(id, "/a/One.epub")
+    BookGroups.addSource(id, COLL)
+    eq(BookGroups.followOf(id).own, nil, "the collection holds it")
+    ok(BookGroups.dropSource(id, SAGA))
+    eq(BookGroups.followOf(id).own["/lib/saga/Vol 1.epub"], true)
+    eq(BookGroups.followOf(id).own["/lib/saga/Vol 2.epub"], nil, "it is in the collection too")
+    ok(BookGroups.dropSource(id, COLL))
+    eq(BookGroups.followOf(id), nil); eq(BookGroups.dropSource(id, COLL), false)
+    eq(booksOf(id), "Vol 2 Vol 1 One")
+end)
+
+test("the same one again is one, as asked for last; another place to look replaces the one it was", function()
+    local id = saga()
+    BookGroups.addSource(id, SAGA_ALONE)
+    eq(#BookGroups.followOf(id).sources, 1); eq(sourceOf(id).subfolders, nil)
+    ok(BookGroups.hasSource(id, SAGA)); eq(BookGroups.hasSource(id, COLL), nil)
+    BookGroups.addSource(id, { kind = "data", field = "series", value = "The Sea", path = "/lib" })
+    BookGroups.addSource(id, { kind = "data", field = "series", value = "the  sea", name = "to read" })
+    eq(#BookGroups.followOf(id).sources, 3)
+    BookGroups.changeSource(id, sourceOf(id, 3), { kind = "data", field = "series", value = "The Sea", path = "/lib" })
+    eq(#BookGroups.followOf(id).sources, 2, "looked for there already"); eq(sourceOf(id, 2).path, "/lib")
+    eq(BookGroups.addSource(id, { kind = "collection" }), nil, "it names nothing")
+    eq(#BookGroups.followersOf("/lib/saga"), 1); eq(#BookGroups.followersOf("/lib"), 0)
+end)
+
+test("which books came from them, only where the group has some of each kind", function()
+    local id = saga()
+    eq(BookGroups.fromSources(BookGroups.byId(id)), nil, "all of them")
+    put("/other/Mine.epub", "/lib/saga/Vol 3.epub")
+    BookGroups.addBook(id, "/other/Mine.epub")
+    local came = BookGroups.fromSources(BookGroups.byId(id))
+    eq(came["/lib/saga/Vol 1.epub"], true); eq(came["/other/Mine.epub"], nil)
+    -- added by hand, and there in the folder: it is the folder's
+    BookGroups.addBook(id, "/lib/saga/Vol 3.epub")
+    eq(BookGroups.fromSources(BookGroups.byId(id))["/lib/saga/Vol 3.epub"], true)
+    -- the reader's own, put into the folder's collection later: from then on it is the source's
+    ReadCollection.coll["to read"] = collection("/other/Mine.epub")
+    BookGroups.addSource(id, COLL)
+    eq(BookGroups.fromSources(BookGroups.byId(id)), nil)
+    local g = BookGroups.create("By hand")
+    BookGroups.addBook(g.id, "/other/Mine.epub")
+    eq(BookGroups.fromSources(g), nil)
+end)
+
+test("their names: one, two, and how many more", function()
+    local id = saga()
+    eq(GroupsUI.syncRowLabel(id), "In sync with: saga…")
+    BookGroups.addSource(id, { kind = "data", field = "authors", value = "Ann Lee", path = "/lib" })
+    eq(GroupsUI.syncRowLabel(id), "In sync with: saga, Ann Lee…")
+    for _idx, word in ipairs({ "sea", "islands", "salt" }) do
+        BookGroups.addSource(id, { kind = "data", field = "keywords", value = word, path = "/lib" })
+    end
+    eq(GroupsUI.syncRowLabel(id), "In sync with: saga, Ann Lee + 3 more…")
+    local labels = {}
+    for i, source in ipairs(BookGroups.followOf(id).sources) do labels[i] = GroupSync.listLabel(source) end
+    eq(table.concat(labels, " | ", 1, 3), "Folder: saga | Author: Ann Lee | Keyword: sea")
 end)
 
 print("")
@@ -649,15 +793,28 @@ test("both ticks as they come: the subfolders' books too, and the group follows"
     GroupsUI.newGroupFromFolderFlow(OPTS)
     pickFolder("/lib/saga")
     local dialog = ui:top()
-    ok(dialog.description:find("2 book(s) in the folder and 1 in its subfolders", 1, true), dialog.description)
+    eq(dialog.description, "3 book(s) from the folder will be added, in filename order.")
     eq(ui:ticks()["Subfolders too"], true); eq(ui:ticks()[SYNC_FOLDER], true)
     eq(dialog.input, "saga")
     ui:tap("Save")
     ui:tap("Series")
     local g = BookGroups.all()[1]
     eq(booksOf(g.id), "Tales Vol 1 Vol 2")
-    eq(g.follow.path, "/lib/saga"); eq(g.follow.subfolders, true)
+    eq(g.follow.sources[1].path, "/lib/saga"); eq(g.follow.sources[1].subfolders, true)
     eq(g.follow.own, nil); eq(g.follow.new, nil, "the first books are not new")
+end)
+
+test("Subfolders too changes the count above it, and the window is drawn again with it", function()
+    put("/lib/saga/Vol 1.epub", "/lib/saga/Vol 2.epub", "/lib/saga/extras/Tales.epub")
+    GroupsUI.newGroupFromFolder("/lib/saga", OPTS)
+    local dialog, drawn = ui:top(), 0
+    dialog.reinit = function() drawn = drawn + 1 end
+    ui:toggle("Subfolders too")
+    eq(dialog.description, "2 book(s) from the folder will be added, in filename order."); eq(drawn, 1)
+    ui:toggle(SYNC_FOLDER)
+    eq(drawn, 1, "that one says nothing about the count")
+    ui:toggle("Subfolders too")
+    eq(dialog.description, "3 book(s) from the folder will be added, in filename order."); eq(drawn, 2)
 end)
 
 test("without the subfolders: only the folder's own, now and later", function()
@@ -666,7 +823,7 @@ test("without the subfolders: only the folder's own, now and later", function()
     ui:toggle("Subfolders too")
     ui:tap("Save"); ui:tap("Series")
     local g = BookGroups.all()[1]
-    eq(booksOf(g.id), "Vol 1"); eq(g.follow.subfolders, nil)
+    eq(booksOf(g.id), "Vol 1"); eq(g.follow.sources[1].subfolders, nil)
     put("/lib/saga/Vol 2.epub", "/lib/saga/extras/More.epub")
     eq(#GroupSync.look(g.id, host), 1)
 end)
@@ -677,7 +834,7 @@ test("no subfolders with books: one tick, and later ones count", function()
     eq(ui:ticks()["Subfolders too"], nil)
     ok(ui:top().description:find("1 book(s) from the folder will be added", 1, true), ui:top().description)
     ui:tap("Save"); ui:tap("Series")
-    eq(BookGroups.all()[1].follow.subfolders, true)
+    eq(BookGroups.all()[1].follow.sources[1].subfolders, true)
 end)
 
 test("the sync tick taken out: a list of today's books, as before", function()
@@ -704,7 +861,7 @@ test("from a collection: its order, and the group follows it", function()
     eq(ui:ticks()[SYNC_COLL], true)
     ui:tap("Save"); ui:tap("Plain")
     local g = BookGroups.all()[1]
-    eq(booksOf(g.id), "Two One"); eq(g.follow.kind, "collection"); eq(g.follow.name, "to read")
+    eq(booksOf(g.id), "Two One"); eq(g.follow.sources[1].kind, "collection"); eq(g.follow.sources[1].name, "to read")
 end)
 
 test("a folder added to an empty group: ticked; to one with books: not", function()
@@ -714,11 +871,14 @@ test("a folder added to an empty group: ticked; to one with books: not", functio
     pickFolder("/lib/saga")
     eq(ui:ticks()[SYNC_FOLDER], true)
     ui:tap("Add all (2)")
-    eq(BookGroups.followOf(g.id).path, "/lib/saga")
-    -- it follows something: the question has no tick any more
+    eq(sourceOf(g.id).path, "/lib/saga")
+    -- one more: the group has books now, so the tick waits for the reader
     GroupsUI.addFolderFlow(g.id, OPTS)
     pickFolder("/other")
-    eq(next(ui:ticks()), nil)
+    eq(ui:ticks()[SYNC_FOLDER], false)
+    ui:toggle(SYNC_FOLDER)
+    ui:tap("Add all (1)")
+    eq(#BookGroups.followOf(g.id).sources, 2); eq(sourceOf(g.id, 2).path, "/other")
     local g2 = BookGroups.create("Mine")
     BookGroups.addBook(g2.id, "/other/Mine.epub")
     GroupsUI.addFolderFlow(g2.id, OPTS)
@@ -745,21 +905,65 @@ test("Choose which… with the tick: the ones left out stay out, later ones join
 end)
 
 print("")
-print("  [the popup]")
+print("  [what a group keeps in sync with: the list, one of them, the question]")
 
-test("a group that follows nothing: pick a folder, see what joins, keep in sync", function()
+local HEAD = "Saga\nNew books of these join the group by themselves. A book you take out stays out."
+local function buttons() return table.concat(ui:texts(), " | ") end
+-- (the windows lie over the group's hub)
+local function openHub(id) GroupsUI.showGroup(id, { plugin = plugin, front = true }) end
+
+test("a group that follows nothing: pick a folder, see what joins, all of them with one tap", function()
     put("/lib/saga/Vol 1.epub", "/lib/saga/Vol 2.epub", "/lib/saga/extras/Tales.epub", "/other/Mine.epub")
     local g = BookGroups.create("Saga")
     BookGroups.addBook(g.id, "/lib/saga/Vol 1.epub")
+    BookGroups.addBook(g.id, "/other/Mine.epub")
     eq(GroupsUI.syncRowLabel(g.id), "Keep in sync…")
     GroupsUI.showSyncDialog(g.id, OPTS)
     ui:tap("Choose a folder…")
     pickFolder("/lib/saga")
-    ok(ui:top().title:find("1 book(s) in it and 1 in its subfolders are not in this group yet", 1, true), ui:top().title)
+    eq(ui:top().title, 'Add 2 book(s) from "saga" to this group, in filename order?\n1 more of its books are in the group already.')
+    eq(ui:ticks()["Subfolders too"], true); eq(ui:ticks()[SYNC_FOLDER], true, "that is what the reader came for")
+    ui:tap("Add all (2)")
+    eq(booksOf(g.id), "Vol 1 Mine Tales Vol 2")
+    eq(GroupsUI.syncRowLabel(g.id), "In sync with: saga…"); eq(sourceOf(g.id).subfolders, true)
+    eq(BookGroups.followOf(g.id).own["/other/Mine.epub"], true); eq(BookGroups.followOf(g.id).own["/lib/saga/Vol 1.epub"], nil)
+    eq(BookGroups.newCount(BookGroups.byId(g.id)), 0, "the reader put them in")
+    ok(notices():find("Added 2 book(s).", 1, true), notices())
+    eq(GroupPage._ctx.group_id, g.id, "and the hub is up")
+end)
+
+test("all of its books are in the group already: only whether to keep in sync is asked", function()
+    put("/lib/saga/Vol 1.epub")
+    local g = BookGroups.create("Saga")
+    BookGroups.addBook(g.id, "/lib/saga/Vol 1.epub")
+    GroupsUI.addFolderFlow(g.id, OPTS)
+    pickFolder("/lib/saga")
+    eq(ui:top().title, 'Keep this group in sync with the folder "saga"?\nAll its books are in this group already.')
+    eq(next(ui:ticks()), nil); eq(buttons(), "Keep in sync | Cancel")
     ui:tap("Keep in sync")
-    eq(booksOf(g.id), "Vol 1 Tales Vol 2")
-    eq(GroupsUI.syncRowLabel(g.id), "In sync with: saga…")
-    ok(notices():find("2 new books joined", 1, true), notices())
+    eq(sourceOf(g.id).path, "/lib/saga"); eq(BookGroups.followOf(g.id).own, nil)
+    -- and once more: nothing to do
+    GroupsUI.addFolderFlow(g.id, OPTS)
+    pickFolder("/lib/saga")
+    eq(ui:top().title, 'In sync with the folder "saga"\nAll its books are in this group already.')
+    eq(buttons(), "Close")
+end)
+
+test("a folder without books is followed only when that is what the reader came for", function()
+    local g = BookGroups.create("Saga")
+    openHub(g.id)
+    mkdir("/lib/new")
+    GroupsUI.addFolderFlow(g.id, OPTS)
+    pickFolder("/lib/new")
+    eq(ui:top().text, "No books found in:\n/lib/new"); eq(BookGroups.followOf(g.id), nil)
+    UIManager:close(ui:top())
+    GroupsUI.showSyncDialog(g.id, OPTS)
+    ui:tap("Choose a folder…")
+    pickFolder("/lib/new")
+    eq(ui:top().title, 'Keep this group in sync with the folder "new"?\nThere are no books in it yet. They join as they come.')
+    ui:tap("Keep in sync")
+    put("/lib/new/First.epub")
+    eq(#GroupSync.look(g.id, host), 1)
 end)
 
 test("Cancel in the chooser and in the question comes back to the popup, with nothing changed", function()
@@ -775,30 +979,109 @@ test("Cancel in the chooser and in the question comes back to the popup, with no
     pickFolder("/lib/saga")
     ui:tap("Cancel")
     ok(ui:has("Choose a folder…"))
-    eq(BookGroups.followOf(g.id), nil)
+    eq(BookGroups.followOf(g.id), nil); eq(#BookGroups.byId(g.id).books, 0)
 end)
 
-test("what it shows and changes while the group follows a folder", function()
+test("the count in the question goes by Subfolders too, and both ticks are kept with it", function()
+    put("/lib/saga/Vol 1.epub", "/lib/saga/Vol 2.epub", "/lib/saga/extras/Tales.epub", "/other/Mine.epub")
+    local g = BookGroups.create("Saga")
+    BookGroups.addBook(g.id, "/other/Mine.epub")
+    GroupsUI.addFolderFlow(g.id, OPTS)
+    pickFolder("/lib/saga")
+    ok(ui:has("Add all (3)")); eq(ui:ticks()[SYNC_FOLDER], false)
+    ui:toggle(SYNC_FOLDER)
+    ui:toggle("Subfolders too")
+    eq(ui:top().title, 'Add 2 book(s) from "saga" to this group, in filename order?')
+    ok(ui:has("Add all (2)")); eq(ui:ticks()["Subfolders too"], false); eq(ui:ticks()[SYNC_FOLDER], true)
+    ui:tap("Add all (2)")
+    eq(booksOf(g.id), "Mine Vol 1 Vol 2"); eq(sourceOf(g.id).subfolders, nil)
+    eq(BookGroups.followOf(g.id).out, nil, "the subfolders' books were not left out: they do not count")
+end)
+
+test("several: one row each, its own window behind it; stopping one leaves the others", function()
+    local id = saga()
+    put("/a/One.epub")
+    ReadCollection.coll["to read"] = collection("/a/One.epub")
+    openHub(id)
+    GroupsUI.showSyncDialog(id, OPTS)
+    eq(ui:top().title, HEAD); eq(buttons(), "Folder: saga… | Add a source… | Done")
+    ui:tap("Add a source…")
+    ui:tap("Choose a collection…")
+    ui:tap("to read (1)")
+    eq(ui:top().title, 'Add 1 book(s) from the collection "to read" to this group, in the collection\'s order?')
+    eq(ui:ticks()[SYNC_COLL], true)
+    ui:tap("Add all (1)")
+    eq(buttons(), "Folder: saga… | Collection: to read… | Add a source… | Done", "back in the list")
+    eq(booksOf(id), "Vol 1 Vol 2 One")
+    ui:tap("Collection: to read…")
+    eq(ui:top().title, 'In sync with the collection "to read"\nNew books in it join at the end of the list. '
+        .. "A book you take out of the group stays out.")
+    eq(buttons(), "Stop keeping in sync | Done")
+    ui:tap("Done")
+    ui:tap("Collection: to read…")
+    ui:tap("Stop keeping in sync")
+    eq(buttons(), "Folder: saga… | Add a source… | Done")
+    eq(booksOf(id), "Vol 1 Vol 2 One"); eq(BookGroups.followOf(id).own["/a/One.epub"], true)
+    -- the way back out of the choice, too
+    ui:tap("Add a source…"); ui:tap("Cancel")
+    eq(buttons(), "Folder: saga… | Add a source… | Done")
+    ui:tap("Folder: saga…")
+    ui:tap("Stop keeping in sync")
+    eq(BookGroups.followOf(id), nil); eq(booksOf(id), "Vol 1 Vol 2 One")
+    for _idx, w in ipairs(ui.stack) do ok(w._widget ~= "ui/widget/buttondialog", "nothing is left to list: the hub") end
+end)
+
+test("some of a collection and not in sync, beside a folder that is", function()
+    local id = saga()
+    put("/b/One.epub", "/b/Two.epub", "/b/Three.epub")
+    ReadCollection.coll["to read"] = collection("/b/One.epub", "/b/Two.epub", "/lib/saga/Vol 1.epub")
+    GroupsUI.addCollectionFlow(id, OPTS)
+    ui:tap("to read (3)")
+    ok(ui:top().title:find("1 more of its books are in the group already.", 1, true), ui:top().title)
+    eq(ui:ticks()[SYNC_COLL], false, "the group has books: not ticked by itself")
+    local real_show, picked = BookPicker.show, nil
+    BookPicker.show = function(_self, o) picked = o end
+    ui:tap("Choose which…")
+    BookPicker.show = real_show
+    eq(table.concat(picked.books.paths, " "), "/b/One.epub /b/Two.epub", "only what is not in the group yet")
+    eq(picked.books.label, "to read"); ok(picked.select_all); ok(picked.fixed_source)
+    picked.on_confirm({ ["/b/Two.epub"] = true })
+    eq(booksOf(id), "Vol 1 Vol 2 Two"); eq(#BookGroups.followOf(id).sources, 1)
+    eq(BookGroups.followOf(id).own["/b/Two.epub"], true); eq(BookGroups.followOf(id).out, nil)
+    ReadCollection.coll["to read"] = collection("/b/One.epub", "/b/Two.epub", "/b/Three.epub")
+    eq(#GroupSync.look(id, host), 0)
+end)
+
+test("what counts for all of them: the group's settings, what is gone, what was taken out", function()
     local id = saga()
     BookGroups.setSetting(id, BS.KEY_DOMAIN, "history")
     put("/lib/saga/extras/Tales.epub")
     BookGroups.removeBook(id, "/lib/saga/Vol 2.epub")
+    openHub(id)
     GroupsUI.showSyncDialog(id, OPTS)
-    ok(ui:top().title:find('In sync with the folder "saga"', 1, true), ui:top().title)
+    eq(ui:top().title, HEAD)
     ui:tap("New books take the group's settings: On")
-    eq(BookGroups.followOf(id).settings, false)
+    eq(BookGroups.followOf(id).settings, false); eq(ui:top().title, HEAD)
     ui:tap("New books take the group's settings: Off")
     eq(BookGroups.followOf(id).settings, nil)
     ui:tap("Bring back the 1 book(s) you took out")
     eq(booksOf(id), "Vol 1 Tales Vol 2")
+    ui:tap("Folder: saga…")
     ui:tap("Subfolders too: On")
-    eq(BookGroups.followOf(id).subfolders, nil)
-    ok(ui:has("Take out the 1 book(s) that are gone…"), table.concat(ui:texts(), " | "))
+    eq(sourceOf(id).subfolders, nil); ok(ui:has("Subfolders too: Off"), buttons())
+    ui:tap("Done")
     ui:tap("Take out the 1 book(s) that are gone…")
+    ok(ui:top().text:find('that are no longer in "saga" out of this group?', 1, true), ui:top().text)
+    ui:tap("Cancel")
+    BookGroups.addSource(id, { kind = "folder", path = "/more" })
+    ui:tap("Take out the 1 book(s) that are gone…")
+    UIManager:close(ui:top())
+    GroupsUI.showSyncDialog(id, OPTS)
+    ui:tap("Take out the 1 book(s) that are gone…")
+    ok(ui:top().text:find("that are in none of these any more out of this group?", 1, true), ui:top().text)
     ui:tap("Take out")
     eq(booksOf(id), "Vol 1 Vol 2")
-    ui:tap("Stop keeping in sync")
-    eq(BookGroups.followOf(id), nil); eq(booksOf(id), "Vol 1 Vol 2")
+    eq(buttons(), "Folder: saga… | Folder: more (not there now)… | Add a source… | New books take the group's settings: On | Done")
 end)
 
 test("a folder renamed on a computer, picked again: the books keep their places, none twice", function()
@@ -816,7 +1099,9 @@ test("a folder renamed on a computer, picked again: the books keep their places,
         return BookGroups.updateForFolderMove(old, new), false
     end }
     GroupsUI.showSyncDialog(id, OPTS)
+    ui:tap("Folder: saga (not there now)…")
     ok(ui:top().title:find('The folder "saga" is not there now', 1, true), ui:top().title)
+    eq(buttons(), "Another folder… | Stop keeping in sync | Done")
     ui:tap("Another folder…")
     pickFolder("/lib/Epic")
     ok(ui:top().title:find("3 of the 3 books from \"saga\" are in this folder under the same names", 1, true),
@@ -825,19 +1110,29 @@ test("a folder renamed on a computer, picked again: the books keep their places,
     package.loaded["koassistant.storage.storage_registry"] = had
     eq(followed, "/lib/saga > /lib/Epic")
     eq(booksOf(id), "Vol 1 Vol 3 Vol 2 Vol 4")
-    eq(BookGroups.followOf(id).path, "/lib/Epic")
+    eq(sourceOf(id).path, "/lib/Epic"); eq(#BookGroups.followOf(id).sources, 1)
+    eq(buttons(), "Folder: Epic… | Add a source… | Done")
 end)
 
-test("a folder that is only away is not offered as another place for nothing", function()
+test("another folder in place of one that is gone: said what joins, and the group keeps what was set for it", function()
     local id = saga()
+    BookGroups.setFollowSettings(id, false)
+    openHub(id)
     files, dirs = {}, {}
-    put("/lib/Unrelated/Else.epub")
+    put("/lib/Unrelated/Else.epub", "/lib/Unrelated/More.epub")
     GroupsUI.showSyncDialog(id, OPTS)
+    ui:tap("Folder: saga (not there now)…")
     ui:tap("Another folder…")
     pickFolder("/lib/Unrelated")
-    ok(ui:top().title:find('Keep this group in sync with the folder "Unrelated"?', 1, true), ui:top().title)
+    eq(ui:top().title, 'Add 2 book(s) from "Unrelated" to this group, in filename order?')
     ui:tap("Cancel")
-    eq(BookGroups.followOf(id).path, "/lib/saga")
+    ok(ui:has("Another folder…"), buttons()); eq(sourceOf(id).path, "/lib/saga")
+    ui:tap("Another folder…")
+    pickFolder("/lib/Unrelated")
+    ui:tap("Add all (2)")
+    eq(#BookGroups.followOf(id).sources, 1); eq(sourceOf(id).path, "/lib/Unrelated")
+    eq(BookGroups.followOf(id).settings, false); eq(booksOf(id), "Vol 1 Vol 2 Else More")
+    ok(ui:has("Folder: Unrelated…"), buttons())
 end)
 
 print("")
@@ -890,7 +1185,40 @@ test("a book that is elsewhere now says so; a deleted one is missing; a card tha
     put("/read/Vol 1.epub")
     GroupsUI.showGroup(id, { plugin = plugin, front = true })
     eq(rowOf(GroupPage._menu, "In sync with").mandatory, "not there now")
-    eq(rowOf(GroupPage._menu, "Vol 1").mandatory, nil)
+    eq(rowOf(GroupPage._menu, "Vol 1").mandatory, "not in the folder", "it lies elsewhere, whatever the folder holds")
+    eq(rowOf(GroupPage._menu, "2. Vol 2 (missing)").mandatory, nil)
+    eq(goneOf(id), "/read/Vol 1.epub")
+end)
+
+test("where some books came from it and some were added by hand, the first carry its sign", function()
+    local SIGN = require("koassistant.core.constants").SIGNS.follows
+    local id = saga()
+    GroupsUI.showGroup(id, { plugin = plugin, front = true })
+    eq(rowOf(GroupPage._menu, "Vol 1").mandatory, nil, "one kind alone: nothing to tell apart")
+    for _idx, it in ipairs(GroupPage._menu.item_table) do ok(not it.text:find("added by hand", 1, true), it.text) end
+    put("/other/Mine.epub", "/lib/saga/Vol 3.epub")
+    BookGroups.addBook(id, "/other/Mine.epub")
+    GroupsUI.showGroup(id, { plugin = plugin, front = true })
+    ok(rowOf(GroupPage._menu, SIGN .. " In sync. Books without it were added by hand.").dim)
+    eq(rowOf(GroupPage._menu, "Vol 1").mandatory, SIGN); eq(rowOf(GroupPage._menu, "Mine").mandatory, nil)
+    files["/lib/saga/Vol 2.epub"] = nil
+    put("/read/Vol 2.epub")
+    BookGroups.updateForMove("/lib/saga/Vol 2.epub", "/read/Vol 2.epub")
+    runLater()
+    painted(GroupPage._menu)
+    eq(rowOf(GroupPage._menu, "Vol 3").mandatory, "new  " .. SIGN)
+    eq(rowOf(GroupPage._menu, "Vol 2").mandatory, "not in the folder", "it is in sync with nothing any more")
+end)
+
+test("several: the row names them, and says how many are not there; a book is marked for all of them", function()
+    local id = sagaAndList()
+    ReadCollection.coll["to read"] = collection("/lib/saga/Vol 2.epub")
+    GroupsUI.showGroup(id, { plugin = plugin, front = true })
+    ok(rowOf(GroupPage._menu, "In sync with: saga, to read…"))
+    eq(rowOf(GroupPage._menu, "One").mandatory, "no longer in sync")
+    files["/lib/saga/Vol 1.epub"], files["/lib/saga/Vol 2.epub"], dirs["/lib/saga"] = nil, nil, nil
+    GroupsUI.showGroup(id, { plugin = plugin, front = true })
+    eq(rowOf(GroupPage._menu, "In sync with").mandatory, "1 not there now")
 end)
 
 test("a group that follows nothing reads no folder and has no row, only the ☰ entry", function()
@@ -939,7 +1267,8 @@ test("a folder's long press: a new group from it, then that group's hub; a choic
     GroupsUI.openFolder("/lib/saga", { plugin = plugin })
     eq(GroupPage._menu.title, "saga")
     local g2 = BookGroups.create("Another")
-    BookGroups.setFollow(g2.id, { kind = "folder", path = "/lib/saga" })
+    BookGroups.addSource(g2.id, COLL)
+    BookGroups.addSource(g2.id, SAGA_ALONE)
     GroupsUI.openFolder("/lib/saga", { plugin = plugin })
     eq(ui:top().title, "Which group?")
 end)
@@ -988,7 +1317,7 @@ local DATA = { plugin = plugin, ui = reader }
 local function longSea()
     library()
     local g = BookGroups.create("The Long Sea")
-    BookGroups.setFollow(g.id, { kind = "data", field = "series", value = "The Long Sea", path = "/lib" })
+    BookGroups.addSource(g.id, { kind = "data", field = "series", value = "The Long Sea", path = "/lib" })
     GroupSync.lookAt(g.id, DATA, {}, function() end)
     runLater()
     BookGroups.takeNew(g.id)
@@ -1023,8 +1352,9 @@ test("a series picked from the list: its volumes by their numbers, a Series unas
     ui:tap("Save")
     local g = BookGroups.all()[1]
     eq(booksOf(g.id), "Foam Salt"); eq(BookGroups.kindOf(g), BookGroups.KIND_SERIES)
-    eq(g.follow.kind, "data"); eq(g.follow.field, "series"); eq(g.follow.value, "The Long Sea")
-    eq(g.follow.path, "/lib"); eq(g.follow.own, nil)
+    local source = g.follow.sources[1]
+    eq(source.kind, "data"); eq(source.field, "series"); eq(source.value, "The Long Sea")
+    eq(source.path, "/lib"); eq(g.follow.own, nil)
     eq(notices(), "Added 2 book(s), in the order of their numbers.")
     eq(GroupPage._values_menu, nil); eq(#ui.stack, 2, "the hub and the notice")
     eq(GroupPage._menu.title, "The Long Sea")
@@ -1144,7 +1474,7 @@ test("another place to look in: a folder, a collection, remembered for the next 
     pickValue("Series…", "The Long Sea")
     ui:tap("Save")
     local g = BookGroups.all()[1]
-    eq(booksOf(g.id), "Salt"); eq(g.follow.name, "to read"); eq(g.follow.path, nil)
+    eq(booksOf(g.id), "Salt"); eq(g.follow.sources[1].name, "to read"); eq(g.follow.sources[1].path, nil)
     GroupPage.close({ silent = true })
     ui.stack = {}
     GroupsUI.newGroupFromDetailsFlow(DATA)
@@ -1175,7 +1505,10 @@ test("the open book's own series: one row, its books found, the book itself wher
     -- a group goes by it now: no second suggestion, whatever the group is called
     BookGroups.rename(g.id, "Renamed")
     eq(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA), nil)
-    BookGroups.setFollow(g.id, nil)
+    -- (among other things too)
+    BookGroups.addSource(g.id, COLL)
+    eq(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA), nil)
+    BookGroups.dropSource(g.id, sourceOf(g.id))
     ok(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA))
     BookGroups.rename(g.id, "the long  sea")
     eq(GroupsUI.seriesRowFor("/cards/Tide.epub", DATA), nil)
@@ -1205,12 +1538,13 @@ test("a book that no longer names it says so in the hub; an unread one and one o
     says["/lib/a/Salt.epub"] = { series = "Something else" }
     BookDetails.forget("/lib/a/Salt.epub")
     GroupsUI.showGroup(id, { plugin = plugin, ui = reader, front = true })
-    eq(rowOf(GroupPage._menu, "Salt").mandatory, nil, "it changed and was not read yet")
+    local SIGN = require("koassistant.core.constants").SIGNS.follows
+    eq(rowOf(GroupPage._menu, "Salt").mandatory, SIGN, "it changed and was not read yet")
     runLater()
     painted(GroupPage._menu)
     eq(rowOf(GroupPage._menu, "Salt").mandatory, "not in the series")
     eq(rowOf(GroupPage._menu, "Mine").mandatory, nil)
-    eq(rowOf(GroupPage._menu, "Foam").mandatory, nil)
+    eq(rowOf(GroupPage._menu, "Foam").mandatory, SIGN)
     files, dirs = {}, {}
     GroupsUI.showGroup(id, { plugin = plugin, ui = reader, front = true })
     runLater()
@@ -1241,13 +1575,14 @@ test("a book that is opened joins alone, at its place, with no folder read; anot
     eq(notices(), 'This book joined the group "The Long Sea".')
 end)
 
-test("the popup: where it looks, and another place without losing what came from the first", function()
+test("a series' own window: where it looks, and another place without losing what came from the first", function()
     local id = longSea()
     BookGroups.removeBook(id, "/lib/b/Foam.epub")
     GroupsUI.showSyncDialog(id, DATA)
+    ui:tap("Series: The Long Sea…")
     ok(ui:top().title:find('In sync with the series "The Long Sea"\nNew volumes join at the place their number gives them', 1, true),
         ui:top().title)
-    eq(#later, 0, "it opens without a look")
+    eq(#later, 0, "both open without a look")
     ui:tap("Look in: Home folder ▾")
     pickPlace("Another folder…")
     put("/cards/x.epub")
@@ -1256,21 +1591,24 @@ test("the popup: where it looks, and another place without losing what came from
     runLater()
     ok(ui:has("Look in: cards ▾"), table.concat(ui:texts(), " | "))
     eq(booksOf(id), "Salt Brine"); eq(BookGroups.followOf(id).out["/lib/b/Foam.epub"], true)
+    ui:tap("Done")
     ui:tap("Take out the 1 book(s) that are gone…")
     ok(ui:top().text:find('whose metadata no longer names "The Long Sea"', 1, true), ui:top().text)
     ui:tap("Take out")
     eq(booksOf(id), "Brine")
+    ui:tap("Series: The Long Sea…")
     ui:tap("Stop keeping in sync")
     eq(BookGroups.followOf(id), nil)
 end)
 
-test("the popup of a place that is away says which, and reads nothing", function()
+test("the window of a place that is away says which, and reads nothing", function()
     local id = longSea()
     files, dirs = {}, {}
     GroupsUI.showSyncDialog(id, DATA)
+    ui:tap("Series: The Long Sea (not there now)…")
     ok(ui:top().title:find('Its books are looked for in "lib", which is not there now', 1, true), ui:top().title)
     eq(#later, 0)
-    ok(ui:has("Another series, author or keyword…"))
+    ok(ui:has("Look in: lib ▾"), table.concat(ui:texts(), " | "))
 end)
 
 test("a library renamed on a computer: the books keep their places, none twice", function()
@@ -1285,6 +1623,7 @@ test("a library renamed on a computer: the books keep their places, none twice",
         return BookGroups.updateForFolderMove(old, new), false
     end }
     GroupsUI.showSyncDialog(id, DATA)
+    ui:tap("Series: The Long Sea (not there now)…")
     ui:tap("Look in: lib ▾")
     pickPlace("Another folder…")
     pickFolder("/books")
@@ -1292,7 +1631,7 @@ test("a library renamed on a computer: the books keep their places, none twice",
     ui:tap("Yes, the books keep their places")
     runLater()
     package.loaded["koassistant.storage.storage_registry"] = had
-    eq(booksOf(id), "Salt Foam"); eq(BookGroups.followOf(id).path, "/books")
+    eq(booksOf(id), "Salt Foam"); eq(sourceOf(id).path, "/books")
     ok(ui:has("Look in: books ▾"), table.concat(ui:texts(), " | "))
 end)
 
@@ -1304,28 +1643,83 @@ test("a group that is there already: what joins is said first, each volume at it
     GroupsUI.showSyncDialog(g.id, DATA)
     ui:tap("Choose a series, author or keyword…")
     pickValue("Series…", "The Long Sea")
-    ok(ui:top().title:find('Keep this group in sync with the series "The Long Sea"?\n1 book(s) of it are not in this group yet. '
-        .. "They join now, each at the place its number gives it.", 1, true), ui:top().title)
+    eq(ui:top().title, 'Add 1 book(s) of the series "The Long Sea" to this group, in the order of their numbers?\n'
+        .. "1 more of its books are in the group already.")
+    eq(ui:ticks()["Keep in sync with this series: new volumes join by themselves"], true)
     ui:tap("Cancel")
     eq(ui:top(), GroupPage._values_menu); eq(BookGroups.followOf(g.id), nil)
     rowOf(GroupPage._values_menu, "The Long Sea").callback()
-    ui:tap("Keep in sync")
+    ui:tap("Add all (1)")
     eq(booksOf(g.id), "Foam Salt Plain"); eq(BookGroups.byId(g.id).name, "The Long Sea")
     eq(GroupPage._values_menu, nil)
     local own_books = BookGroups.followOf(g.id).own
     eq(own_books["/lib/Plain.epub"], true); eq(own_books["/lib/a/Salt.epub"], nil)
-    -- the window's Cancel comes back to the popup
+    -- the window's Cancel comes back to the choice, and that one's to the list
     GroupsUI.showSyncDialog(g.id, DATA)
-    ui:tap("Another series, author or keyword…")
+    ui:tap("Add a source…")
+    ui:tap("Choose a series, author or keyword…")
     ui:tap("Cancel")
-    ok(ui:has("Another series, author or keyword…"), table.concat(ui:texts(), " | "))
+    ok(ui:has("Choose a series, author or keyword…"), table.concat(ui:texts(), " | "))
+    ui:tap("Cancel")
+    ok(ui:has("Series: The Long Sea…"), table.concat(ui:texts(), " | "))
+end)
+
+test("a keyword's books beside a folder: some of them, in sync, and the rest stays out", function()
+    library()
+    local id = saga()
+    GroupsUI.addDetailsFlow(id, DATA)
+    eq(ui:top().title, "Add from series, author or keyword\n"
+        .. "Pick one from the metadata of your books. The books that name it join this group.")
+    pickValue("Keywords…", "Sea")
+    eq(ui:top().title, 'Add 2 book(s) with the keyword "Sea" to this group?')
+    ui:toggle("Keep in sync with this keyword: new books join by themselves")
+    local real_show, picked = BookPicker.show, nil
+    BookPicker.show = function(_self, o) picked = o end
+    ui:tap("Choose which…")
+    BookPicker.show = real_show
+    picked.on_confirm({ ["/lib/b/Foam.epub"] = true })
+    eq(booksOf(id), "Vol 1 Vol 2 Foam"); eq(#BookGroups.followOf(id).sources, 2)
+    eq(BookGroups.followOf(id).out["/lib/a/Salt.epub"], true)
+    eq(GroupPage._values_menu, nil); eq(GroupsUI.syncRowLabel(id), "In sync with: saga, Sea…")
+    book("/lib/New.epub", { keywords = "Sea" })
+    GroupSync.lookAt(id, DATA, {}, function() end)
+    runLater()
+    eq(booksOf(id), "Vol 1 Vol 2 Foam New")
+    -- the same words again are followed already; an author is asked for by name
+    GroupsUI.addDetailsFlow(id, DATA)
+    pickValue("Keywords…", "Sea")
+    eq(ui:top().title, 'In sync with the keyword "Sea"\nAdd 1 book(s) with the keyword "Sea" to this group?\n'
+        .. "2 more of its books are in the group already.")
+    eq(next(ui:ticks()), nil)
+    ui:tap("Cancel")
+    UIManager:close(GroupPage._values_menu)
+    pickValue("Authors…", "Ann Lee")
+    ok(ui:top().title:find('Add 2 book(s) by "Ann Lee" to this group?', 1, true), ui:top().title)
+end)
+
+test("a series and a folder: whichever brings a volume, it goes to the place its number gives it", function()
+    local id = longSea()
+    BookGroups.addSource(id, { kind = "folder", path = "/cards" })
+    book("/cards/Tide.epub", { series = "The Long Sea", series_index = 1.5 })
+    book("/cards/Else.epub", { series = "Other", series_index = 1 })
+    for path in pairs(files) do known[path] = true end
+    eq(#GroupSync.look(id, DATA), 2)
+    eq(booksOf(id), "Foam Tide Salt Else")
+    -- and one that is opened: both sources are asked, no book joins twice
+    book("/lib/Brine.epub", { series = "The Long Sea", series_index = 1.7 })
+    book("/cards/Last.epub", { series = "The Long Sea", series_index = 9 })
+    known["/lib/Brine.epub"], known["/cards/Last.epub"] = true, true
+    GroupSync.bookSeen("/lib/Brine.epub", DATA)
+    eq(booksOf(id), "Foam Tide Brine Salt Else", "its folder is not read for a book that lies elsewhere")
+    GroupSync.bookSeen("/cards/Last.epub", DATA)
+    eq(booksOf(id), "Foam Tide Brine Salt Last Else")
 end)
 
 test("the Groups list: folders first, and one place that several groups look in is listed once", function()
     local id = longSea()
     local g2, g3 = BookGroups.create("By Ann"), BookGroups.create("From folder")
-    BookGroups.setFollow(g2.id, { kind = "data", field = "authors", value = "Ann Lee", path = "/lib" })
-    BookGroups.setFollow(g3.id, { kind = "folder", path = "/lib/a" })
+    BookGroups.addSource(g2.id, { kind = "data", field = "authors", value = "Ann Lee", path = "/lib" })
+    BookGroups.addSource(g3.id, { kind = "folder", path = "/lib/a" })
     book("/lib/Brine.epub", { series = "The Long Sea", series_index = 3, authors = "Ann Lee" })
     children, notified = 0, {}
     GroupPage.showList({ plugin = plugin, ui = reader })
@@ -1338,14 +1732,15 @@ test("the Groups list: folders first, and one place that several groups look in 
     eq(children, 2, "one list of files, one turn of reading")
 end)
 
-test("a group's own folder flow is not asked about a move of the place a series is looked for in", function()
+test("a folder added while the place a series is looked for in is away: not taken for a move of it", function()
     local id = longSea()
     files, dirs = {}, {}
     put("/books/a/Salt.epub", "/books/b/Foam.epub")
     GroupsUI.showSyncDialog(id, DATA)
-    ui:tap("A folder instead…")
+    ui:tap("Add a source…")
+    ui:tap("Choose a folder…")
     pickFolder("/books")
-    ok(ui:top().title:find('Keep this group in sync with the folder "books"?', 1, true), ui:top().title)
+    ok(ui:top().title:find('Add 2 book(s) from "books" to this group', 1, true), ui:top().title)
 end)
 
 -- ------------------------------------------------------------------ cleanup

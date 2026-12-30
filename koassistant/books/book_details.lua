@@ -241,14 +241,16 @@ end
 --- series with the same or a lower number, before the first where it is lower
 --- than all of them.
 --- @param details table what the volume says of itself
+--- @param ask function|nil (path) -> what one of the books says of itself (nil = as
+---   far as it was read: BookDetails.of)
 --- @return number|nil its place, nil = at the end
-function BookDetails.placeFor(books, details)
+function BookDetails.placeFor(books, details, ask)
     local fold = groups().normalizeSeries
     local series, index = fold(details.series), details.index
     if not (series and index) then return nil end
     local first, last
     for i, path in ipairs(books) do
-        local record = BookDetails.of(path)
+        local record = (ask or BookDetails.of)(path)
         if record and record.index and fold(record.series) == series then
             first = first or i
             if record.index <= index then last = i end

@@ -7,9 +7,9 @@ list; selected books are passed to the on_confirm callback.
 
 Supports source switching (history / folder / collection — a collection is
 the source id COLLECTION_PREFIX .. name, listed in the collection's own
-order; the collection helpers are exported for the group flows), filtering
-by book status (All, Reading, On Hold, Finished, Finished 75%+), and search
-by title/author.
+order; the collection helpers are exported for the group flows), a list of
+books at hand (`books`), filtering by book status (All, Reading, On Hold,
+Finished, Finished 75%+), and search by title/author.
 
 @module koassistant.ui.book_picker
 ]]
@@ -346,12 +346,12 @@ function BookPicker:_loadFolderEntries(folder_path)
     return entries
 end
 
---- Load entries from a collection, in the collection's order
---- @param name string Collection name
+--- Load entries for these books (a collection's, or a list at hand), in their order
+--- @param paths table
 --- @return table entries Array of book entries, or empty table
-function BookPicker:_loadCollectionEntries(name)
+function BookPicker:_loadEntries(paths)
     local entries = {}
-    for _idx, file in ipairs(BookPicker.collectionBooks(name)) do
+    for _idx, file in ipairs(paths) do
         local title, author, status, progress = getBookMetadata(file)
         table.insert(entries, {
             file = file,
@@ -366,7 +366,8 @@ function BookPicker:_loadCollectionEntries(name)
     return entries
 end
 
---- Load one source: "history", a folder path, or COLLECTION_PREFIX .. name.
+--- Load one source: "history", a folder path, COLLECTION_PREFIX .. name, or a
+--- list of books at hand { paths, label }.
 --- @return table|nil entries, string|nil err (also when the source is empty)
 function BookPicker:_loadSource(source)
     local entries, err
@@ -374,8 +375,10 @@ function BookPicker:_loadSource(source)
     if source == "history" then
         entries = self:_loadHistoryEntries()
         if #entries == 0 then err = _("No books in reading history.") end
+    elseif type(source) == "table" then
+        entries = self:_loadEntries(source.paths)
     elseif coll then
-        entries = self:_loadCollectionEntries(coll)
+        entries = self:_loadEntries(BookPicker.collectionBooks(coll))
         if #entries == 0 then
             err = T(_("No books in the collection \"%1\"."), BookPicker.collectionLabel(coll))
         end
@@ -393,6 +396,7 @@ function BookPicker:_getSourceLabel()
     if self._current_source == "history" then
         return _("History")
     end
+    if type(self._current_source) == "table" then return self._current_source.label end
     local coll = collectionOf(self._current_source)
     if coll then return BookPicker.collectionLabel(coll) end
     return getFolderDisplayName(self._current_source)
@@ -404,7 +408,7 @@ function BookPicker:_rememberSource(source)
     local coll = collectionOf(source)
     if coll then
         self._collection = coll
-    elseif source ~= "history" then
+    elseif source ~= "history" and type(source) == "string" then
         self._folder_path = source
     end
 end
@@ -548,6 +552,8 @@ end
 --- Show the book picker
 --- @param opts table Options: on_confirm = function(selected_files_hash),
 ---   initial_source = "history"|folder_path, on_close = function(),
+---   books = { paths, label } (a list at hand in place of a source, with
+---   fixed_source),
 ---   select_all = true (open with everything preselected — the "choose which"
 ---   arm of a whole-folder add, where the default is all of them),
 ---   fixed_source = true (the caller's own rows name the source, a group
@@ -556,7 +562,7 @@ end
 function BookPicker:show(opts)
     local on_confirm = opts and opts.on_confirm
     local on_close = opts and opts.on_close
-    local initial_source = opts and opts.initial_source or "history"
+    local initial_source = opts and (opts.books or opts.initial_source) or "history"
 
     -- Load initial entries
     local entries, err = self:_loadSource(initial_source)

@@ -494,10 +494,45 @@ function SettingsJoin.folders(mine, theirs, opts)
     return out, missing
 end
 
+local function sourceKey(source)
+    return table.concat({ source.kind or "", source.field or "", source.value or "", source.name or "", source.path or "" }, "\0")
+end
+
+-- What a group that is on both sides follows after a Merge (book_groups.lua, "What a
+-- group follows"): the sources of both, and of the same one the backup's
+-- @param known, out table the group here, and the backup's
+-- @param books table its books from now on
+local function followOfBoth(known, out, books)
+    if type(known.follow) ~= "table" and not out.follow then return nil end
+    local both, there = { sources = {}, own = {}, out = {}, new = {} }, {}
+    both.settings = (out.follow or known.follow).settings
+    for _idx, group in ipairs({ out, known }) do
+        local follow = type(group.follow) == "table" and group.follow or nil
+        for _s, source in ipairs(follow and listOf(follow.sources) or {}) do
+            local key = sourceKey(source)
+            if not there[key] then
+                there[key] = true
+                both.sources[#both.sources + 1] = source
+            end
+        end
+        for _n, name in ipairs({ "own", "out", "new" }) do
+            for path in pairs(follow and listOf(follow[name]) or {}) do both[name][path] = true end
+        end
+        -- (where it follows nothing, its books were all added by hand)
+        for _b, path in ipairs(follow and {} or listOf(group.books)) do both.own[path] = true end
+    end
+    -- (taken out on one side, in the group on the other: it is in it)
+    for _idx, path in ipairs(books) do both.out[path] = nil end
+    for _idx, name in ipairs({ "own", "out", "new" }) do
+        if next(both[name]) == nil then both[name] = nil end
+    end
+    return both
+end
+
 --- The book groups.
 --- @param mine, theirs table lists of groups; theirs with the ids they have here
 --- @param opts table merge, same_device; place(path) -> where that book is here, or
----   nil; holds(follow) -> whether the folder or collection a group follows is here
+---   nil; holds(source) -> whether a folder or collection a group follows is here
 --- @return table
 function SettingsJoin.groups(mine, theirs, opts)
     local here = {}
@@ -515,20 +550,24 @@ function SettingsJoin.groups(mine, theirs, opts)
         end
         if type(group.follow) == "table" then
             out.follow = nil
-            if opts.same_device or opts.holds(group.follow) then
-                out.follow = copyOf(group.follow)
-                for _idx, name in ipairs({ "own", "out", "new" }) do
-                    if type(group.follow[name]) == "table" then
-                        out.follow[name] = {}
-                        for path, v in pairs(group.follow[name]) do out.follow[name][opts.place(path) or path] = v end
-                    end
+            local follow, sources = copyOf(group.follow), {}
+            for _idx, source in ipairs(listOf(group.follow.sources)) do
+                if opts.same_device or opts.holds(source) then sources[#sources + 1] = source end
+            end
+            follow.sources = sources
+            for _idx, name in ipairs({ "own", "out", "new" }) do
+                if type(group.follow[name]) == "table" then
+                    follow[name] = {}
+                    for path, v in pairs(group.follow[name]) do follow[name][opts.place(path) or path] = v end
                 end
             end
+            if #sources > 0 then out.follow = follow end
         end
         if known then
             local both = copyOf(known)
             for key, value in pairs(out) do both[key] = value end
             both.books = Join.list(listOf(known.books), out.books)
+            both.follow = followOfBoth(known, out, both.books)
             if type(known.settings) == "table" and type(out.settings) == "table" then
                 both.settings = Join.each(known.settings, out.settings)
             end

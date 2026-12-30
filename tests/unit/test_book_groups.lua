@@ -578,7 +578,7 @@ TestRunner:test("a hub add row's picker stays on that row's source (B407)", func
     local GroupsUI = require("koassistant.books.book_groups_ui")
     local BookPicker = require("koassistant.ui.book_picker")
     local names = { "ui/widget/pathchooser", "libs/libkoreader-lfs", "document/documentregistry",
-        "ui/widget/buttondialog" }
+        "ui/widget/buttondialog", "readcollection" }
     local saved = {}
     for _i, name in ipairs(names) do saved[name] = package.loaded[name] end
     local orig = { show = BookPicker.show, list = BookPicker.listFolderBooks,
@@ -592,6 +592,7 @@ TestRunner:test("a hub add row's picker stays on that row's source (B407)", func
     package.loaded["ui/widget/pathchooser"] = { new = function(_self, o) chooser = o; return o end }
     package.loaded["libs/libkoreader-lfs"] = { attributes = function() return "directory" end }
     package.loaded["document/documentregistry"] = { hasProvider = function() return true end }
+    package.loaded["readcollection"] = { coll = { Shelf = { ["/c/a.epub"] = { file = "/c/a.epub", order = 1 } } } }
     package.loaded["ui/widget/buttondialog"] = { new = function(_self, o) ask = o; return o end }
     _G.G_reader_settings = { readSetting = function() return "/books" end }
     local function tap(label)
@@ -610,10 +611,11 @@ TestRunner:test("a hub add row's picker stays on that row's source (B407)", func
         chooser.onConfirm("/books/sub")
         tap("Choose which…")
         TestRunner:assertEqual(shown[2].fixed_source, true, "a folder's books")
-        TestRunner:assertEqual(shown[2].initial_source, "/books/sub")
+        TestRunner:assertEqual(table.concat(shown[2].books.paths, " "), "/books/sub/a.epub /books/sub/b.epub")
         GroupsUI.addCollectionFlow(g.id, {})
         tap("Choose which…")
         TestRunner:assertEqual(shown[3].fixed_source, true, "a collection's books")
+        TestRunner:assertEqual(table.concat(shown[3].books.paths, " "), "/c/a.epub")
     end)
     BookPicker.show, BookPicker.listFolderBooks, BookPicker.pickCollection = orig.show, orig.list, orig.pick
     GroupsUI.showGroup = orig.group

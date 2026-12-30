@@ -12,9 +12,11 @@ keyword is picked from (showValues, B105).
   hint and the members in order (tap = that book's Book Hub, hold = the move /
   open / remove dialog; the open book's row says "open", one that joined by
   itself since the last visit "new", one that is gone from the followed folder
-  "not in the folder", and each how far its X-Ray goes), and LAST the add rows (Add
-  from history…, Add from files (a book or a
-  folder)…, Add from a collection…). The title-bar hamburger is an anchored dropdown
+  "not in the folder", each how far its X-Ray goes, and where some came from what
+  the group follows and some were added by hand, the first carry its sign, B1200),
+  and LAST the add rows (Add from history…, Add from files (a book or a
+  folder)…, Add from a collection…, Add from series, author or keyword…). The
+  title-bar hamburger is an anchored dropdown
   (round 7, the list's shape): the add flows again, Kind: X… (the stacked
   radio popup), Keep in sync…, Rename…, Delete group…. Subtitle = the members'
   authors, the kind and the count. Up-arrow = the Groups list.
@@ -287,13 +289,14 @@ local function hubBuild(ctx)
         end)
     -- What the group keeps in step with (B105); a group that follows nothing
     -- finds it in the ☰ menu, like its kind
-    local follow = BookGroups.followOf(ctx.group_id)
-    local away = follow ~= nil and sync().isAway(follow)
+    local sources = BookGroups.sourcesOf(group)
     ctx.new_books = ctx.new_books or {}
-    if follow then
+    if #sources > 0 then
+        local away = sync().awayCount(group)
         items[#items + 1] = {
-            text = E(Constants.SIGNS.follows, sync().label(follow) .. "\u{2026}", em),
-            mandatory = away and _("not there now") or nil,
+            text = E(Constants.SIGNS.follows, #sources == 1 and sync().label(sources[1]) .. "\u{2026}"
+                or GroupsUI.syncRowLabel(ctx.group_id), em),
+            mandatory = away > 0 and (#sources == 1 and _("not there now") or T(_("%1 not there now"), away)) or nil,
             callback = function() GroupsUI.showSyncDialog(ctx.group_id, flow_opts) end,
         }
         for path in pairs(BookGroups.takeNew(ctx.group_id)) do ctx.new_books[path] = true end
@@ -303,12 +306,6 @@ local function hubBuild(ctx)
     if order_label then
         row(order_label, function() GroupsUI.showOrderDialog(ctx.group_id, flow_opts) end)
     end
-    -- Gone from where the group's books come from, as far as that is known:
-    -- never while the place cannot be read or was not looked at yet
-    local function isGone(path)
-        return follow ~= nil and not away and sync().stateOf(ctx.group_id) == "here"
-            and not (follow.own and follow.own[path]) and BookGroups.sourceHolds(follow, path) == false
-    end
     -- Help line above the members (maintainer): the hold gesture is the one
     -- thing a reader cannot see
     items[#items + 1] = {
@@ -316,6 +313,15 @@ local function hubBuild(ctx)
         dim = true,
         callback = function() end,
     }
+    -- Some of its books came from what it follows, some by hand (B1200)
+    local came = BookGroups.fromSources(group)
+    if came then
+        items[#items + 1] = {
+            text = T(_("%1 In sync. Books without it were added by hand."), Constants.SIGNS.follows),
+            dim = true,
+            callback = function() end,
+        }
+    end
     -- The later volumes the series holds back from the book this hub was
     -- opened for, or the open book (B591; the "→ Group" popup's rule, B418):
     -- their rows say so and ask before the member's Book Hub opens, since its
@@ -344,16 +350,21 @@ local function hubBuild(ctx)
         local title = raw_title
         local mark
         local missing = not BookGroups.fileExists(captured)
+        local gone = not missing and sync().isGone(group, captured)
         if missing then
             title = title .. " " .. _("(missing)")
-        elseif isGone(captured) then
-            mark = sync().goneMark(follow, captured)
+        elseif gone then
+            mark = sync().goneMark(sources, captured)
         end
         if captured == open_file then mark = _("open")
         elseif ctx.new_books[captured] then mark = _("new") end
         -- (a missing book's X-Ray is gone with it, or cannot be read)
         local has = not missing and xrayMark(captured)
         if has then mark = mark and mark .. " \u{00B7} " .. has or has end
+        -- (last: the signs stand in one column)
+        if came and came[captured] and not gone then
+            mark = mark and mark .. "  " .. Constants.SIGNS.follows or Constants.SIGNS.follows
+        end
         if held[captured] then
             title = GroupsUI.laterLabel(title)
         end
@@ -395,6 +406,8 @@ local function hubBuild(ctx)
         row(E("\u{2795}", _("Add from a collection…"), em),
             function() GroupsUI.addCollectionFlow(ctx.group_id, flow_opts) end)
     end
+    row(E("\u{2795}", _("Add from series, author or keyword…"), em),
+        function() GroupsUI.addDetailsFlow(ctx.group_id, flow_opts) end)
     local subtitle = kindCount(kind, #group.books)
     local by = authorsLine(authors)
     if by then subtitle = by .. " \u{00B7} " .. subtitle end
@@ -421,6 +434,8 @@ local function hubHamburger(ctx, menu)
         rows[#rows + 1] = { text = _("Add from a collection…"),
             callback = function() GroupsUI.addCollectionFlow(ctx.group_id, flow_opts) end }
     end
+    rows[#rows + 1] = { text = _("Add from series, author or keyword…"),
+        callback = function() GroupsUI.addDetailsFlow(ctx.group_id, flow_opts) end }
     rows[#rows + 1] = { text = T(_("Kind: %1…"), GroupsUI.kindLabel(BookGroups.kindOf(group))),
         callback = function() GroupsUI.showKindDialog(ctx.group_id, flow_opts) end }
     rows[#rows + 1] = { text = GroupsUI.syncRowLabel(ctx.group_id),
@@ -435,17 +450,19 @@ end
 --- Close the hub. opts.silent = do not run on_close (code-driven closes).
 function GroupPage.close(opts) closePage("", opts) end
 
--- The hub of a group that follows something is on the screen: one look at the
--- folder, and the rows again when it changed what they say
+-- The hub of a group that follows something is on the screen: one look at
+-- everything it follows, and the rows again when that changed what they say
 local function lookAtOwn(ctx)
     if GroupPage._ctx ~= ctx then return end
     local BookGroups, GroupSync = groups(), sync()
-    -- How many of its books the rows mark as gone
-    local function gone()
-        local group = GroupSync.stateOf(ctx.group_id) == "here" and BookGroups.byId(ctx.group_id)
-        return group and #BookGroups.goneFromSource(group) or 0
+    -- How many of its books the rows mark as gone, and how many as in sync
+    local function marks()
+        local group = BookGroups.byId(ctx.group_id)
+        local came = 0
+        for _path in pairs(BookGroups.fromSources(group) or {}) do came = came + 1 end
+        return (group and #GroupSync.goneFrom(group) or 0) .. "/" .. came
     end
-    local marked = gone()
+    local before = marks()
     GroupSync.lookAt(ctx.group_id, { plugin = ctx.plugin, ui = ctx.ui }, {
         still = function() return GroupPage._ctx == ctx end,
     }, function(joined)
@@ -454,7 +471,7 @@ local function lookAtOwn(ctx)
                 text = GroupSync.joinedText(ctx.group_id, joined),
             })
         end
-        if #joined > 0 or gone() ~= marked then refreshPage("", ctx) end
+        if #joined > 0 or marks() ~= before then refreshPage("", ctx) end
     end)
 end
 
@@ -648,9 +665,11 @@ function GroupPage.closeList(opts) closePage("_list", opts) end
 local function lookAtAll(ctx)
     local due, slow = {}, {}
     for _idx, group in ipairs(groups().all()) do
-        if type(group.follow) == "table" then
-            table.insert(group.follow.kind == "data" and slow or due, group.id)
+        local list
+        for _s, source in ipairs(groups().sourcesOf(group)) do
+            list = (source.kind == "data" or list == slow) and slow or due
         end
+        if list then table.insert(list, group.id) end
     end
     -- (a place several of them look in is listed once)
     local how = { listed = {}, still = function() return GroupPage._list_ctx == ctx end }

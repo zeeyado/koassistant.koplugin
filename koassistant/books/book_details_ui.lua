@@ -168,10 +168,9 @@ local NOTHING = {
 --- Which series, author or keyword, and where to look for it.
 --- @param opts table { plugin, ui, title = the window's words, place = where to
 ---   look first (startPlace); value = the series that is looked for, where it is
----   known already; on_pick = function(source, paths, finish, listed): source =
----   what a group follows, paths = its books in order; finish() takes the window
----   and its page away; listed = what GroupSync.read takes, so that nothing is
----   read a second time; back = function, on the way out without a pick }
+---   known already; on_pick = function(source, paths, finish): source = what a
+---   group follows, paths = its books in order; finish() takes the window and its
+---   page away; back = function, on the way out without a pick }
 function DetailsUI.pick(opts)
     local place = opts.place or DetailsUI.startPlace()
     local listed = {}
@@ -183,7 +182,7 @@ function DetailsUI.pick(opts)
     end
     local function pick(field, value, paths)
         opts.on_pick({ kind = "data", field = field, value = value, path = place.path, name = place.name },
-            bookDetails().ordered(paths), finish, listed)
+            bookDetails().ordered(paths), finish)
     end
     local function read(after)
         DetailsUI.wait(function(how, over)

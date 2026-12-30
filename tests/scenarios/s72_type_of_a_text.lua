@@ -160,7 +160,7 @@ S.check(spoilers(went) == "nothing to spoil" and not research(went), "2: there i
 -- ── 3. A word of the reader's own ───────────────────────────────────────────
 settings()
 S.tap("Type: Manual")
-S.tap("Your own word…")
+S.tap("Custom…")
 S.shot("own_word")
 box():setInputText("Sermon")
 S.tap("Save", box())

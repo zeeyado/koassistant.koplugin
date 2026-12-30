@@ -250,7 +250,8 @@ end)
 TestRunner:test("groups: books by where they are here, both sides' books in Merge, a followed folder only where it is", function()
     local mine = { { id = "g1", name = "Ferry", books = { "/here/1", "/here/2" }, settings = { a = 1, b = 1 }, kept = true } }
     local theirs = { { id = "g1", name = "The Ferry", books = { "/there/1", "/there/3", "/there/gone" }, settings = { a = 2 } },
-        { id = "g2", name = "New", books = { "/there/gone" }, follow = { folder = "/there", new = { ["/there/1"] = true } } } }
+        { id = "g2", name = "New", books = { "/there/gone" },
+            follow = { sources = { { kind = "folder", path = "/there" } }, new = { ["/there/1"] = true } } } }
     local opts = { merge = true, same_device = false, holds = function() return false end,
         place = function(path)
             if path ~= "/there/gone" then return (path:gsub("/there/", "/here/")) end
@@ -259,7 +260,32 @@ TestRunner:test("groups: books by where they are here, both sides' books in Merg
         .. "{books={/there/gone} id=g2 name=New}}", "a book that is not here joins no group that is, and stays in a new one")
     opts.merge, opts.holds = false, function() return true end
     eq(line(SettingsJoin.groups(mine, theirs, opts)), "{{books={/here/1 /here/3 /there/gone} id=g1 name=The Ferry settings={a=2}} "
-        .. "{books={/there/gone} follow={folder=/there new={/here/1=true}} id=g2 name=New}}")
+        .. "{books={/there/gone} follow={new={/here/1=true} sources={{kind=folder path=/there}}} id=g2 name=New}}")
+end)
+
+TestRunner:test("groups: in Merge one keeps in sync with what it did on either side, as far as that is here", function()
+    local coll = { kind = "collection", name = "Next" }
+    local mine = { { id = "g1", name = "Sea", books = { "/a/1", "/x/mine", "/a/3" }, follow = {
+            sources = { { kind = "folder", path = "/a", subfolders = true } },
+            own = { ["/x/mine"] = true }, out = { ["/a/2"] = true, ["/a/9"] = true } } },
+        { id = "g2", name = "By hand", books = { "/x/2" } } }
+    local theirs = { { id = "g1", name = "Sea", books = { "/a/1", "/a/2", "/c/1" }, follow = {
+            sources = { coll, { kind = "folder", path = "/gone" }, { kind = "folder", path = "/a" } },
+            own = { ["/a/1"] = true }, out = { ["/a/3"] = true, ["/c/9"] = true }, settings = false } },
+        { id = "g2", name = "By hand", books = { "/c/1" }, follow = { sources = { coll } } } }
+    local opts = { merge = true, same_device = false, place = function(path) return path end,
+        holds = function(source) return source.path ~= "/gone" end }
+    local got = SettingsJoin.groups(mine, theirs, opts)
+    eq(line(got[1].follow), "{out={/a/9=true /c/9=true} own={/a/1=true /x/mine=true} settings=false "
+        .. "sources={{kind=collection name=Next} {kind=folder path=/a}}}",
+        "the same folder is one, as the backup has it; a book that is in the group on one side is in it")
+    eq(line(got[2].follow), "{own={/x/2=true} sources={{kind=collection name=Next}}}", "what was there was put in by hand")
+    -- the backup's groups follow nothing that is here: what this device follows stays
+    opts.holds = function() return false end
+    got = SettingsJoin.groups(mine, theirs, opts)
+    eq(line(got[1].follow.sources), "{{kind=folder path=/a subfolders=true}}"); eq(got[2].follow, nil)
+    opts.merge = false
+    eq(SettingsJoin.groups(mine, theirs, opts)[1].follow, nil)
 end)
 
 TestRunner:summary()

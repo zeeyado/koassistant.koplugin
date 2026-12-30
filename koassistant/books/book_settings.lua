@@ -4331,7 +4331,7 @@ function BookSettings.showTypePicker(opts)
         end,
         value_label = WorkType.label,
         bottom_rows = function(ctx)
-            return { {{ text = _("Your own word…"), callback = function()
+            return { {{ text = _("Custom…"), callback = function()
                 ctx.closeDialog()
                 askOwnType(ctx)
             end }} }

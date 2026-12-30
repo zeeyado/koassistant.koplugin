@@ -360,6 +360,7 @@ STORES.groups = {
         if not data then return nil end
         data = type(data.book_groups) == "table" and data.book_groups or {}
         if type(data.groups) ~= "table" then data.groups = {} end
+        for _idx, group in ipairs(data.groups) do require("koassistant.books.book_groups").listSources(group) end
         return data
     end,
     empty = function() return { version = 1, groups = {} } end,

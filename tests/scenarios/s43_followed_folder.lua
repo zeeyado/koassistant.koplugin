@@ -1,8 +1,12 @@
--- B105, a group that keeps in step with a folder or a KOReader collection, in
--- KOReader's own file browser and reader: made by a long press on the folder,
+-- B105, B1200, a group that keeps in step with folders and KOReader collections, in
+-- KOReader's own file browser and reader: made by a long press on the folder (the
+-- count above its tick for the subfolders goes by it),
 -- a volume that comes later joins when it is opened, the group's settings go
 -- to it, the folder is renamed in KOReader and then outside it, a collection
--- gets a new name; and what a look costs in a folder of a thousand books.
+-- gets a new name; some of a collection's books join the folder's group, which
+-- keeps in sync with both from then on, the books that came from them carry a
+-- sign beside one added by hand; and what a look costs in a folder of a
+-- thousand books.
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local lfs = require("libs/libkoreader-lfs")
 local BookGroups = require("koassistant.books.book_groups")
@@ -38,6 +42,12 @@ local function ticks(w)
     end
     return out
 end
+-- a tap on one of them
+local function tick(text)
+    ticks(S.box())[text]:onTapCheckButton()
+    S.settle()
+    UIManager:forceRePaint()
+end
 -- the window from the top that has this button, or row
 local function windowWith(text)
     return S.find(text) or error("no window with " .. text)
@@ -71,7 +81,15 @@ local boxes = ticks(dialog)
 local SYNC = "Keep in sync with this folder: new books join by themselves"
 S.check(boxes["Subfolders too"] and boxes["Subfolders too"].checked, "a tick for the subfolders, on")
 S.check(boxes[SYNC] and boxes[SYNC].checked, "and one to keep in sync, on")
+S.check(dialog.description == "3 book(s) from the folder will be added, in filename order.", "three books: " .. tostring(dialog.description))
 S.shot("2_new_group")
+tick("Subfolders too")
+S.check(dialog.description == "2 book(s) from the folder will be added, in filename order." and S.find("Save") == dialog,
+    "without the subfolders two, said in the same window: " .. tostring(dialog.description))
+S.shot("2b_new_group_alone")
+tick("Subfolders too")
+S.check(ticks(dialog)["Subfolders too"].checked and ticks(dialog)[SYNC].checked and dialog:getInputText() == "Saga",
+    "and back, with the ticks and the name as they were")
 S.tap("Save")
 S.tap("Series")
 local group = groupNamed("Saga")
@@ -109,7 +127,7 @@ local ordered = books(group.id)
 fm:renameFile(DIR, "The Saga", false)
 S.settle()
 local NEW = S.BOOKS .. "/The Saga"
-S.check(BookGroups.followOf(group.id).path == NEW, "renamed in KOReader: the group follows on")
+S.check(BookGroups.followOf(group.id).sources[1].path == NEW, "renamed in KOReader: the group follows on")
 volume(NEW, "Volume 4")
 GroupPage.show({ group_id = group.id, plugin = S.plugin, ui = S.plugin.ui, front = true })
 S.settle()
@@ -128,7 +146,9 @@ S.check(books(group.id) == ordered .. ", Volume 4", "a folder that is not there 
 S.check(hubRow("In sync with") and hubRow("In sync with").mandatory == "not there now", "the hub says it is not there now")
 S.shot("6_hub_away")
 S.tap({ "^In sync with the folder" })
-S.shot("7_popup_away")
+S.shot("7_list_away")
+S.tap("Folder: The Saga (not there now)…")
+S.shot("7b_folder_away")
 S.tap("Another folder…")
 local chooser = S.top()
 chooser:onMenuHold({ path = S.BOOKS .. "/Epic", text = "Epic/", is_file = false })
@@ -161,18 +181,68 @@ S.tap("Next up (2)")
 S.tap("Save")
 S.tap("Plain")
 local next_up = groupNamed("Next up")
-S.check(next_up and next_up.follow and next_up.follow.name == "Next up" and #next_up.books == 2,
+S.check(next_up and next_up.follow and next_up.follow.sources[1].name == "Next up" and #next_up.books == 2,
     "a group made from a collection follows it")
 S.closeAll()
 S.closeAll() -- (the hub, then the Groups list it came from)
 ReadCollection:renameCollection("Next up", "Later")
-S.check(BookGroups.followOf(next_up.id).name == "Later", "a collection's new name is followed")
+S.check(BookGroups.followOf(next_up.id).sources[1].name == "Later", "a collection's new name is followed")
 ReadCollection:addItem(S.book("Mock Series 3"), "Later")
 GroupPage.showList({ plugin = S.plugin, ui = S.plugin.ui })
 S.settle(4)
 UIManager:forceRePaint()
 S.check(#BookGroups.byId(next_up.id).books == 3, "the Groups list lets in what the collection got")
 S.shot("10_groups_list")
+S.closeAll()
+
+-- ── a second source for the folder's group: some of a collection ────────────
+local function hub()
+    GroupPage.show({ group_id = group.id, plugin = S.plugin, ui = S.plugin.ui, front = true })
+    S.settle(4)
+    UIManager:forceRePaint()
+end
+hub()
+S.tap({ "^In sync with the folder" })
+S.tap("Add a source…")
+S.shot("11_add_a_source")
+S.tap("Choose a collection…")
+S.tap("Later (3)")
+local SYNC_COLL = "Keep in sync with this collection: new books join by themselves"
+S.check(S.find("Add all (3)") and ticks(S.top())[SYNC_COLL].checked, "all of it with one tap, and in sync is ticked")
+S.shot("12_question")
+S.tap("Choose which…")
+S.check(#S.top().item_table == 3, "the collection's three to pick from")
+S.tap({ "Mock Series 2" })
+S.shot("13_which")
+S.top().onLeftButtonTap()
+S.settle()
+S.tap("Confirm Selection (2)")
+S.check(S.find("Apply") and S.top().text:find("to the 2 added book", 1, true), "the group sets a domain: whether the two take it is asked")
+S.tap("Keep their own")
+S.check(S.find("Folder: Epic…") == S.top() and S.find("Collection: Later…") == S.top(), "the list has both: " .. table.concat(S.texts(), " | "))
+S.shot("14_list")
+S.tap("Collection: Later…")
+S.shot("15_collection")
+S.closeAll()
+ordered = ordered .. ", Volume 4"
+local both = books(group.id)
+S.check(both:sub(1, #ordered + 2) == ordered .. ", " and #BookGroups.byId(group.id).books == 7,
+    "the two that were picked are in, behind the others: " .. both)
+hub()
+S.check(hubRow("In sync with: Epic, Later…"), "the hub names both")
+S.check(not hubRow("Books without it were added by hand"), "every book came from one of them: no sign")
+S.closeAll()
+BookGroups.addBook(group.id, volume(S.BOOKS .. "/Elsewhere", "Picked by hand"))
+ReadCollection:addItem(volume(S.BOOKS .. "/Elsewhere", "Latecomer"), "Later")
+volume(S.BOOKS .. "/Epic", "Volume 5")
+hub()
+S.check(books(group.id) == both .. ", Picked by hand, Volume 5, Latecomer",
+    "what is new in either joins, the one that was left out does not: " .. books(group.id))
+local SIGN = require("koassistant.core.constants").SIGNS.follows
+S.check(hubRow("Books without it were added by hand") and hubRow("Volume 1").mandatory == SIGN
+    and hubRow("Latecomer").mandatory == "new  " .. SIGN, "what came from them carries the sign")
+S.check(hubRow("8. Picked by hand").mandatory == nil, "the one added by hand has none")
+S.shot("16_hub_signs")
 S.closeAll()
 
 -- ── what a look costs: a thousand books in forty folders ────────────────────
@@ -188,15 +258,15 @@ for d = 1, 40 do
 end
 local time = require("ui/time")
 local big = BookGroups.create("Big")
-BookGroups.setFollow(big.id, { kind = "folder", path = BIG, subfolders = true })
+BookGroups.addSource(big.id, { kind = "folder", path = BIG, subfolders = true })
 local function timed(fn)
     local t0 = time.now()
     local r = fn()
     return time.to_ms(time.since(t0)), r
 end
 local host = { plugin = S.plugin, ui = S.plugin.ui }
-local ms_all, joined = timed(function() return (GroupSync.look(big.id, host)) end)
-local ms_none = timed(function() return (GroupSync.look(big.id, host)) end)
+local ms_all, joined = timed(function() return GroupSync.look(big.id, host) end)
+local ms_none = timed(function() return GroupSync.look(big.id, host) end)
 local ms_book = timed(function() return GroupSync.onBook(BIG .. "/Author 01/Book 01.epub", host) end)
 S.note(string.format("a thousand books: all new %.0f ms, nothing new %.0f ms, a member is opened %.2f ms", ms_all, ms_none, ms_book))
 S.check(#joined == 1000, "a thousand books join")

@@ -2,7 +2,8 @@
 -- metadata, in KOReader's own file browser and reader: the list of what there
 -- is, read from real files in child processes (EPUBs, a PDF, a file that is no
 -- book), the group and the order of its volumes, a volume that comes later, a
--- series corrected in KOReader's Book information, the open book's own series,
+-- series corrected in KOReader's Book information, a keyword's books beside the
+-- series and in sync too (B1200), the open book's own series,
 -- another place to look in, and what a first look over three hundred books
 -- costs, with a stop in its middle.
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
@@ -111,16 +112,48 @@ S.shot("6_hub_corrected")
 
 -- ── the popup, and another place ────────────────────────────────────────────
 S.tap({ "^In sync with the series" })
-S.shot("7_popup")
+S.shot("7_list")
+S.tap("Series: The Long Sea…")
+S.shot("7b_series")
 S.tap("Look in: Home folder ▾")
 S.shot("8_places")
+S.closeAll()
+
+-- ── a keyword's books into the same group ───────────────────────────────────
+hub()
+S.settle(4)
+UIManager:forceRePaint()
+S.tap("Add from series, author or keyword…")
+S.shot("8b_add_window")
+page = values("Keywords…")
+S.tap("light")
+S.check(S.find("Add all (1)"), "the question names one book")
+S.shot("8c_question")
+for _idx, holder in ipairs(S.top()._added_widgets) do
+    local box = holder.onTapCheckButton and holder or holder[1]
+    S.check(box.text == "Keep in sync with this keyword: new books join by themselves" and not box.checked,
+        "in sync is a tick, not set: the group has books")
+    box:onTapCheckButton()
+end
+S.tap("Add all (1)")
+S.settle(4)
+UIManager:forceRePaint()
+S.check(books(group.id) == "Foam, Salt, Tide, Brine, Lamps", "it joined at the end: " .. books(group.id))
+S.check(GroupPage._values_menu == nil and rowOf(GroupPage._menu, "In sync with: The Long Sea, light…"), "the hub names both")
+S.shot("8d_hub_both")
+S.closeAll()
+volume(LIB .. "/Orr", "Wicks", { series = "Lamps", series_index = 2, authors = { "Cai Orr" }, keywords = { "Light" } })
+volume(LIB .. "/Vane", "Spray", { series = "The Long Sea", series_index = 7, authors = { "Ann Vane" }, keywords = { "light" } })
+hub()
+S.check(S.waitFor(function() return #BookGroups.byId(group.id).books == 7 end, 30), "what either names joins")
+S.check(books(group.id) == "Foam, Salt, Tide, Spray, Brine, Lamps, Wicks", "a volume at its place, another at the end: " .. books(group.id))
 S.closeAll()
 
 -- ── authors and keywords ────────────────────────────────────────────────────
 GroupsUI.newGroupFromDetailsFlow({ plugin = S.plugin, ui = S.plugin.ui })
 S.settle()
 page = values("Authors…")
-S.check(count(page, "Ann Vane") == "5 books" and count(page, "Cai Orr") == "2 books",
+S.check(count(page, "Ann Vane") == "6 books" and count(page, "Cai Orr") == "3 books",
     "a book of two authors counts for both: " .. tostring(count(page, "Ann Vane")) .. ", " .. tostring(count(page, "Cai Orr")))
 page:onClose()
 S.settle()
@@ -143,7 +176,7 @@ S.waitFor(function() return S.find("Save") end, 30)
 S.tap("Save")
 S.settle()
 local second = groupNamed("Lamps")
-S.check(second and books(second.id) == "Lamps", "a series of one: " .. (second and books(second.id) or "none"))
+S.check(second and books(second.id) == "Lamps, Wicks", "its two books: " .. (second and books(second.id) or "none"))
 S.closeAll()
 GroupPage.showList({ plugin = S.plugin, ui = S.ui })
 S.settle()

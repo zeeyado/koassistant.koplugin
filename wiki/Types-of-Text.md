@@ -39,7 +39,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 
 The nearest one decides: the text's own, then its group's (when it follows the group), then its folder's, then the default. **Automatic** can be picked too: a text with Automatic of its own goes by its file, whatever its folder or the default says.
 
-**Your own word.** **Your own word…** in the picker takes what you type: a sermon, lecture notes, a comic, a court ruling. The AI is told that word as you typed it, in any language. It then stands in the list for other texts. Long-press it there to take it out; a text that has it keeps it.
+**Your own word.** **Custom…** in the picker takes what you type: a sermon, lecture notes, a comic, a court ruling. The AI is told that word as you typed it, in any language. It then stands in the list for other texts. Long-press it there to take it out; a text that has it keeps it.
 
 Under its title the picker says in two or three sentences what the Type in effect does.
 

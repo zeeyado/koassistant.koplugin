@@ -232,6 +232,20 @@ TestRunner:test("collectionBooks lists a collection in ITS order, names sorted, 
     package.loaded["readcollection"] = saved
 end)
 
+TestRunner:test("a list of books at hand: only these, in their order, under the name it was given", function()
+    local picker = setmetatable({ _selected = {} }, { __index = BookPicker })
+    local source = { paths = { "/c/Three.epub", "/a/One.epub" }, label = "The Long Sea" }
+    local entries, err = picker:_loadSource(source)
+    TestRunner:eq(err, nil)
+    TestRunner:eq(#entries, 2)
+    TestRunner:eq(entries[1].file .. entries[2].file, "/c/Three.epub/a/One.epub")
+    picker._current_source = source
+    picker:_rememberSource(source)
+    TestRunner:eq(picker:_getSourceLabel(), "The Long Sea")
+    TestRunner:eq(picker._folder_path, nil, "no place to come back to")
+    TestRunner:eq(picker._collection, nil)
+end)
+
 TestRunner:suite("the options menu")
 
 -- B407: a group hub has one add row per source, so the picker each opens
