@@ -904,8 +904,8 @@ end
 ---     selection (the dictionary family, whose prompts have a place of their
 ---     own for context), a translation unless its own context switch is on,
 ---     one with a scope picker or a context place of its own
----   always, whatever `mode` says: an action set to always take it, and a
----     translation with its own switch on (the sentence at least)
+---   the sentence at least, whatever `mode` says: a translation with its own
+---     switch on
 ---   else: `mode`
 --- WHERE that text travels is another matter: in the note for an action that
 --- takes one (requestPrefix), in the labelled section after the request for

@@ -16,7 +16,9 @@ would go out:
   Source, where "Ask every time" brings the popup back;
 - in all books: another book's tap runs at once too; the list in Settings says so
   for each action, and so does the row in the book's own settings;
-- a full document is asked about once, when it is kept;
+- a full document is asked about once, when it is kept; a yes to it leaves the
+  line about spoilers in a passage's request (the whole text only explains the
+  passage) and takes it out of the reader's own action about the book;
 - a pick that cannot run now opens the popup, which says why: no summary yet, or
   the text on Never. Nothing goes in its place.
 ]]
@@ -40,6 +42,8 @@ S.shippedSettings()
 S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic },
     enable_streaming = false, tool_whole_text = false, minimal_popup_mode = "off", spoiler_free_chat = true,
     enable_emoji_icons = FACE, enable_emoji_panel_icons = FACE, enable_data_access_indicators = true })
+W.preSetting("custom_actions", { { text = "What it is about", context = "book", enabled = true,
+    prompt = "What is {title} about?\n{document_context_section}", use_book_text = true, source_selection = true } })
 S.open("Mock Series 3")
 W.features({ enable_book_text_extraction = true })
 for _i, id in ipairs({ "explain_in_context", "analyze_in_context" }) do
@@ -58,6 +62,7 @@ local function carried(before)
         local text = sent[i].text
         each[#each + 1] = sent[i].searched and "a search"
             or text:find("Text from the beginning up to the reader's current page:", 1, true) and "the text up to the page"
+            or text:find('Text of section "Up to ', 1, true) and "the text up to the page"
             or text:find("Full document:", 1, true) and "the whole text"
             or "the answer"
     end
@@ -223,6 +228,29 @@ S.check(asked, "\"" .. UNREAD .. "\"")
 S.shot("unread_question")
 goes("the whole text", "a yes", function() S.tap("Continue") end)
 goes("the whole text", "and the next tap asks nothing", ask)
+S.closeAll()
+-- The line about spoilers of the last request, and whether it is there
+local function reminded(expected, what)
+    local there = sent[#sent].text:find("Do not reveal", 1, true) ~= nil
+    S.check(there == expected, what .. ": " .. (there and "reminded" or "not reminded"))
+end
+reminded(true, "a passage explained by the whole text")
+local ABOUT = S.plugin.settings:readSetting("custom_actions")[1].id
+local function about()
+    S.plugin:executeBookLevelAction(ABOUT)
+    S.settle()
+end
+goes("nothing", "the reader's own action about the book asks", about)
+S.shot("own_book_action")
+S.tap({ "^Up to current position" })
+goes("the text up to the page", "up to the place", function() S.tap("Run") end)
+reminded(true, "the book up to the place")
+S.closeAll()
+about()
+S.tap({ "^Full document" })
+goes("nothing", "the whole book: a question first", function() S.tap("Run") end)
+goes("the whole text", "a yes", function() S.tap("Continue") end)
+reminded(false, "asked for on purpose, the whole book may be told of")
 S.closeAll()
 require("koassistant.books.book_settings").show({ plugin = S.plugin, ui = S.ui })
 S.settle()

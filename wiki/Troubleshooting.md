@@ -16,10 +16,10 @@ If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your readi
 | Recap uses only the book's title | Book text: answer Allow when it asks, or check for a Never |
 | Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never. If no popup opens, hold the action: **Source** says what a tap takes |
 | Analyze in Context ignores your highlights or notes | Highlights; Notes adds your notes, Notebook your notebook: answer Allow when it asks |
-| A custom action with `{highlights}` stays empty | Highlights (or Notes) allowed, and **Highlights** ticked on the action's page |
-| A custom action with `{notebook}` stays empty | Notebook allowed, and **Notebook** ticked on the action's page |
+| A custom action with `{highlights}` stays empty | Highlights (or Notes) allowed, and **Highlights** on Yes on the action's page |
+| A custom action with `{notebook}` stays empty | Notebook allowed, and **Notebook** on Yes on the action's page |
 | A custom action with `{book_text}` stays empty | Book text allowed, and **Book text** on Yes on the action's page |
-| A custom action with `{summary_cache}`, `{analyze_cache}` or `{xray_cache}` stays empty | The book has that result, Book text is allowed, and **Saved results** is ticked on the action's page |
+| A custom action with `{summary_cache}`, `{analyze_cache}` or `{xray_cache}` stays empty | The book has that result, Book text is allowed, and **Saved results** is on Yes on the action's page |
 
 **Why:** personal data (highlights, notes, notebook, book text) is not shared with AI providers unasked: each kind is on Ask, the first action that wants it asks, and "Not for this book" in that question sets the book's value to Never. Book text, highlights, notes, the notebook and the text around what you tap can each be set for one book in **Book Settings → Privacy & Data** (and for a whole folder in its [Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and a book's Never wins over the value here, even for a trusted provider. The whole model is on [Privacy and Data](Privacy-and-Data).
 

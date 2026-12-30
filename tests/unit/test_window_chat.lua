@@ -621,12 +621,14 @@ TestRunner:test("what ONE action takes of the window's text is what it takes of 
     TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do {highlighted_text}", use_surrounding_context = false }, f, "auto"), "none")
     TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do {highlighted_text}", source_selection = {} }, f, "auto"), "none")
     TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do {highlighted_text}\n{context_section}" }, f, "auto"), "none")
-    -- an action set ALWAYS to take it: whatever the reader's setting says, the sentence at least
+    -- an action set to take it: as much as the reader's setting says, and off is off (B1197)
     local wiki = Actions.getById("wiki")
     TestRunner:assertEqual(wiki.use_surrounding_context, true)
     TestRunner:assertEqual(WindowChat.actionMode(wiki, f, "auto"), "auto")
-    TestRunner:assertEqual(WindowChat.actionMode(wiki, f, "none"), "sentence")
-    TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do", use_surrounding_context = true, context_mode = "paragraph" }, f, "none"), "paragraph")
+    TestRunner:assertEqual(WindowChat.actionMode(wiki, f, "none"), "none")
+    TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do", use_surrounding_context = true, context_mode = "paragraph" }, f, "none"), "none")
+    -- (beside a scope picker of its own as well, which takes none by itself: above)
+    TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do", use_surrounding_context = true, source_selection = {} }, f, "auto"), "auto")
     -- one of the reader's own that is a dictionary action: the word's sentence, and nothing beside it
     TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Roots of {highlighted_text}", dictionary_action = true }, f, "whole"), "none")
 end)

@@ -8433,6 +8433,10 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               -- reads the whole document, so the consent is exactly right.
               covers_unread = not is_to_position and reading_progress
                   and reading_progress.decimal < 1
+              -- (the text is what an action on the book is about, as a section
+              -- is; around a passage it is only what the passage stands in. A
+              -- built-in that leaves the reminder out has a rule of its own)
+              explicit_span = covers_unread and not opts.for_highlight and not action.skip_spoiler
             elseif (state.scope == "section" or state.scope == "range")
                 and state.section_entry then
               -- One check on the END bound covers a beyond-position start too
@@ -8454,8 +8458,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               if explicit_span then
                 -- Consenting to an EXPLICIT beyond-position span stands the
                 -- spoiler nudge down for this request (prompt and content
-                -- agree); full-document consent keeps the nudge (the round-4
-                -- stance: whole-book context, spoiler-safe answer). One-shot,
+                -- agree); full-document consent on a passage keeps the nudge
+                -- (the round-4 stance: whole-book context, spoiler-safe answer).
+                -- One-shot,
                 -- consumed at the first protected send, strays scrubbed at
                 -- every entry point.
                 configuration.features._spoiler_scope_consent = true

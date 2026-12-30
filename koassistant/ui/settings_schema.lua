@@ -1776,7 +1776,7 @@ local SettingsSchema = {
                         return T(_("Surrounding Context: %1"), labels[mode] or mode)
                     end,
                     callback = "buildDictionaryContextModeMenu",
-                    help_text = _("How much text around the word goes along with a dictionary action: Quick Define, Dictionary, Deep Analysis, and any of yours that has the tick Dictionary action on its page. The Ctx button in the dictionary window turns it on or off for one lookup; Book Settings can hold a book's own."),
+                    help_text = _("How much text around the word goes along with a dictionary action: Quick Define, Dictionary, Deep Analysis, and any of yours set as a dictionary action on its page. The Ctx button in the dictionary window turns it on or off for one lookup; Book Settings can hold a book's own."),
                 },
                 {
                     id = "dictionary_context_chars",
@@ -1933,7 +1933,7 @@ local SettingsSchema = {
                     path = "features.dictionary_disable_auto_save",
                     turned = true,
                     default = true,
-                    help_text = _("Off (the default): the answers of dictionary actions (the tick on an action's page) are not saved as chats by themselves. Save one from the chat window, or write a reply, and it is a chat like any other. On: they are saved as Auto-save Chats says."),
+                    help_text = _("Off (the default): the answers of dictionary actions (Dictionary action on an action's page) are not saved as chats by themselves. Save one from the chat window, or write a reply, and it is a chat like any other. On: they are saved as Auto-save Chats says."),
                 },
                 {
                     -- Whether a looked-up word is kept in KOReader's Vocabulary

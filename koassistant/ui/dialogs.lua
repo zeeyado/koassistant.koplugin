@@ -4969,8 +4969,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         config.features._selection_context_window = nil  -- consume: one launch per entry
         -- Session override (Scope chip, highlight facet — dialog-launched only): the
         -- just-in-time _highlight_context_active transient wins over per-book/global;
-        -- "none" is an explicit session OFF. Explicit per-action modes still win
-        -- inside effectiveSurroundingContextMode.
+        -- "none" is an explicit session OFF. What the action says itself is read
+        -- inside effectiveSurroundingContextMode, where none is none for every action.
         local session_ctx = config.features._highlight_context_active
         config.features._highlight_context_active = nil  -- consume
         local sc_mode = PromptsActions.effectiveSurroundingContextMode(
@@ -10634,8 +10634,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 elseif highlighted_text then
                     -- Highlight facet: session override of the ambient surrounding-context
                     -- mode (the deferred surrounding_context_plan.md step-3 control).
-                    -- Applies to freeform Send AND dialog-launched nil-flag actions;
-                    -- explicit per-action modes still win in effectiveSurroundingContextMode.
+                    -- Applies to freeform Send AND dialog-launched actions: how much, or none,
+                    -- unless the action itself takes none (effectiveSurroundingContextMode).
                     -- Label is a COUNT (maintainer 2026-08-17): the number reflects
                     -- what actually rides — ambient/default context counts, an
                     -- "Also send" book scope counts — OFF only when nothing does.

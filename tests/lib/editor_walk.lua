@@ -96,7 +96,7 @@ local function windowText(w)
     if type(w.value_table) == "table" then out[#out + 1] = "  values = " .. table.concat(w.value_table, " ") end
     for _idx, item in ipairs(isPage(w) and w.item_table or {}) do
         local row = item.row or {}
-        out[#out + 1] = "  | " .. item.text .. (row.value and "  =  " .. row.value or "") .. (row.follows and " {grey}" or "")
+        out[#out + 1] = "  | " .. item.text .. (row.value and "  =  " .. row.value or "") .. (row.grey and " {grey}" or "")
     end
     for _idx, row in ipairs(rowsOf(w)) do
         local cells = {}
@@ -244,6 +244,7 @@ function Walk:reset()
             return (keys and keys[id]) == true or (type(cfg) == "table" and cfg.api_key_required == false)
         end,
         onKOAssistantAISettings = function() self.said[#self.said + 1] = "Quick Settings opens" end,
+        onKOAssistantSettings = function(_p, id) self.said[#self.said + 1] = "the settings of " .. tostring(id) .. " open" end,
         showFeaturePanel = function(_p, screen) self.said[#self.said + 1] = "the panel of " .. screen .. " opens" end,
         testModel = function(_p, provider, model) self.said[#self.said + 1] = "a test of " .. provider .. " " .. model end,
     }, { __index = self.lists })
@@ -365,7 +366,7 @@ end
 function Walk:value(id)
     local row = self:row(id)
     assert(row, "the page has no row " .. id)
-    return row.value, row.follows == true
+    return row.value, row.grey == true
 end
 
 --- A button's words without its mark, and without what stands in brackets behind

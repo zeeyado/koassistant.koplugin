@@ -83,16 +83,16 @@ With **Show KOAssistant Buttons** on (the default), KOAssistant adds its diction
 
 ### Dictionary actions
 
-A dictionary action is one that is about a single word. Quick Define, Dictionary and Deep Analysis are, and so is any action of yours with the tick **Dictionary action** on [its page](Actions-and-Menus#an-actions-page). The Dictionary settings are its settings:
+A dictionary action is one that is about a single word. Quick Define, Dictionary and Deep Analysis are, and so is any action of yours that has **Dictionary action** on **Yes** on [its page](Actions-and-Menus#an-actions-page). The Dictionary settings are its settings:
 
 - **The word's sentence goes along,** as much as [Surrounding Context](#surrounding-context-of-a-word) says, with the word marked in it. It stands where the prompt has `{context_section}`, else at the prompt's end.
 - **The answer is kept as a definition.** A note takes what **Note Content** says and a copy what **Copy Content** says (the definition alone, as shipped), and the [Anki file](Conversations-Notebooks-and-Export#export-saved-answers-for-anki) counts it among the definitions. The highlight stays on the word.
 - **It stays out of your chat history** until you save it or write a reply, unless **Save Lookups as Chats** is on ([Saving lookups and translations](#saving-lookups-and-translations)).
 - **What you attached** in a Chat/Action window stays out of it.
 
-The tick decides this, not the window the answer opens in and not the place you started it from. A dictionary action can answer in the chat window. An action without the tick stays an ordinary one in a dictionary window too, and under the buttons of KOReader's dictionary: Explain, tapped there, is a chat saved like any other.
+That row decides this, not the window the answer opens in and not the place you started it from. A dictionary action can answer in the chat window. An action with **No** there stays an ordinary one in a dictionary window too, and under the buttons of KOReader's dictionary: Explain, tapped there, is a chat saved like any other.
 
-An action you make with **New Action…** from the list of the dictionary window's buttons has the tick from the start. An action you made before v0.27 whose answer opens in a dictionary window got it with the update.
+An action you make with **New Action…** from the list of the dictionary window's buttons is one from the start. An action you made before v0.27 whose answer opens in a dictionary window became one with the update.
 
 ## Surrounding context of a word
 
@@ -153,7 +153,7 @@ The highlight bypass does the same for text selections, running an action (Trans
 
 ## Dictionary windows
 
-An action's answer opens in one of these windows, set on its page (**Answer opens in**, for actions on selected text; see [Actions and Menus](Actions-and-Menus#an-actions-page)). The window is how the answer looks; what makes an action a [dictionary action](#dictionary-actions) is its tick:
+An action's answer opens in one of these windows, set on its page (**Answer opens in**, for actions on selected text; see [Actions and Menus](Actions-and-Menus#an-actions-page)). The window is how the answer looks; what makes an action a [dictionary action](#dictionary-actions) is the row of that name:
 
 - **Small dictionary window** (the default for Dictionary and Quick Define): a small window for quick lookups. It opens at 60% of the screen height and grows to fit a longer answer, up to 80%, so there is always room to tap outside and close it. Tap **→ Chat** to continue in the full chat window.
 - **Dictionary window** (the default for Deep Analysis): a full-size window with the same buttons, and more room for detailed content such as morphology and etymology. **→ Chat** opens the full chat window.
@@ -348,7 +348,7 @@ For the best results, fit them to your own use. You can [change a built-in's pro
 5. Make it the bypass for one-tap lookups: **Settings → Dictionary → Dictionary Bypass**.
 6. For the fastest answers, leave the bypass on Quick Define, or point it at your own lightweight action.
 
-A duplicate keeps the original's window, its model and reasoning settings and the tick **Dictionary action**. Put the dictionary language into your prompt with `{dictionary_language}`, and say with `{context_section}` (or `{context}`) where the word's sentence stands; without it the sentence comes at the end ([Template Variables](Template-Variables)).
+A duplicate keeps the original's window and its model and reasoning settings, and is a dictionary action as well. Put the dictionary language into your prompt with `{dictionary_language}`, and say with `{context_section}` (or `{context}`) where the word's sentence stands; without it the sentence comes at the end ([Template Variables](Template-Variables)).
 
 **From scratch:** open **Settings → Menus & Buttons → Dictionary Window → Dictionary Window Buttons** and tap **☰ → New Action…**. Give it a name and a prompt, and it is in the window and a [dictionary action](#dictionary-actions) from the start ([Creating actions](Actions-and-Menus#creating-actions)).
 

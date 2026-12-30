@@ -297,10 +297,14 @@ TestRunner:suite("Actions.effectiveSurroundingContextMode — tri-state matrix")
 TestRunner:test("nil flag with the placeholder in the prompt resolves like flag true (B429)", function()
     local action = { id = "custom", use_reading_progress = true, prompt = "Around: {surrounding_context}" }
     TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "paragraph"), "paragraph", "ambient mode adopted")
-    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "none"), "sentence", "ambient off still extracts")
-    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, nil), "sentence", "ambient unset still extracts")
+    -- (also beside the book's text, where an action whose prompt says nothing takes none)
+    action.source_selection = true
+    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "sentence"), "sentence", "beside a scope of its own")
+    TestRunner:assertNil(Actions.effectiveSurroundingContextMode(action, {}, "none"), "off is off")
+    TestRunner:assertNil(Actions.effectiveSurroundingContextMode(action, {}, nil), "ambient unset")
     local section = { id = "custom2", prompt = "{surrounding_context_section}", context_mode = "paragraph" }
-    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(section, {}, nil), "paragraph", "own context_mode wins")
+    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(section, {}, "sentence"), "paragraph", "own context_mode wins")
+    TestRunner:assertNil(Actions.effectiveSurroundingContextMode(section, {}, "none"), "but not over off")
 end)
 
 TestRunner:test("nil action (freeform) follows the ambient mode", function()
@@ -314,15 +318,18 @@ TestRunner:test("flag false always wins", function()
     TestRunner:assertNil(Actions.effectiveSurroundingContextMode(action, {}, "paragraph"))
 end)
 
-TestRunner:test("flag true: own context_mode > ambient > sentence fallback", function()
+TestRunner:test("flag true: own context_mode > ambient, and off is off for it too (B1197)", function()
     local action = { id = "wiki", use_surrounding_context = true, prompt = "x {surrounding_context_section}" }
     TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "paragraph"),
         "paragraph", "ambient mode adopted")
-    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "none"),
-        "sentence", "global none → sentence fallback (explicit-true actions still work)")
+    TestRunner:assertNil(Actions.effectiveSurroundingContextMode(action, {}, "none"), "None in Settings is none for every action")
     action.context_mode = "characters"
     TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(action, {}, "paragraph"),
         "characters", "action's own mode wins")
+    TestRunner:assertNil(Actions.effectiveSurroundingContextMode(action, {}, "none"), "but not over None")
+    -- (a translation has a switch of its own, and a sentence at least while that is on)
+    TestRunner:assertEqual(Actions.effectiveSurroundingContextMode({ id = "translate", prompt = "x" },
+        { translate_use_context = true }, "none"), "sentence", "Translate's own switch")
 end)
 
 TestRunner:test("nil flag: ambient with structural skips", function()

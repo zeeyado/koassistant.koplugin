@@ -275,8 +275,9 @@ TestRunner:test("the facts behind it: what an action follows, always does and ne
     -- a reader's own action: every flag left open follows
     local own = { id = "mine", context = "highlight", prompt = "Tell me about {highlighted_text}", source = "ui" }
     same(facts(own), "domain web ctx attach spoiler |  | tools quick")
+    -- (one set to take the text around the selection takes as much as the button says, none included)
     own.use_surrounding_context = true
-    same(facts(own), "domain web attach spoiler | ctx | tools quick")
+    same(facts(own), "domain web ctx attach spoiler |  | tools quick")
     -- a book action: no selection, so nothing around one; the rest by its flags
     same(facts({ id = "b", context = "book", prompt = "About {title}", accept_quick_answer = true }),
         "domain web quick attach spoiler |  | tools")

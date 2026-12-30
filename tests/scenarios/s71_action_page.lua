@@ -12,7 +12,10 @@ tests/unit/test_action_editor.lua's):
   keep the height every other page's have;
 - the value at the right never costs a row its name, however long either is;
 - a pick shows on the page at once, on the page of the list the reader is on, and
-  the last line of an edited row's list puts that row back to its default;
+  the last line of an edited row's list puts that row back to its default; a row
+  that says Yes or No turns at a tap;
+- the window an answer opens in stands there whether the Minimal Popup comes first
+  or not; the last heading takes a finger's tap and says what its rows are;
 - it fills a turned screen and is on the same rows there;
 - the prompt's box: Insert... opens above the keyboard and puts its placeholder
   into the text; a changed prompt is not thrown away without a question;
@@ -141,34 +144,71 @@ end
 whole("Explain")
 
 -- A pick counts at once and shows where the reader is
-S.check(value("web") == "Never" and row("web").mandatory_dim ~= true, "Web search: Never, the action's own")
+S.check(value("web") == "Off" and row("web").mandatory_dim ~= true, "Web search: Off, the action's own")
+S.check(value("model") == "Not set" and row("model").mandatory_dim == true, "Model: " .. value("model") .. ", in grey")
 tapRow("web")
-S.check(table.concat(S.texts(), " | ") == "○ Follow global (Off) | ○ Always | ● Never | Cancel",
+S.check(table.concat(S.texts(), " | ") == "○ Not set | ○ On | ● Off | Cancel",
     "a tap opens its choices: " .. table.concat(S.texts(), " | "))
 S.shot("web")
-S.tap({ "Always$" })
-S.check(page() == p and value("web") == "Always" and row("web").text == PENCIL .. " Web search", "the page shows the pick, and that it is edited")
+S.tap("○ On")
+S.check(page() == p and value("web") == "On" and row("web").text == PENCIL .. " Web search", "the page shows the pick, and that it is edited")
 tapRow("web")
-S.check(table.concat(S.texts(), " | "):find("● Always | ○ Never (default) | Reset to Default | Cancel", 1, true) ~= nil,
+S.check(table.concat(S.texts(), " | ") == "○ Not set | ● On | ○ Off (default) | Reset to Default | Cancel",
     "now the list ends with the way back: " .. table.concat(S.texts(), " | "))
 S.shot("web_edited")
 S.tap("Reset to Default")
-S.check(page() == p and value("web") == "Never" and row("web").text == "Web search", "one tap, and the row is its default again")
+S.check(page() == p and value("web") == "Off" and row("web").text == "Web search", "one tap, and the row is its default again")
 tapRow("web")
-S.tap({ "Always$" })
+S.tap("○ On")
+-- The window an answer opens in is named whether the popup comes first or not
+S.check(value("window") == "Chat window" and value("popup") == "No", "Answer opens in: " .. value("window") .. ", Uses Minimal Popup: " .. value("popup"))
+tapRow("popup")
+S.check(page() == p and value("window") == "Chat window" and value("popup") == "Yes", "one tap, and the popup comes first: " .. value("window")
+    .. ", " .. value("popup"))
+S.shot("popup_first")
+tapRow("window")
+S.check(S.top().title:find("A tap on it there opens this window.", 1, true) ~= nil and S.find("● Chat window") ~= nil,
+    "its list says what the window is then for: " .. S.top().title:gsub("\n", " / "))
+S.shot("window")
+S.tap("Cancel")
+tapRow("popup")
+S.check(value("popup") == "No", "a second tap, and it does not")
+-- The last heading, tapped by a finger where it stands
+goTo("may_use")
+UIManager:forceRePaint()
+do
+    local spot
+    for i = (p.page - 1) * p.perpage + 1, math.min(#p.item_table, p.page * p.perpage) do
+        if p.item_table[i].row.id == "may_use" then spot = p.item_group[i - (p.page - 1) * p.perpage] end
+    end
+    local at = spot and spot.dimen
+    S.check(at ~= nil and at.y > 0, "the heading stands on the page")
+    UIManager:sendEvent(Event:new("Gesture", { ges = "tap", time = require("ui/time").now(),
+        pos = require("ui/geometry"):new{ x = at.x + math.floor(at.w / 3), y = at.y + math.floor(at.h / 2), w = 0, h = 0 } }))
+    S.settle(1)
+    UIManager:forceRePaint()
+    S.check(S.top() ~= p and tostring(S.top().text):find("^Yes: the action may use this, if Privacy & Data in Settings allows it too%.") ~= nil
+        and S.top().text:find("What you add yourself with Ctx or Attach goes along too.", 1, true) ~= nil,
+        "and says what its rows are: " .. tostring(S.top().text):gsub("\n", " / "))
+    S.shot("may_use")
+    UIManager:close(S.top())
+    S.settle()
+end
 goTo("notebook")
 local at = p.page
 S.check(at > 1, "Notebook is on page " .. at)
 tapRow("notebook")
-S.check(S.top().ok_callback ~= nil, "a tick for what the prompt has no place for asks first: " .. tostring(S.top().text))
+S.check(S.top().ok_callback ~= nil, "a Yes for what the prompt has no place for asks first: " .. tostring(S.top().text))
 S.shot("no_place")
 UIManager:close(S.top())
 S.settle()
-S.check(row("notebook").text == "☐ Notebook", "and nothing is ticked without a yes: " .. row("notebook").text)
-tapRow("book_info")
-S.check(p.page == at and row("book_info").text == "☐ " .. PENCIL .. " Title and author", "a tick turns on the page it is on: " .. row("book_info").text)
+S.check(row("notebook").text == "Notebook" and value("notebook") == "No", "and nothing is switched on without one: " .. value("notebook"))
+tapRow("around")
+S.check(p.page == at and row("around").text == PENCIL .. " Surrounding Context" and value("around") == "No",
+    "a row turns on the page it is on: " .. row("around").text .. ", " .. value("around"))
 S.shot("second")
-tapRow("book_info")
+tapRow("around")
+S.check(row("around").text == "Surrounding Context" and value("around") == "Yes", "and back: " .. value("around"))
 
 -- A turned screen, as KOReader tells it on Android
 local function turn(mode)
@@ -236,7 +276,7 @@ end
 list:onMenuHold(listed("thematic_connection"))
 S.settle()
 tapRow("web")
-S.check(S.find("● Automatic") ~= nil and S.top().title:find("Automatic: never, but a paper, and an answer", 1, true) ~= nil,
+S.check(S.find("● Automatic") ~= nil and S.top().title:find("Automatic: off, except for a paper and for an answer made without the book's text.", 1, true) ~= nil,
     "Thematic Connection's web search: " .. S.top().title:gsub("\n", " / "))
 S.shot("web_automatic")
 S.tap("Cancel")
@@ -320,7 +360,7 @@ S.shot("builtin_reset")
 yes()
 S.check(value("prompt") == "Default" and service:getAction("highlight", "explain").prompt == nil, "reset: " .. value("prompt"))
 tapRow("web")
-S.tap({ "Always$" })
+S.tap("○ On")
 close()
 
 -- ── A new action ────────────────────────────────────────────────────────────
@@ -387,9 +427,9 @@ S.check(S.find("Edit…") ~= nil and S.top().text:find("\nRun once:$") ~= nil, "
 S.shot("held")
 S.tap("Edit…")
 S.check(page() ~= nil and page().title == "Explain", "Edit… opens its page, over the book")
-S.check(value("web") == "Always", "with what was picked before")
+S.check(value("web") == "On", "with what was picked before")
 tapRow("web")
-S.tap({ "Never" })
+S.tap("○ Off (default)")
 close()
 S.check(S.top() == menu or S.find("Where it comes from") ~= nil, "the X leads back to the menu on the passage")
 S.check(S.ui.highlight.selected_text ~= nil, "and the passage is still picked")

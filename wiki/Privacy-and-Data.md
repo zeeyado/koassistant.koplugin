@@ -128,7 +128,7 @@ In **Settings → Reading & Library**:
 - **Library Scan** (default: Ask): the same value as in Privacy & Data. Needed by the scan-based library actions (Next Read, Discover New, Analyze Library, Challenge My Taste) and the Suggest from Library book action. Find Similar and Recommend add your library to their answer when Library Scan is allowed, but don't need it.
 - **Library Folders**: the folders a library action starts with, ticked by default (grayed out while Library Scan is Never). Each run can untick them or add others in [the folder window](#the-folder-window); none has to be set. The library dialog starts from them too: its pick lasts while that dialog is open, and with every folder unticked no list is sent. Book actions (Suggest from Library, Find Similar) start from them as well.
 
-A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and the tick at **Library Scan** on the action's page (see [Design Choices](#design-choices)).
+A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and **Library Scan** on **Yes** on the action's page (see [Design Choices](#design-choices)).
 
 ### Graceful Degradation
 
@@ -275,7 +275,7 @@ Actions with a source-selection popup (Explain in Context, Analyze in Context, K
 
 ### Double-gating for Custom Actions
 
-When you create a custom action from scratch, sensitive data requires both the kind's value (Allow, or your answer to the question) AND a per-action permission flag. This prevents accidental data leakage when you use sensitive placeholders: allowing a kind doesn't automatically expose that data in all your custom actions. The ticks stand under **WHAT IT USES** on the action's page. A placeholder you put into a prompt in the app sets the tick it needs and says so, and you can take it off again; in `custom_actions.lua` a placeholder never switches a flag on (see [Actions and Menus](Actions-and-Menus#an-actions-page)).
+When you create a custom action from scratch, sensitive data requires both the kind's value (Allow, or your answer to the question) AND a per-action permission flag. This prevents accidental data leakage when you use sensitive placeholders: allowing a kind doesn't automatically expose that data in all your custom actions. The flags are the rows under **WHAT IT MAY USE BY ITSELF** on the action's page. A placeholder you put into a prompt in the app switches on the row it needs and says so, and you can switch it off again; in `custom_actions.lua` a placeholder never switches a flag on (see [Actions and Menus](Actions-and-Menus#an-actions-page)).
 
 > **For built-in actions:** you only answer the question (or set the value). Built-in actions already have the appropriate per-action flags set, and a copy of a built-in action inherits its data-access flags.
 
@@ -284,18 +284,18 @@ Which flags each data type needs (relevant when you create custom actions from s
 | Data Type | The value (Settings → Privacy & Data) | On the action's page |
 |-----------|----------------|-----------------|
 | Book text | Book text | **Book text**: Yes, or Ask every time |
-| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | **Saved results** ticked (`use_xray_cache`), plus **Highlights** if the cache was built with highlights |
-| Analyze / Summary caches | Book text if the cache was built with text | **Saved results** ticked (`use_analyze_cache`, `use_summary_cache`) |
-| Highlights | Highlights (or Notes) | **Highlights** ticked |
-| Annotations | Notes (degrades to highlights when notes are not allowed but highlights are) | **Notes** ticked |
-| Notebook | Notebook | **Notebook** ticked |
-| Library catalog | Library Scan + a folder ticked for the run | **Library Scan** ticked |
-| Reading statistics | Reading statistics (they ride the library catalog, so Library Scan too) | **Reading statistics** ticked (with **Library Scan**) |
-| Text around what you tap* | Text around what you tap (Allow by default) | **Surrounding Context** (`use_surrounding_context`): Follow global (it follows the setting of that name; how a new action starts), Always (also what a prompt with `{surrounding_context}` gets) or Never |
+| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | **Saved results**: Yes (`use_xray_cache`), plus **Highlights** if the cache was built with highlights |
+| Analyze / Summary caches | Book text if the cache was built with text | **Saved results**: Yes (`use_analyze_cache`, `use_summary_cache`) |
+| Highlights | Highlights (or Notes) | **Highlights**: Yes |
+| Annotations | Notes (degrades to highlights when notes are not allowed but highlights are) | **Notes**: Yes |
+| Notebook | Notebook | **Notebook**: Yes |
+| Library catalog | Library Scan + a folder ticked for the run | **Library Scan**: Yes |
+| Reading statistics | Reading statistics (they ride the library catalog, so Library Scan too) | **Reading statistics**: Yes (with **Library Scan**) |
+| Text around what you tap* | Text around what you tap (Allow by default) | **Surrounding Context** (`use_surrounding_context`): Yes, as much as the setting of that name says (how a new action starts), or No |
 | Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same as above |
 | Page text* | Text around what you tap | Automatic when the prompt uses a `{page_text}` placeholder |
 
-\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is what Surrounding Context says (**Settings → AI Answers → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Always**. For one action it is the row **Surrounding Context** on its page; in `custom_actions.lua` leave `use_surrounding_context` out to follow the setting, or set it to `true` (always) or `false` (never). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
+\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is what Surrounding Context says (**Settings → AI Answers → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone, with every action. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Yes**. For one action it is the row **Surrounding Context** on its page (`use_surrounding_context` in `custom_actions.lua`). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
 > **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 
@@ -369,7 +369,7 @@ Library scanning is triple-gated:
 
 1. the **Library Scan** value (Ask by default; the question offers **Always allow**);
 2. at least one folder ticked for the run: your library folders start ticked, and you can add others ([the folder window](#the-folder-window));
-3. the tick at **Library Scan** on the action's page.
+3. **Library Scan** on **Yes** on the action's page.
 
 Trusted providers follow their own column for the first gate but still need a folder.
 

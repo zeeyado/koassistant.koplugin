@@ -118,9 +118,9 @@ TestRunner:test("the list names each field once, and every field an action's pag
     for name in src:gmatch("state%.([%a_]+)") do known(name) end
     -- (what a pick writes: `set = function(s) s.<field> = ... end`)
     for name in src:gmatch("[^%a_.]s%.([%a_]+) = ") do known(name) end
-    -- its ticks, the group "What it may use", and what each row stands for
-    local ticks = 0
-    for name in src:gmatch(' tick%("[%a_]+", _%b(), "([%a_]+)"') do known(name); ticks = ticks + 1 end
+    -- its rows of two values, the group of what an action may use, and what each row stands for
+    local turned = 0
+    for name in src:gmatch('_turn%("([%a_]+)"%)') do known(name); turned = turned + 1 end
     local uses, stands_for = 0, 0
     for name in assert(src:match("\nlocal MAY_USE = (%b{})"), "the group's list"):gmatch("\n    ([%a_]+) = {") do
         known(name); uses = uses + 1
@@ -128,8 +128,8 @@ TestRunner:test("the list names each field once, and every field an action's pag
     for fields in assert(src:match("\nlocal FIELDS_OF = (%b{})"), "what a row stands for"):gmatch("= (%b{})") do
         for name in fields:gmatch('"([%a_]+)"') do known(name); stands_for = stands_for + 1 end
     end
-    TestRunner:assertTrue(used > 60 and ticks >= 2 and uses >= 6 and stands_for >= 12,
-        string.format("the page's fields were found (%d, ticks %d, may use %d, rows %d)", used, ticks, uses, stands_for))
+    TestRunner:assertTrue(used > 60 and turned >= 3 and uses >= 6 and stands_for >= 12,
+        string.format("the page's fields were found (%d, turned %d, may use %d, rows %d)", used, turned, uses, stands_for))
 end)
 
 TestRunner:test("an editor opens with an action's values, wherever the action keeps them, in tables of its own", function()

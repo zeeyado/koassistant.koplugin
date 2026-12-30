@@ -4,7 +4,7 @@ Actions are the buttons that ask the AI something: Explain, Translate, X-Ray and
 
 ## Managing actions
 
-An action is a prompt template with settings of its own: it can have its own model, reasoning, web search, behavior, domain and answer language, whatever yours are. How its prompt joins the rest of the request is explained in [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). When you start an action from a Chat/Action window, you can add your own input (a question, more context or a specific request), which is combined with the action's prompt: see [Adding extra instructions to an action](#adding-extra-instructions-to-an-action).
+An action is a prompt template with settings of its own: it can have its own model, reasoning, web search, behavior and domain, whatever yours are. How its prompt joins the rest of the request is explained in [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). When you start an action from a Chat/Action window, you can add your own input (a question, more context or a specific request), which is combined with the action's prompt: see [Adding extra instructions to an action](#adding-extra-instructions-to-an-action).
 
 **Settings → Actions & Prompts** holds three rows:
 
@@ -35,15 +35,16 @@ The lists that place actions in a menu (Highlight Menu Buttons and the others) m
 
 ### An action's page
 
-Hold an action in Manage Actions, or long-press its button and tap **Edit…**, for its page: the name of each setting at the left, its value at the right. A tap on a row changes it, and the change counts at once; only what you type has a **Save**. The **×** leads back to where you opened the page.
+Hold an action in Manage Actions, or long-press its button and tap **Edit…**, for its page: the name of each setting at the left, its value at the right. A tap on a row changes it, and the change counts at once: a row that says **Yes** or **No** turns to the other, any other opens a list. Only what you type has a **Save**. The **×** leads back to where you opened the page.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png" width="360" alt="The page of Explain, a built-in action: its settings in one list, gray where they follow yours, a pencil before the one that was edited"></a>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png" width="360" alt="The page of Explain, a built-in action: its settings in one list, gray where the action has no value of its own, a pencil before the one that was edited"></a>
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page_own.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page_own.png" width="360" alt="The page of an action of the reader's own: the same list, with its name, what it works on and its prompt"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-- **A gray value follows your settings** and says what they are at the moment: "Follow global (On)", or "Follow this book (Off)" where the open book has a value of its own.
+- **Not set** (gray): the action has no value of its own here, so yours counts, as it does everywhere else.
 - **A black value is the action's own**, whatever your settings are.
-- **✎ before a row** (a pencil): you edited this on a built-in action. In the list behind the row, "(default)" marks the value it came with, and the last line, **Reset to Default**, puts this one setting back. What you did not edit follows when an update of KOAssistant improves the action.
+- **The gray name of a page** (**X-Ray Settings**, **Image Settings**, **Translate Settings**, **Dictionary Settings**): this is set on that page, and a tap leads there.
+- **✎ before a row** (a pencil): you edited this on a built-in action. In the list behind the row, "(default)" marks the value it came with, and the last line, **Reset to Default**, puts this one setting back (a second tap does it for a row that says Yes or No). What you did not edit follows when an update of KOAssistant improves the action.
 
 | Row | What you decide there |
 |---|---|
@@ -52,40 +53,40 @@ Hold an action in Manage Actions, or long-press its button and tap **Edit…**, 
 | **Prompt** | What the AI is asked. A tap opens the text to change it; a built-in's default prompt stays a tap away, to read or to put back ([Changing a built-in's prompt](#changing-a-built-ins-prompt)). |
 | **In menus** | Which menus have its button, with a tick for each one that can ([Where actions appear](#where-actions-appear)). |
 | **Gesture** | For an action about a book and for a general one: the gestures that start it. A tap gives it one or takes one away, at once ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)). |
-| **Answer opens in** | For selected text: **Chat window**, **Dictionary window** (with the dictionary's buttons), **Small dictionary window**, or **Translate window** (the language and the original text one tap away). With **Minimal Popup first** the answer opens in the small popup at your selection, and that window comes where more is wanted. It is the same tick as in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)). |
-| **Dictionary action** | For selected text: a tick for an action that is about one word. Your [Dictionary settings](Dictionary-and-Translation#dictionary-actions) then say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats. This tick decides that, not the window its answer opens in. Quick Define, Dictionary and Deep Analysis come with it. |
+| **Answer opens in** | For selected text: **Chat window**, **Dictionary window** (with the dictionary's buttons), **Small dictionary window**, or **Translate window** (the language and the original text one tap away). |
+| **Uses Minimal Popup** | For selected text: with **Yes** the answer comes in the small popup at your selection first, and a tap on it there opens the window of the row above. It is the same choice as in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)). **Yes, but off in Settings** says that **Minimal Popup View** is off there, so no answer comes in it. |
+| **Dictionary action** | For selected text: **Yes** for an action that is about one word. Your [Dictionary settings](Dictionary-and-Translation#dictionary-actions) then say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats. This row decides that, not the window its answer opens in. Quick Define, Dictionary and Deep Analysis come that way. |
 
 **HOW IT ANSWERS**
 
 | Row | What you can pick |
 |---|---|
-| **Model** | **Follow global**, a speed, one of your ♥ favorites, or **Another Model…**: every provider you have a key for, your own servers too. The speeds are the ones your provider has a model for, out of Ultrafast, Fast, Standard, Flagship and Frontier, each with the model it means now: **Fast (claude-haiku-5-5)**, for example. A speed goes along when you change your provider; a model you pinned to it in Settings → Model & Keys → Tier Models (Global) is used, and Settings → Model & Keys → Faster Models for Quick Actions turns all of them off ([Providers and Models](Providers-and-Models#model-speed-tiers)). |
-| **Reasoning** | How long the model thinks before it answers: **Follow global**, **Off**, **Low**, **Medium** or **High** for whichever provider answers, or **By provider…** for a value of its own for each ([Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)). |
-| **Web search** | **Follow global** (your setting for all books, unless this book or the window's Web button says otherwise), **Always** or **Never**. Never means never, in every run. Some built-ins come with **Automatic** instead: they do not search either, but for a [paper](Types-of-Text#papers), or when they answer without the book's text, they follow your setting. The list says which of the two it is for that action. |
-| **Behavior** | **Follow global**, **None**, any [behavior](Prompts-Behaviors-and-Domains), or **Custom…**, typed in. |
-| **Domain** | **Follow global** (your domain for all books, unless this book has its own), **None**, or one domain. |
-| **Background note** | Whether your note about the book ([Background](Prompts-Behaviors-and-Domains#the-per-book-background)) goes along: **Sent** or **Left out**. Its domain has no say in this. |
-| **Answer language** | **Follow global**, or **Left to the prompt**, for a prompt that names the language itself. |
-| **Spoiler Protection** | **Follow global**: while [spoiler protection](Spoiler-Protection) is on, a line tells the AI to say nothing of what comes after your place in the book. **Left to the prompt** leaves that line out, for a prompt that has words of its own about it or needs none. Recap, Translate, the dictionary actions and most that save a result come that way. |
-| **Takes Quick Answer** | Whether the ⚡ chip, **With Quick Answer** in a long press and Quick Answer On by Default reach this action. Never for an action that saves a result (X-Ray, Summary and the like): a short answer would break what it saves. |
+| **Model** | **Not set** (your model), a speed, one of your ♥ favorites, or **Another Model…**: every provider you have a key for, your own servers too. The speeds are the ones your provider has a model for, out of Ultrafast, Fast, Standard, Flagship and Frontier, each with the model it means now: **Fast (claude-haiku-5-5)**, for example. A speed goes along when you change your provider; a model you pinned to it in Settings → Model & Keys → Tier Models (Global) is used, and Settings → Model & Keys → Faster Models for Quick Actions turns all of them off ([Providers and Models](Providers-and-Models#model-speed-tiers)). |
+| **Reasoning** | How long the model thinks before it answers: **Not set**, **Off**, **Low**, **Medium** or **High** for whichever provider answers, or **By provider…** for a value of its own for each ([Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)). |
+| **Web search** | **Not set** (your setting counts: this book's own, the window's Web button), **On** or **Off**. Off is off in every run. Some built-ins come with **Automatic** instead: off, except for a [paper](Types-of-Text#papers), or for an answer made without the book's text, where your setting counts. The list says which of the two it is for that action. |
+| **Behavior** | **Not set** (yours), **None**, any [behavior](Prompts-Behaviors-and-Domains), or **Custom…**, typed in. |
+| **Domain** | **Not set** (yours, or this book's own), **None**, or one domain. |
+| **Takes Quick Answer** | Whether the ⚡ chip, **With Quick Answer** in a long press and Quick Answer On by Default reach this action. **No** for an action that saves a result (X-Ray, Summary and the like): a short answer would break what it saves. |
 
-An action you once gave a temperature has a **Temperature** row as well: change it, let it **Follow global**, or, for a built-in, **Reset to Default**. X-Ray has **Longest answer**, the limit it sends.
+An action you once gave a temperature has a **Temperature** row as well: change it, take it away again (**Not set**), or, for a built-in, **Reset to Default**. X-Ray has **Longest answer**, the limit it sends.
 
-**WHAT IT USES**
+**WHAT IT MAY USE BY ITSELF**
 
-What the action may ask for, under the names Settings → Privacy & Data has for it. That is the action's half: whether it is sent is decided there, for all books or for one ([Privacy and Data](Privacy-and-Data#double-gating-for-custom-actions)).
+These rows are permissions. **Yes** means that the action may use this, if Settings → Privacy & Data allows it too, for all books or for one ([Privacy and Data](Privacy-and-Data#double-gating-for-custom-actions)). **No** means that it never does so by itself.
+
+**What you add yourself is another matter.** What you put in with the **Attach** chip goes along although the rows say **No**: Summarize has **Book text: No**, and still gets the chapter you attach to it. For an action on selected text, so does the part of the book you pick with the **Ctx** chip or [send with every request](Contexts-and-Chat#send-with-every-request), unless the action takes the book's text itself or its **Surrounding Context** says **No**. Three kinds of action leave out all of it: one that saves its answer with the book, a dictionary action, and one whose answer opens in the translate window. A tap on the heading says which it is for this action.
 
 | Row | What you decide there |
 |---|---|
 | **Title and author** | For selected text: whether the work is named. An action about a book names it by itself. |
-| **Surrounding Context** | For selected text: **Follow global** (your setting for all books, unless this book or the window's Ctx button says otherwise), **Always** or **Never**. An action that follows your setting leaves it out where the prompt takes the book's text through the scope and source popup (`{document_context_section}`). Translate goes by its own settings (**Follow Translate Settings**), and the row opens those. A dictionary action sends the sentence of the word as your Dictionary settings say (**Follow Dictionary Settings**), until you pick **Always** or **Never** for it here. |
+| **Background note** | Your note about the book ([Background](Prompts-Behaviors-and-Domains#the-per-book-background)). Its domain has no say in this. |
+| **Surrounding Context** | For selected text: the text around the passage. How much of it is your setting's to say ([Surrounding context](Contexts-and-Chat#surrounding-context)), and **None** there is none for every action: the row then says **Yes, but off in Settings**. **No** by default for an action that takes the book's text through the scope and source popup. Translate and the built-in dictionary actions have a setting of their own, which the row names and opens (**Translate Settings**, **Dictionary Settings**); a dictionary action of yours takes as much as the Dictionary settings say. |
 | **Book text** | **No** (while a part of the text goes along [with every request](Contexts-and-Chat#send-with-every-request), the row says so: **No (goes along: Current chapter)**). **Yes**: a tap on the action sends it at once. **Ask every time**: a tap opens the [scope and source popup](Contexts-and-Chat#source-selection), where you say which part, and whether to send it, search it or take a saved summary. For selected text you can keep a pick there ([Always run like this](Contexts-and-Chat#always-run-like-this)); the row then says what a tap takes, and **Source** in its window changes it. |
-| **Highlights**, **Notes**, **Notebook** | A tick for each. Your notes bring the highlights along. |
+| **Highlights**, **Notes**, **Notebook** | Your notes bring the highlights along. |
 | **Library Scan**, **Reading statistics** | For actions about your library. |
 | **Saved results** | Shows when the prompt names one: the book's saved summary, analysis or X-Ray. |
-| **What you attach** | Tells you whether what you put in with the **Attach** chip is **Sent along** or **Left out**; there is nothing to pick. It is left out of an answer that is saved with the book, of a dictionary action and of a translation. |
 
-**What is ticked needs a place in the prompt,** or it would not be sent. So the page asks before it ticks something the prompt does not name: **Add it** puts the place for it at the prompt's end, **Cancel** leaves all as it was. It works the other way round too: a placeholder you put into the prompt switches its row on, and a line says so. Gray words at a row say why nothing goes along: **not in its prompt**, or **Never (Privacy & Data)**.
+**A Yes needs a place in the prompt,** or nothing would be sent. So the page asks before it turns something on that the prompt does not name: **Add it** puts the place for it at the prompt's end, **Cancel** leaves all as it was. It works the other way round too: a placeholder you put into the prompt switches its row on, and a line says so. Where a **Yes** sends nothing, gray words say why: **Yes, but not in its prompt**, **Yes, but Never in Privacy & Data** or **Yes, but off in Settings**.
 
 **☰** at the top left has **Duplicate**, **Reset All to Default…** (for a built-in, once you have edited it; it asks first) or **Delete…** (for your own), and Quick Settings.
 
@@ -144,7 +145,7 @@ The action's other settings still apply: one that turns reasoning off or always 
 
 ### What an action takes of your settings
 
-The chips of a Chat/Action window (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action takes a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. On [its page](#an-actions-page) a gray value is yours and a black one is the action's own. (A chip that reads **OFF\*** was turned off by Quick. Only an action that takes Quick goes by that; the others go by the chip's own value.)
+The chips of a Chat/Action window (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action takes a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. On [its page](#an-actions-page) **Not set** leaves it to you, and a black value is the action's own. (A chip that reads **OFF\*** was turned off by Quick. Only an action that takes Quick goes by that; the others go by the chip's own value.)
 
 - **Most actions on selected text** take your domain, the text around the selection, what you attached and Spoiler Protection. Explain takes Quick as well, and never searches the web.
 - **Some do a thing whatever you set.** Fact Check always searches the web.
@@ -169,7 +170,7 @@ To make a model a favorite, long-press it in any model list; ♥ marks favorites
 Don't like how a built-in action behaves? Change its settings or its prompt, or make a copy and leave the original as it is.
 
 - **Its page** (hold it in Manage Actions, or long-press its button and tap **Edit…**) changes the action itself: its [prompt](#changing-a-built-ins-prompt), its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action then has a pencil in Manage Actions, and so does each row you edited. **Reset to Default**, the last line in the list behind such a row, takes back that one setting; **☰ → Reset All to Default…** takes back all of them, a prompt you wrote included. Its menus stay as they are. What you did not edit keeps following new releases.
-- **Duplicate** (☰ on its page) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window, the tick **Dictionary action** and what it may use, the [scope and source popup](Contexts-and-Chat#source-selection) included. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **Book text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
+- **Duplicate** (☰ on its page) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt and all the settings of the page, the [scope and source popup](Contexts-and-Chat#source-selection) included, and how the original handles spoilers and the language of its answer. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **Book text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
 
 **Common tweaks:**
 
@@ -177,10 +178,10 @@ Don't like how a built-in action behaves? Change its settings or its prompt, or 
 2. **A different model for one action?** Quick Define lookups are slow with your main model, for example. On its page, set **Model** to **Fast**: the action keeps your provider and takes its fast model. Translate, Quick Define and Quick Explain come that way. For one model and no other, pick a favorite there or **Another Model…**. Different actions benefit from different models:
    - fast, cheap models for Dictionary, Quick Define and Translate (speed matters, the task is simple);
    - standard models for Explain, Summarize and ELI5 (balanced quality and cost);
-   - reasoning models for Deep Analysis, Key Arguments and academic tasks (complex thinking). Deep Analysis turns reasoning off for itself; set its **Reasoning** to **Follow global**, or to a level, to let the model reason.
+   - reasoning models for Deep Analysis, Key Arguments and academic tasks (complex thinking). Deep Analysis turns reasoning off for itself; set its **Reasoning** to **Not set**, or to a level, to let the model reason.
 
    For example claude-haiku-5-5, gpt-6-luna or llama3.2:3b for lookups; claude-sonnet-5-6, gpt-6.1-terra or llama3.3 for general use; claude-opus-5-6, gpt-6.2-sol or deepseek-v4-pro for analysis.
-3. **An action without the domain or your languages?** A translation action you created gives unexpected results because of your domain, for example: domain context can alter the style and register of a translation. Set its **Domain** to **None**, and its **Answer language** to **Left to the prompt** to leave out your language preferences. Translate, Dictionary, Quick Define, Deep Analysis and Grammar already skip the domain. The other way round works too: to give your domain to a built-in that leaves it out (Fact Check on a specialist text, for example), set its **Domain** to **Follow global** ([the full list](Prompts-Behaviors-and-Domains)).
+3. **An action without the domain?** A translation action you created gives unexpected results because of your domain, for example: domain context can alter the style and register of a translation. Set its **Domain** to **None**. Translate, Dictionary, Quick Define, Deep Analysis and Grammar already skip the domain. The other way round works too: to give your domain to a built-in that leaves it out (Fact Check on a specialist text, for example), set its **Domain** to **Not set** ([the full list](Prompts-Behaviors-and-Domains)).
 4. **Compare approaches.** Duplicate an action several times with different prompts, name the copies "Explain (brief)", "Explain (detailed)" and "Explain (ELI5)", and test which works best for your reading.
 
 **Quick workflow:**
@@ -195,13 +196,13 @@ Don't like how a built-in action behaves? Change its settings or its prompt, or 
 
 Tap **Prompt** on the action's page: its default prompt stands in the box. Change a sentence or write your own, and tap **Save**. The row then says **Edited**.
 
-- **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables)). Those the default prompt has and your text does not come first. A placeholder that needs something of the book or of yours switches that on under **WHAT IT USES**, and a line says so.
+- **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables)). Those the default prompt has and your text does not come first. A placeholder that needs something of the book or of yours switches that on under **WHAT IT MAY USE BY ITSELF**, and a line says so.
 - **Default Prompt** shows the text the action comes with, and **Use Default Prompt** under it puts that back into the box (gray while it already stands there). Tap **Save**, and the row says **Default** again.
 - **A long prompt** opens at its first line. The row under the buttons puts the keyboard away (its first button) so that more of the text shows, finds a word (**Find**) and jumps to the start or the end or a screen up or down (the arrows); a drag over the text scrolls it too. The boxes for a behavior's and a domain's text work the same way.
 - **An update never touches your text.** When a new version of KOAssistant changes the default prompt, the row says **Edited (new default available)** until you have looked at it.
 - **Your text is the whole prompt.** Some actions have a second text by default: About, Find Similar and X-Ray (Simple) for a [paper](Types-of-Text#papers), and Recap to bring a saved Recap up to date. With a prompt of yours, yours is used there too.
 - **Your language still counts.** A built-in you tap still ends its request with a line that names your answer language ([Languages](Languages)), unless your text names a language itself ("Explain it in simple German").
-- **So does spoiler protection.** Recap, Reading Guide and X-Ray (Simple) keep to your position in the book by their own words; with a text of yours they get the [reminder](Spoiler-Protection) other actions get (the row **Spoiler Protection** turns it off).
+- **So does spoiler protection.** Recap, Reading Guide and X-Ray (Simple) keep to your position in the book by their own words; with a text of yours they get the [reminder](Spoiler-Protection) other actions get.
 
 Two prompts are special. The quiz asks its questions one by one, so its prompt has to keep `{quiz_instructions}`, which tells the AI how to write them down; Save says so when it is missing. X-Ray's is put together from your [X-Ray settings](Using-X-Ray) and can only be read.
 
@@ -211,8 +212,8 @@ Two prompts are special. The quiz asks its questions one by one, so its prompt h
 
 Tap **+ Add Action** at the top of Manage Actions. Or start from the menu it is for: **New Action…** is behind the **☰** of every list of actions (Highlight Menu Buttons, Dictionary Window Buttons, a Chat/Action window's list and the others, under **Settings → Menus & Buttons**).
 
-1. **Its name and what it works on.** The name is what its button says. **Works on** decides where the action can appear and what it receives by itself: **Selected text** (the selection, with the book's title and author unless you untick them later), **A book** (the title and author), **Library (several books)** (the list of the selected books and their number) or **General chat** (nothing by itself).
-2. **Its prompt**, on the whole screen. **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables) lists them all). A placeholder that needs something of the book or of yours, such as `{highlights_section}`, switches that on under **WHAT IT USES**, and a line says so.
+1. **Its name and what it works on.** The name is what its button says. **Works on** decides where the action can appear and what it receives by itself: **Selected text** (the selection, with the book's title and author unless you take them away later), **A book** (the title and author), **Library (several books)** (the list of the selected books and their number) or **General chat** (nothing by itself).
+2. **Its prompt**, on the whole screen. **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables) lists them all). A placeholder that needs something of the book or of yours, such as `{highlights_section}`, switches that on under **WHAT IT MAY USE BY ITSELF**, and a line says so.
 3. **Create** saves the action, turned on and marked ★, and opens [its page](#an-actions-page). It is in no menu yet: tick the ones you want under **In menus**. One you made with **New Action…** is in that menu already, and one made from the dictionary window's list is a [dictionary action](Dictionary-and-Translation#dictionary-actions) as well. Everything else on the page is ready to use as it is.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif" width="360" alt="KOAssistant's settings, Actions &amp; Prompts, Manage Actions, + Add Action, a name and a prompt typed, the new action's page and Highlight menu ticked under In menus; then a passage is selected, the new button tapped, and its answer arrives"></a><br>
@@ -225,7 +226,7 @@ Tap **+ Add Action** at the top of Manage Actions. Or start from the menu it is 
 Every placeholder you can use, with the privacy setting behind it, is listed in [Template Variables](Template-Variables).
 
 - **Skip the domain for linguistic tasks.** Translation, grammar checking and dictionary lookups work better without domain context shaping the output. Set **Domain** to **None** for these, unless the text you translate would benefit from the context a domain adds.
-- **Answer language: Left to the prompt**, when the prompt already names a target language (with the `{translation_language}` or `{dictionary_language}` placeholders), avoids conflicting instructions.
+- **For an answer in one language, whatever yours are, name it in the prompt**, in words or with `{translation_language}` or `{dictionary_language}`: a language the prompt asks for comes before your own. In `custom_actions.lua`, `skip_language_instruction` leaves yours out altogether.
 - **Put task-specific instructions in the action prompt**, not in the behavior. Behavior applies globally; action prompts are specific. Use a standard behavior and a detailed action prompt for most custom actions.
 - **Experiment with domains:** run the same action with and without a domain to see what works for you. Some actions benefit from domain context (analysis, explanation), others don't (translation, grammar).
 - **Test before deploying:** the web inspector lets you try different combinations of settings and shows exactly what is sent to the AI, before you use an action on your e-reader ([Advanced Configuration and Development](Advanced-Configuration-and-Development#the-request-inspector)).
@@ -235,7 +236,7 @@ Every placeholder you can use, with the privacy setting behind it, is listed in 
   - **Supplement:** add a cache as bonus context beside other data, for example `{xray_cache_section}` in a custom action, so the AI has the character and concept reference when one exists. The placeholder vanishes when there is no cache, so there is no downside.
 
   The **Attach** chip in the Chat/Action window also attaches the open book's text or a part of it, a notebook, entries of the book's X-Ray, a saved artifact, a chat, a file, a note or a picture from the page to a chat on the fly, so you can pull one book's cached artifact into a chat about another (comparing an X-Ray across the volumes of a series, for example): see [Contexts and Chat](Contexts-and-Chat#session-controls-chips).
-- **Surrounding context:** an action on selected text gets the text around the passage by itself, as your setting says; **Surrounding Context** on its page makes that **Always** or **Never**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. The mode (sentence, paragraph or a character count) comes from Settings → AI Answers → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. A [dictionary action](Dictionary-and-Translation#dictionary-actions) takes the sentence of the looked-up word instead, by Settings → Dictionary: where `{context_section}` stands in the prompt, else at the prompt's end.
+- **Surrounding context:** an action on selected text gets the text around the passage by itself, as much as your setting says, unless **Surrounding Context** on its page says **No**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. The mode (sentence, paragraph or a character count) comes from Settings → AI Answers → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. A [dictionary action](Dictionary-and-Translation#dictionary-actions) takes the sentence of the looked-up word instead, by Settings → Dictionary: where `{context_section}` stands in the prompt, else at the prompt's end.
 
 ## File-based actions
 
@@ -297,7 +298,7 @@ What the request includes:
 - `skip_language_instruction`: leave the language instruction out of the system message (default off; Translate and Dictionary set it, since the target language is in their prompt).
 - `skip_domain`: leave the domain out of the system message (default off; Translate, the dictionary actions and the other built-ins listed on [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains) set it).
 - `skip_background`: `true` leaves out the per-book Background note (your standing note about the book), `false` sends it. In an action that says nothing about it, `skip_domain` leaves the note out too.
-- `skip_spoiler`: `true` leaves the action out of spoiler protection's reminder (**Spoiler Protection → Left to the prompt** on an action's page). The artifact, translation and dictionary actions do this, since their scope or their prompt handles spoilers ([Spoiler Protection](Spoiler-Protection)). The highlights and notes an action takes stop at the reader's page either way ([Your highlights and notes](Spoiler-Protection#your-highlights-and-notes)).
+- `skip_spoiler`: `true` leaves the action out of spoiler protection's reminder (an action's page has no row for it). The artifact, translation and dictionary actions do this, since their scope or their prompt handles spoilers ([Spoiler Protection](Spoiler-Protection)). The highlights and notes an action takes stop at the reader's page either way ([Your highlights and notes](Spoiler-Protection#your-highlights-and-notes)).
 
 Data the action may use. The sensitive flags are double-gated: they need the global setting too, and a placeholder never switches them on ([Privacy and Data](Privacy-and-Data#double-gating-for-custom-actions)).
 
@@ -310,7 +311,7 @@ Data the action may use. The sensitive flags are double-gated: they need the glo
 - `use_summary_cache` / `use_xray_cache` / `use_analyze_cache`: let the matching document cache placeholder resolve (double-gated; see [Document caches](#tips-for-custom-actions) above). On an action's page: **Saved results**.
 - `use_reading_progress`: include the reading position (`{reading_progress}`, `{progress_decimal}`, `{time_since_last_read}`). Needs Reading position on.
 - `use_reading_stats`: chapter information (`{chapter_title}`, `{chapters_read}`, `{page_number}`). Needs Reading position on; inferred from those placeholders.
-- `use_surrounding_context`: include the text around a highlight; inferred from the `{surrounding_context}` placeholder. `false` never includes it, `true` always does, unset follows the Surrounding Context setting, or the Dictionary settings for a dictionary action (**Surrounding Context** on an action's page).
+- `use_surrounding_context`: the text around a highlight (**Surrounding Context** on an action's page). It goes along when this is unset, as much as the Surrounding Context setting says, or the Dictionary settings for a dictionary action. `false` leaves it out; `true`, or the `{surrounding_context}` placeholder, takes it also beside `{document_context_section}` or `source_selection`, where it stays out otherwise. While the setting is on None, none goes along with any action.
 - `use_page_text`: include the text of the visible page (`{page_text_section}`). A single page, so no text-extraction gate; inferred from the placeholder.
 
 Blocking:
@@ -562,6 +563,6 @@ Your typed text is combined with the action's prompt template; a prompt can also
 - [Contexts and Chat](Contexts-and-Chat): the Chat/Action window, its chips, and the actions each context offers.
 - [Template Variables](Template-Variables): every placeholder an action prompt can use.
 - [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains): how an action's prompt joins the request, and the behaviors and domains it can use.
-- [Privacy and Data](Privacy-and-Data): the settings behind **WHAT IT USES**.
+- [Privacy and Data](Privacy-and-Data): the settings behind **WHAT IT MAY USE BY ITSELF**.
 - [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the Quick Actions and Quick Settings panels, gestures and bypass modes.
 - [Providers and Models](Providers-and-Models): favorites, tiers and the models an action can pin.

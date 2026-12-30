@@ -286,19 +286,19 @@ Actions.DOUBLE_GATED_FLAGS = {
 }
 
 --- Ambient surrounding-context decision (surrounding_context_plan.md §1). Pure.
--- Central tri-state over the resolved ambient mode:
---   flag false → never include (dictionary family: their {context_section} channel
+-- An ambient mode of "none" is none for every action: with the setting off, what an
+-- action or its prompt says beside it brings nothing. While it is on, by the flag:
+--   false → never include (dictionary family: their {context_section} channel
 --     already carries the passage — ambient would double-provide);
---   flag true  → always include: action's own context_mode > ambient mode > sentence
---     (explicit-true actions like AI Wiki need disambiguation context even when the
---     ambient mode is off);
---   flag nil   → follow the ambient mode, with structural skips: local (no-AI)
---     actions, source_selection actions (they provide their own scope), actions that
---     get the word's sentence (takesWordContext), and prompts that already carry a
---     context channel ({surrounding_context*}, {document_context_section}).
--- Translate is special-cased on the translate_use_context setting (opt-in; its
--- action deliberately opts out of everything else) and never applies to full-page
--- translation (the input IS the page).
+--   true  → include, also where nil would skip it: action's own context_mode >
+--     ambient mode;
+--   nil   → include, with structural skips: local (no-AI) actions, source_selection
+--     actions (they provide their own scope), actions that get the word's sentence
+--     (takesWordContext), and prompts that carry {document_context_section}. A prompt
+--     that carries {surrounding_context*} asked for it: as true.
+-- Translate is special-cased on the translate_use_context setting (a switch of its own,
+-- opt-in: the sentence at least; its action deliberately opts out of everything else)
+-- and never applies to full-page translation (the input IS the page).
 -- @param action table|nil action definition (nil = freeform Send: just the ambient mode)
 -- @param features table config.features (translate_use_context, is_full_page_translate)
 -- @param ambient_mode string|nil resolved per-book/global mode ("none"/nil = ambient off)
@@ -315,9 +315,7 @@ function Actions.effectiveSurroundingContextMode(action, features, ambient_mode)
         if features.is_full_page_translate then return nil end
         return action.context_mode or ambient or "sentence"
     end
-    if flag == true then
-        return action.context_mode or ambient or "sentence"
-    end
+    if not ambient then return nil end
     -- nil flag: a prompt that carries the placeholder asked for the context
     -- itself, so it resolves like flag true (a UI-made action with another
     -- data flag never had the flag inferred and the placeholder stayed empty, B429)
@@ -325,11 +323,10 @@ function Actions.effectiveSurroundingContextMode(action, features, ambient_mode)
     -- to these placeholder scans. Benign today — no highlight template carries a
     -- context channel — but read the resolved template here if one ever does.
     local prompt_text = action.prompt or ""
-    if prompt_text:find("{surrounding_context", 1, true) then
-        return action.context_mode or ambient or "sentence"
+    if flag == true or prompt_text:find("{surrounding_context", 1, true) then
+        return action.context_mode or ambient
     end
     -- ambient path with structural skips
-    if not ambient then return nil end
     if action.source_selection then return nil end
     if Actions.takesWordContext(action) or prompt_text:find("{document_context_section}", 1, true) then return nil end
     return ambient

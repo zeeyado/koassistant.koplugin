@@ -7,13 +7,18 @@ right.
     ActionEditor.create(manager, { place, on_close })   a new action: its name, its prompt, then its page
     ActionEditor.openCopy(manager, action)    a copy of one as the reader's own, its page open
 
-A grey value follows the reader's settings and says what they are now ("Follow
-global (On)"), a black one is the action's own, and the pencil marks what the
-reader changed on a built-in. A tap on a row turns its tick or opens the one
-picker of that setting; a pick counts at once and the page shows it. The picker
-of an edited row ends with Reset to Default, for that row alone; the page's menu
-has the one for all of them. The prompt alone, which is typed, has a box with a
-Save.
+Every row is a name and a value (Turned on alone has a tick). A value is set, or it
+is "Not set", in grey: the reader's settings decide then, and the page does not say
+how. What another page of the settings decides has that page's name in grey, and a
+tap leads there. The pencil marks what the reader changed on a built-in. A tap turns
+a row of two values, Yes or No, and opens the one picker of any other; a pick counts
+at once and the page shows it. The picker of an edited row ends with Reset to
+Default, for that row alone; the page's menu has the one for all of them. The prompt
+alone, which is typed, has a box with a Save.
+
+What the plugin decides by itself has no row, though it is a field of an action: the
+line about spoilers (skip_spoiler) and the one about the answer's language
+(skip_language_instruction).
 
 What an action's settings ARE, how they are read out of it and stored, is
 koassistant/prompts/action_fields.lua; which menus an action can stand in, and
@@ -49,31 +54,22 @@ ActionEditor.__index = ActionEditor
 -- An action's values in words
 -- ============================================================
 -- Each takes a state or an action (the fields have the same names; `features` =
--- the settings' own) and returns the words, and true where the action says
--- nothing itself and follows the reader's settings: the page draws those grey,
--- with what the setting is now (ActionEditor:_follows).
+-- the settings' own) and returns the words, and true for the ones to draw grey.
 
-local function follows()
-    return _("Follow global"), true
+-- The action says nothing itself
+local function notSet()
+    return _("Not set"), true
 end
 
--- What a setting is now and where that comes from, as every picker of a book's
--- settings says it: "Follow global (On)", "Follow group Novels (On)", and
--- "Follow this book (Off)" for a value of the open book's own
---- @param ds table|nil the open book's settings
---- @param key string|nil the key a book has its own value under
---- @param value string in words
---- @param by_book boolean|nil the book decides it in another way than by that key
-local function followed(ds, key, value, by_book)
-    local BookSettings = require("koassistant.books.book_settings")
-    if by_book or (ds and key and BookSettings.layerOf(ds, key) == "own") then
-        return T(_("Follow this book (%1)"), value)
-    end
-    return ds and key and BookSettings.followGroupLabel(ds, key, value) or T(_("Follow global (%1)"), value)
-end
-
-local function onOff(on)
-    return on and _("On") or _("Off")
+-- One of two values, and what makes it another than it looks: `but` = "never" (it may
+-- not go out at all), "off" (that part of the plugin is switched off), "no_place" (the
+-- prompt does not ask for it), "asked" (the prompt asks for it in vain)
+local function yesNo(on, but)
+    if but == "never" then return _("Yes, but Never in Privacy & Data"), true end
+    if but == "off" then return _("Yes, but off in Settings"), true end
+    if but == "no_place" then return _("Yes, but not in its prompt"), true end
+    if but == "asked" then return _("No, but its prompt asks for it") end
+    return on and _("Yes") or _("No")
 end
 
 --- What an action works on: one of the four places, or two or three of them.
@@ -156,7 +152,7 @@ function ActionEditor.modelText(action, features, plugin)
         return model and T(_("%1: default model (%2)"), name, model) or T(_("%1: default model"), name)
     end
     if tier and not action.model then return speedText(tier, speedModel(plugin, tier)) end
-    return follows()
+    return notSet()
 end
 
 -- An action's reasoning says something for a provider by its name
@@ -185,20 +181,20 @@ function ActionEditor.reasoningText(action)
             return require("koassistant.request.reasoning_prefs").effortLabel(level)
         end
     end
-    if config ~= nil then return follows() end
+    if config ~= nil then return notSet() end
     if action.reasoning == "off" or action.extended_thinking == "off" then return _("Off") end
     if action.reasoning == "on" or action.extended_thinking == "on" then
         if action.thinking_budget then return T(_("On (%1 tokens)"), action.thinking_budget) end
         return _("On")
     end
-    return follows()
+    return notSet()
 end
 
 function ActionEditor.webText(action)
     local web = action.enable_web_search
-    if web == nil then return follows() end
-    if web == true then return _("Always") end
-    return web == ActionFields.WEB_AUTOMATIC and _("Automatic") or _("Never")
+    if web == nil then return notSet() end
+    if web == true then return _("On") end
+    return web == ActionFields.WEB_AUTOMATIC and _("Automatic") or _("Off")
 end
 
 function ActionEditor.behaviorText(action, features)
@@ -207,30 +203,14 @@ function ActionEditor.behaviorText(action, features)
     -- (one that is no longer there reads as the reader's own setting, in the request too)
     local behavior = SystemPrompts.getBehaviorById(action.behavior_variant, features.custom_behaviors)
     if behavior then return behavior.name end
-    return follows()
+    return notSet()
 end
 
 function ActionEditor.domainText(action, features)
     if action.skip_domain then return _("None") end
-    if not action.domain then return follows() end
+    if not action.domain then return notSet() end
     local domain = DomainLoader.getDomainById(action.domain, features.custom_domains or {})
     return domain and (domain.display_name or domain.name) or T(_("%1 (no longer there)"), action.domain)
-end
-
---- The reader's standing note about a book: an action sends it, or leaves it out
---- (Translate and the dictionary do: it would only distract them).
-function ActionEditor.backgroundText(action)
-    return action.skip_background and _("Left out") or _("Sent")
-end
-
-function ActionEditor.languageText(action)
-    if action.skip_language_instruction then return _("Left to the prompt") end
-    return follows()
-end
-
-function ActionEditor.spoilerText(action)
-    if action.skip_spoiler then return _("Left to the prompt") end
-    return follows()
 end
 
 -- The windows an answer can open in, and what each is
@@ -277,8 +257,6 @@ local FIELDS_OF = {
     behavior = { "behavior_variant", "behavior_override" },
     domain = { "domain", "skip_domain" },
     background = { "skip_background" },
-    language = { "skip_language_instruction" },
-    spoiler = { "skip_spoiler" },
     quick = { "accept_quick_answer" },
     temperature = { "temperature" },
     window = { "translate_view", "dictionary_view", "compact_view", "minimal_buttons" },
@@ -506,7 +484,7 @@ function ActionEditor:_items()
             text = name,
             bold = row.heading,
             mandatory_func = row.value and function() return fitted(name, row.value) end or nil,
-            mandatory_dim = row.follows,
+            mandatory_dim = row.grey,
             callback = row.run,
             row = row,  -- (what the page says there, for its tests)
         }
@@ -610,7 +588,7 @@ end
 -- The rows, from the top of the page to its end:
 ---   id        which one it is
 ---   name      at the left; `tick` = true or false: a box before it
----   value     at the right; `follows` = in grey
+---   value     at the right; `grey` = drawn so; `on` = which it is, of two
 ---   heading   the name of a group
 ---   run       what a tap does
 function ActionEditor:_rows()
@@ -619,15 +597,13 @@ function ActionEditor:_rows()
     local function add(row) rows[#rows + 1] = row end
     -- An action from custom_actions.lua is changed in that file
     local function run(show) return function() (self.fixed and self._sayFixed or show)(self) end end
-    local function setting(id, name, show, text, by_setting)
-        add({ id = id, name = name, value = by_setting and self:_follows(id) or text, follows = by_setting,
-            run = run(show) })
+    local function setting(id, name, show, text, grey)
+        add({ id = id, name = name, value = text, grey = grey, run = run(show) })
     end
-    local function tick(id, name, field)
-        add({ id = id, name = name, tick = state[field] == true, run = run(function()
-            state[field] = not state[field] and true or nil
-            self:_store()
-        end) })
+    -- Yes or No, which a tap turns
+    local function either(id, name, on, turn, but)
+        local value, grey = yesNo(on, but)
+        add({ id = id, name = name, on = on, value = value, grey = grey, run = run(turn) })
     end
 
     add({ id = "on", name = _("Turned on"), tick = action.enabled ~= false, run = function()
@@ -641,17 +617,17 @@ function ActionEditor:_rows()
     end
     local prompt = self:_promptText()
     if prompt then
-        local value, by_setting = (prompt:gsub("%s+", " ")), nil
+        local value, grey = (prompt:gsub("%s+", " ")), nil
         if action.local_handler then
-            value, by_setting = _("Follow Image Settings"), true
+            value, grey = _("Image Settings"), true
         elseif action.cache_as_xray then
-            value, by_setting = _("Follow X-Ray Settings"), true
+            value, grey = _("X-Ray Settings"), true
         elseif self.changed.prompt then
             value = self.original_changed and _("Edited (new default available)") or _("Edited")
         elseif self.shipped then
             value = _("Default")
         end
-        add({ id = "prompt", name = _("Prompt"), value = value, follows = by_setting, run = function() self:showPrompt() end })
+        add({ id = "prompt", name = _("Prompt"), value = value, grey = grey, run = function() self:showPrompt() end })
     end
     local places, stands_in = self:_places(), {}
     for _idx, place in ipairs(places) do
@@ -659,7 +635,7 @@ function ActionEditor:_rows()
     end
     if #places > 0 then
         local off = action.enabled == false
-        add({ id = "menus", name = _("In menus"), run = function() self:showMenus() end, follows = off,
+        add({ id = "menus", name = _("In menus"), run = function() self:showMenus() end, grey = off,
             value = off and _("none while it is off") or #stands_in > 0 and table.concat(stands_in, ", ") or _("None") })
     end
     -- (the one window for it, wherever it is opened from; what needs a selected
@@ -675,15 +651,22 @@ function ActionEditor:_rows()
     local of_text = Constants.contextIncludes(action.context, "highlight")
     local of_book = Constants.contextIncludes(action.context, "book")
     if of_text then
-        add({ id = "window", name = _("Answer opens in"), run = function() self:showWindows() end,
-            value = Constants.answersInPopup(features, action.id) and _("Minimal Popup") or ActionEditor.windowText(state) })
+        setting("window", _("Answer opens in"), self.showWindows, ActionEditor.windowText(state))
+        -- (the reader's own setting, for an action from custom_actions.lua too)
+        local key, ticked = self:_popupTick()
+        if key then
+            local value, grey = yesNo(ticked, ticked and Constants.minimalPopupMode(features) == "off" and "off" or nil)
+            add({ id = "popup", name = _("Uses Minimal Popup"), on = ticked, value = value, grey = grey, run = function()
+                self.plugin:_toggleActionList(key, action.id)
+                self:_refresh()
+            end })
+        end
     end
     -- What the action is about, whatever window its answer opens in (B687). A
-    -- translation has settings of its own, a picture is no word; one that has the
-    -- tick shows it wherever the action works
+    -- translation has settings of its own, a picture is no word; one that is about a
+    -- word says so wherever it works
     if state.dictionary_action or of_text and action.id ~= "translate" and not action.picture_only then
-        add({ id = "dictionary", name = _("Dictionary action"), tick = state.dictionary_action == true,
-            run = run(self._tickDictionary) })
+        either("dictionary", _("Dictionary action"), state.dictionary_action == true, self._turnDictionary)
     end
 
     add({ id = "answers", name = _("HOW IT ANSWERS"), heading = true })
@@ -692,31 +675,25 @@ function ActionEditor:_rows()
     setting("web", _("Web search"), self.showWebSearch, ActionEditor.webText(state))
     setting("behavior", _("Behavior"), self.showBehaviors, ActionEditor.behaviorText(state, features))
     setting("domain", _("Domain"), self.showDomains, ActionEditor.domainText(state, features))
-    if of_text or of_book then
-        setting("background", _("Background note"), self.showBackground, ActionEditor.backgroundText(state))
-    end
-    setting("language", _("Answer language"), self.showLanguage, ActionEditor.languageText(state))
-    -- (an X-Ray has its own way of keeping to the reader's place)
-    if (of_text or of_book) and not action.cache_as_xray then
-        setting("spoiler", _("Spoiler Protection"), self.showSpoiler, ActionEditor.spoilerText(state))
-    end
     -- Takes the Quick preset (R6, 2026-10-20): never an action that saves a
     -- result, a short answer would break what it saves
     if require("koassistant.request.run_options").isModelOnly(action) then
-        add({ id = "quick", name = _("Takes Quick Answer"), value = _("Never (it saves a result)"), run = function()
+        add({ id = "quick", name = _("Takes Quick Answer"), on = false, value = _("No (it saves a result)"), run = function()
             UIManager:show(InfoMessage:new{
                 text = _("This action's answer is kept with the book, so it is always written whole."),
             })
         end })
     else
-        tick("quick", _("Takes Quick Answer"), "accept_quick_answer")
+        either("quick", _("Takes Quick Answer"), state.accept_quick_answer == true,
+            function() self:_turn("accept_quick_answer") end)
     end
     -- (no row for what is hardly used any more: an action the reader gave a
     -- temperature shows it, a built-in while it has another than its own, and a
     -- length only a built-in can have)
     if (state.temperature and (self.own or self.fixed)) or self.changed.temperature ~= nil then
-        setting("temperature", _("Temperature"), self.showTemperature,
-            state.temperature and string.format("%.1f", state.temperature), not state.temperature)
+        local value, grey = notSet()
+        if state.temperature then value, grey = string.format("%.1f", state.temperature), nil end
+        setting("temperature", _("Temperature"), self.showTemperature, value, grey)
     end
     local longest = tonumber(action.max_tokens)
         or (type(action.api_params) == "table" and tonumber(action.api_params.max_tokens)) or nil
@@ -728,14 +705,23 @@ function ActionEditor:_rows()
         end })
     end
 
-    self:_addMayUse(add, run, tick)
+    self:_addMayUse(add, run, either)
+    -- (an action for a general chat may have nothing of the kind)
+    if rows[#rows].heading then rows[#rows] = nil end
     return rows
 end
 
--- The last group: what of the book and of the reader's data the action may ask
--- for. The same rows for every action that works on the same thing; one that is
--- on, or that the prompt asks for, shows wherever the action works
-function ActionEditor:_addMayUse(add, run, tick)
+-- A field that is there or not, turned
+function ActionEditor:_turn(field)
+    self.state[field] = not self.state[field] and true or nil
+    self:_store()
+end
+
+-- The last group: what of the book and of the reader's data the action may use, each
+-- one a Yes or a No. The same rows for every action that works on the same thing; one
+-- that is on, or that the prompt asks for, shows wherever the action works. What the
+-- reader adds in a window is no matter of these rows (_addedText)
+function ActionEditor:_addMayUse(add, run, either)
     local action, state, features = self.action, self.state, self:_features()
     local needs = Actions.inferOpenBookFlags(self:_promptText())
     local privacy = require("koassistant.request.privacy_gates").summary({ features = features })
@@ -748,101 +734,140 @@ function ActionEditor:_addMayUse(add, run, tick)
         -- (the habits are read from the library's books)
         use_advanced_stats = state.use_library,
     }
-    local rows = {}
+    add({ id = "may_use", name = _("WHAT IT MAY USE BY ITSELF"), heading = true, value = _("Tap for more"), grey = true, run = function()
+        UIManager:show(InfoMessage:new{
+            text = _("Yes: the action may use this, if Privacy & Data in Settings allows it too.") .. "\n\n" .. self:_addedText(),
+        })
+    end })
+    if of_text then
+        either("book_info", _("Title and author"), state.include_book_context == true,
+            function() self:_turn("include_book_context") end)
+    end
+    -- (what the reader wrote about the book: Translate and the dictionary do without,
+    -- it would only distract them)
+    if in_book then
+        either("background", _("Background note"), not state.skip_background, function() self:_turn("skip_background") end)
+    end
+    -- (a picture of the page has no words around it)
+    if of_text and not action.picture_only then
+        self:_aroundRow(add, either, privacy.nearby_text.state == "never")
+    end
     for _idx, field in ipairs(MAY_USE_ORDER) do
         local spec, on = MAY_USE[field], state[field] == true
-        -- (what a built-in ships with keeps its row, or a tick taken away here
+        -- (what a built-in ships with keeps its row, or a Yes taken away here
         -- could never be given back)
         if by_place[field] or on or (self.base and self.base[field])
                 or (needs[field] and field ~= "use_book_text") then
             -- What keeps it from going along, or what the prompt misses
-            local note, grey
+            local but
             local readers = not self.base or self.changed.prompt ~= nil or (self.base[field] == true) ~= on
             if on and privacy[spec.kind].state == "never" then
-                note, grey = _("Never (Privacy & Data)"), true
+                but = "never"
             elseif on and readers and not needs[field] then
-                note, grey = _("not in its prompt"), true
+                but = "no_place"
             elseif not on and needs[field] then
-                note = _("its prompt asks for it")
+                but = "asked"
             end
             if field == "use_book_text" then
-                rows[#rows + 1] = self:_bookTextRow(note, grey, run)
+                add(self:_bookTextRow(but, run))
             else
-                rows[#rows + 1] = { id = spec.id, name = nameOf(field), tick = on, value = note, follows = grey,
-                    run = run(function() self:_tickMayUse(field) end) }
+                either(spec.id, nameOf(field), on, function() self:_turnMayUse(field) end, but)
             end
         end
     end
-    add({ id = "may_use", name = _("WHAT IT USES"), heading = true, value = _("if Privacy & Data allows"),
-        follows = true, run = function()
-            UIManager:show(InfoMessage:new{
-                text = _("With a tick the action may ask for it. Whether it is sent is decided in Settings → Privacy & Data: each of these is on Ask, Allow or Never there, for all books or for one."),
-            })
-        end })
-    if of_text then
-        tick("book_info", _("Title and author"), "include_book_context")
-        -- (a picture of the page has no words around it)
-        if not action.picture_only then add(self:_aroundRow(privacy.nearby_text.state == "never", run)) end
-    end
-    for _idx, row in ipairs(rows) do add(row) end
     local saved = self:_savedRow(needs, privacy.book_text.state == "never", run)
     if saved then add(saved) end
-    if not action.picture_only then add(self:_attachRow()) end
 end
 
--- The words around a selection. Two kinds of action have a way of their own for
--- them, set where their other settings are: a translation, and a word looked up
--- with the text it stands in. What a request does is
--- Actions.effectiveSurroundingContextMode's and Actions.takesWordContext's
-function ActionEditor:_aroundRow(never, run)
-    local prompt, value = self:_promptText() or "", self.state.use_surrounding_context
-    local row = { id = "around", name = _("Surrounding Context"), run = run(self.showAround) }
+-- What the reader adds in a chat window, for the words behind the heading: it goes
+-- along beside what the action takes by itself, unless what the action is keeps it out
+-- (Attachments.skippedBy). A part of the text picked there is for a passage alone
+-- (BookPart.takes); its button is called Ctx beside one, and Scope on a book, where the
+-- pick goes with what is typed
+function ActionEditor:_addedText()
+    local action = self.action
+    if require("koassistant.request.attachments").skippedBy(action) then
+        return action.dictionary_action and _("It is about one word: what you add with Ctx or Attach stays out of it.")
+            or action.translate_view and _("Its answer opens in the translate window: what you add with Ctx or Attach stays out of it.")
+            or _("Its answer is kept with the book: what you add with Attach stays out of it.")
+    end
+    if Constants.contextIncludes(action.context, "highlight") and require("koassistant.ui.book_part").takes(action) then
+        return _("What you add yourself with Ctx or Attach goes along too.")
+    end
+    return _("What you add yourself with Attach goes along too.")
+end
+
+-- Whether the words around a selection go along while the action says `value` about
+-- them: what a request does is Actions.takesWordContext's and
+-- Actions.effectiveSurroundingContextMode's
+function ActionEditor:_takesAround(value)
+    local action = {}
+    for k, v in pairs(self.action) do action[k] = v end
+    action.use_surrounding_context = value
+    return Actions.takesWordContext(action)
+        or Actions.effectiveSurroundingContextMode(action, {}, "sentence") ~= nil
+end
+
+-- Their row. How much of them is the setting's to say, None included. A translation,
+-- and a word looked up by a prompt with a place for the text it stands in, have a
+-- setting of their own for it
+function ActionEditor:_aroundRow(add, either, never)
+    local name, value = _("Surrounding Context"), self.state.use_surrounding_context
     local as_word, after_prompt = Actions.takesWordContext(self.action)
-    local screen
-    if self.action.id == "translate" then
-        screen = "translate_settings"
-    elseif value ~= true and as_word then
-        screen = "dictionary_settings"
+    local function decidedIn(screen, words)
+        add({ id = "around", name = name, value = words, grey = true,
+            run = function() self.plugin:showFeaturePanel(screen) end })
     end
-    if screen then
-        row.value, row.follows = self:_follows("around"), true
-        -- (Always and Never are to pick where the prompt has no place for the word's sentence)
-        if not after_prompt then row.run = function() self.plugin:showFeaturePanel(screen) end end
-        return row
+    if self.action.id == "translate" then return decidedIn("translate_settings", _("Translate Settings")) end
+    if as_word and not after_prompt and value ~= true then
+        return decidedIn("dictionary_settings", _("Dictionary Settings"))
     end
-    local asked = prompt:find("{surrounding_context", 1, true) ~= nil
-    if value == false then
-        row.value = asked and _("Never, but its prompt asks for it") or _("Never")
-    elseif value == nil and not asked then
-        row.value, row.follows = self:_follows("around"), true
-    elseif never then
-        row.value, row.follows = _("Never (Privacy & Data)"), true
+    local BookSettings, features = require("koassistant.books.book_settings"), self:_features()
+    local on, but = self:_takesAround(value), nil
+    if on and never then
+        but = "never"
+    elseif on and (as_word and BookSettings.resolveDictionaryContext(nil, features)
+            or BookSettings.resolveHighlightContext(nil, features)) == "none" then
+        but = "off"
+    elseif not on and (self:_promptText() or ""):find("{surrounding_context", 1, true) then
+        but = "asked"
+    end
+    either("around", name, on, self._turnAround, but)
+end
+
+-- The other of the two, said by as little as it takes: what the action ships with,
+-- nothing, or the word itself (beside the book's text they stay out unless it says so)
+function ActionEditor:_turnAround()
+    local state, base = self.state, self.base and self.base.use_surrounding_context
+    local want = not self:_takesAround(state.use_surrounding_context)
+    if self:_takesAround(base) == want then
+        state.use_surrounding_context = base
+    elseif self:_takesAround(nil) == want then
+        state.use_surrounding_context = nil
     else
-        row.value = _("Always")
+        state.use_surrounding_context = want
     end
-    return row
+    self:_store()
 end
 
 -- The book's text: no, yes, or what a tap takes of it where a popup asks (B974,
 -- B202: kept_source.lua)
-function ActionEditor:_bookTextRow(note, grey, run)
+function ActionEditor:_bookTextRow(but, run)
     local action, how = self.action, ActionFields.bookText(self.state)
     local KeptSource = require("koassistant.ui.kept_source")
     local row = { id = "book_text", name = nameOf("use_book_text"), run = run(self.showBookText) }
     if how == "no" then
-        row.value = note and T(_("No, but %1"), note) or _("No")
+        row.value = yesNo(false, but)
         -- (a part of it goes along with an action on a passage where the reader set that:
         -- Send with Every Request, B1072)
         local ui, BookSettings = self.plugin.ui, require("koassistant.books.book_settings")
         local along = BookSettings.resolveTextAlong(ui and ui.document and ui.doc_settings or nil, self:_features())
-        if along ~= "none" and not note and Constants.contextIncludes(action.context, "highlight")
+        if along ~= "none" and not but and Constants.contextIncludes(action.context, "highlight")
                 and require("koassistant.ui.book_part").takes(action) then
             row.value = T(_("No (goes along: %1)"), BookSettings.textAlongLabel(along))
         end
-    elseif note then
-        row.value, row.follows = note, grey
-    elseif how == "yes" then
-        row.value = _("Yes")
+    elseif but or how == "yes" then
+        row.value, row.grey = yesNo(true, but)
     else
         -- (in the words of the window a tap on the row opens)
         local source, kept
@@ -864,7 +889,7 @@ function ActionEditor:_showSource()
         on_pick = function() self:_refresh() end })
 end
 
--- The saved results the prompt has a place for: one tick for them, and which
+-- The saved results the prompt has a place for: one Yes or No for them, and which
 function ActionEditor:_savedRow(needs, never, run)
     local state, fields, names, on = self.state, {}, {}, true
     for _idx, saved in ipairs(SAVED) do
@@ -875,33 +900,18 @@ function ActionEditor:_savedRow(needs, never, run)
         end
     end
     if #fields == 0 then return nil end
-    never = on and never
-    return { id = "saved", name = _("Saved results"), tick = on, follows = never or nil,
-        value = never and _("Never (Privacy & Data)") or table.concat(names, ", "),
+    local value, grey = yesNo(on, on and never and "never" or not on and "asked" or nil)
+    if on and not never then value = T(_("Yes (%1)"), table.concat(names, ", ")) end
+    return { id = "saved", name = _("Saved results"), on = on, value = value, grey = grey,
         run = run(function()
             for _idx, field in ipairs(fields) do state[field] = not on and true or nil end
             self:_store()
         end) }
 end
 
--- What is attached in a chat window: only to read, since what the action is
--- decides it (Attachments.skippedBy)
-function ActionEditor:_attachRow()
-    local action = self.action
-    local out = require("koassistant.request.attachments").skippedBy(action)
-    local words = _("What you attach in a chat window goes along with this action.")
-    if out then
-        words = action.dictionary_action and _("It is about one word: what you attach in a chat window stays out of it.")
-            or action.translate_view and _("Its answer opens in the translate window: what you attach in a chat window stays out of it.")
-            or _("Its answer is kept with the book: what you attach in a chat window stays out of it.")
-    end
-    return { id = "attach", name = _("What you attach"), value = out and _("Left out") or _("Sent along"),
-        run = function() UIManager:show(InfoMessage:new{ text = words }) end }
-end
-
 -- An action about one word, or not: what follows from it is in Dictionary
--- Settings, and is said once, when the tick is set
-function ActionEditor:_tickDictionary()
+-- Settings, and is said once, when it becomes one
+function ActionEditor:_turnDictionary()
     self.state.dictionary_action = not self.state.dictionary_action and true or nil
     if not (self:_store() and self.state.dictionary_action) then return end
     local words = _("A dictionary action is about one word. Dictionary Settings say for it how much of the text around the word goes along, what a note or a copy takes of its answer, and whether its answers are saved as chats.")
@@ -911,14 +921,14 @@ function ActionEditor:_tickDictionary()
     UIManager:show(InfoMessage:new{ text = words })
 end
 
--- A tick of that group. Notes come with the passages they stand on, the habits
--- with the library; and what the prompt has no place for would not be sent, so
--- one is offered (B577)
-function ActionEditor:_tickMayUse(field)
+-- A row of that group, turned. Notes come with the passages they stand on, the
+-- habits with the library; and what the prompt has no place for would not be sent,
+-- so one is offered (B577)
+function ActionEditor:_turnMayUse(field)
     local state = self.state
     if field == "use_highlights" and state.use_annotations then
         UIManager:show(InfoMessage:new{
-            text = _("Your notes go along with the passages they are about. Take the tick off Notes first."),
+            text = _("Your notes go along with the passages they are about. Set Notes to No first."),
         })
         return
     end
@@ -1022,8 +1032,8 @@ end
 ---             a row of _popup otherwise. A note stands behind the text in
 ---             brackets: what it comes to at the moment. A built-in's default
 ---             says so while the reader has another
----   back, last  as _popup's
-function ActionEditor:_choose(id, title, choices, back, last)
+---   back      as _popup's
+function ActionEditor:_choose(id, title, choices, back)
     local rows = {}
     for _idx, choice in ipairs(choices) do
         if choice.is then
@@ -1046,7 +1056,7 @@ function ActionEditor:_choose(id, title, choices, back, last)
         rows[#rows + 1] = {}
         rows[#rows + 1] = { text = _("Reset to Default"), run = function() self:_reset(id) end }
     end
-    self:_popup({ title = title, rows = rows, back = back, last = last })
+    self:_popup({ title = title, rows = rows, back = back })
 end
 
 --- A box to type in.
@@ -1085,97 +1095,6 @@ function ActionEditor:_type(words, input, save, back)
 end
 
 -- ============================================================
--- What the reader's own setting is now
--- ============================================================
-
--- The settings of the open book, for an action that is about a book: what a
--- run started now would follow
-function ActionEditor:_bookSettings()
-    local context = self.action.context
-    if not (Constants.contextIncludes(context, "highlight") or Constants.contextIncludes(context, "book")) then return nil end
-    local ui = self.plugin.ui
-    local file = ui and ui.document and ui.document.file
-    if not file then return nil end
-    return (require("koassistant.storage.doc_settings").resolve(file, ui)), file, ui
-end
-
--- Where a setting that a book can have is looked for, for a picker's title
-function ActionEditor:_isAboutBook()
-    return Constants.contextIncludes(self.action.context, "highlight")
-        or Constants.contextIncludes(self.action.context, "book")
-end
-
--- The provider and the model a request of this action goes to, as it is set now:
--- what a model-bound setting comes to depends on them
-function ActionEditor:_target()
-    local action, plugin, features = self.action, self.plugin, self:_features()
-    local model = action.model
-    if not action.provider then model = plugin:getCurrentModel() end
-    local provider
-    provider, model = require("koassistant.request.privacy_gates").dispatchTarget(features, action,
-        action.provider or plugin:getCurrentProvider(), model)
-    return provider, ModelConstraints.dispatchModel({ provider = provider, model = model, features = features })
-end
-
--- The action as it is while it says nothing itself about the words around a passage
-function ActionEditor:_plain()
-    local plain = {}
-    for k, v in pairs(self.action) do plain[k] = v end
-    plain.use_surrounding_context = nil
-    return plain
-end
-
---- What a row of the page follows while the action says nothing itself, with what
---- that is now: the row's value, and the first choice of its list.
---- @param id string the row's
-function ActionEditor:_follows(id)
-    local BookSettings = require("koassistant.books.book_settings")
-    local plugin, features = self.plugin, self:_features()
-    local ds, file, ui = self:_bookSettings()
-    if id == "model" then
-        -- (something picked from a page can have a model of its own, B1100)
-        local mine = plugin:getCurrentModel()
-        local for_picks = self.action.picture_only and require("koassistant.ui.model_switch").forPick(plugin)
-        if for_picks and for_picks ~= mine then return T(_("Follow Select from Page Image (%1)"), for_picks) end
-        return followed(nil, nil, mine)
-    elseif id == "reasoning" then
-        return followed(nil, nil, require("koassistant.request.reasoning_prefs").summaryLabel(features, self:_target()))
-    elseif id == "web" then
-        return followed(ds, BookSettings.KEY_WEB_SEARCH, onOff(BookSettings.resolveWebSearch(ds, features, (self:_target()))))
-    elseif id == "temperature" then
-        return followed(nil, nil, string.format("%.1f", features.default_temperature or 0.7))
-    elseif id == "behavior" then
-        local now = SystemPrompts.getBehaviorById(features.selected_behavior or "standard", features.custom_behaviors)
-        return followed(nil, nil, now and (now.display_name or now.name) or _("None"))
-    elseif id == "domain" then
-        local now = DomainLoader.getDomainById(BookSettings.resolveDomain(ds, features), features.custom_domains or {})
-        return followed(ds, BookSettings.KEY_DOMAIN, now and (now.name or now.display_name) or _("None"))
-    elseif id == "language" then
-        local language, from_book = BookSettings.followResponseLanguage(features, ds, file, ui)
-        return followed(ds, BookSettings.KEY_RESPONSE_LANG, require("koassistant.core.languages").getDisplay(language),
-            from_book and BookSettings.layerOf(ds, BookSettings.KEY_RESPONSE_LANG) == nil)
-    elseif id == "spoiler" then
-        -- (what kind of text it is, or that it is read to its end, is said of the book)
-        local now = BookSettings.resolveSpoilerPosture(ds, features)
-        return followed(ds, BookSettings.KEY_SPOILER_FREE, onOff(now.protected),
-            now.reason == "type" or now.reason == "finished")
-    end
-    -- "around", for the words around a selection. A translation and a word looked up
-    -- go by settings of their own
-    if self.action.id == "translate" then return _("Follow Translate Settings") end
-    local plain = self:_plain()
-    if Actions.takesWordContext(plain) then
-        return T(_("Follow Dictionary Settings (%1)"),
-            BookSettings.contextModeLabel(BookSettings.resolveDictionaryContext(ds, features)))
-    end
-    -- (what the setting comes to for this action: none where the book's text goes along)
-    local mode = BookSettings.resolveHighlightContext(ds, features)
-    local beside = mode ~= "none" and Actions.effectiveSurroundingContextMode(plain, features, mode) == nil
-    return followed(ds, BookSettings.KEY_HIGHLIGHT_CONTEXT,
-        beside and _("not beside the book's text") or BookSettings.contextModeLabel(mode))
-end
-
--- ============================================================
 -- One picker per setting
 -- ============================================================
 
@@ -1183,11 +1102,11 @@ end
 local function automaticWeb(action)
     local when = ActionService.webExceptions(action)
     if when.paper and when.no_text then
-        return _("Automatic: never, but a paper, and an answer made without the book's text, follow global.")
+        return _("Automatic: off, except for a paper and for an answer made without the book's text. Your own setting counts there.")
     elseif when.paper then
-        return _("Automatic: never, but a paper follows global.")
+        return _("Automatic: off, except for a paper. Your own setting counts there.")
     end
-    return _("Automatic: never, but an answer made without the book's text follows global.")
+    return _("Automatic: off, except for an answer made without the book's text. Your own setting counts there.")
 end
 
 function ActionEditor:showWebSearch()
@@ -1195,16 +1114,14 @@ function ActionEditor:showWebSearch()
         return { text = text, is = function(s) return s.enable_web_search == value end,
             set = function(s) s.enable_web_search = value end }
     end
-    local title = T(self:_isAboutBook()
-        and _("Web search for %1\nFollow global: your setting for all books, unless this book or the window's Web button says otherwise.")
-        or _("Web search for %1\nFollow global: your setting, unless the window's Web button says otherwise."), self.action.text)
-    local choices = { choice(self:_follows("web"), nil), choice(_("Always"), true) }
+    local title = T(_("Web search for %1"), self.action.text)
+    local choices = { choice(notSet(), nil), choice(_("On"), true) }
     local automatic = ActionFields.WEB_AUTOMATIC
     if self.state.enable_web_search == automatic or (self.base and self.base.enable_web_search == automatic) then
         choices[#choices + 1] = choice(_("Automatic"), automatic)
         title = title .. "\n" .. automaticWeb(self.action)
     end
-    choices[#choices + 1] = choice(_("Never"), false)
+    choices[#choices + 1] = choice(_("Off"), false)
     self:_choose("web", title, choices)
 end
 
@@ -1224,7 +1141,7 @@ function ActionEditor:showBehaviors()
         return function(s) s.behavior_variant, s.behavior_override = id, nil end
     end
     local choices = {
-        { text = self:_follows("behavior"), is = is(nil), set = set(nil) },
+        { text = _("Not set"), is = is(nil), set = set(nil) },
         { text = _("None"), is = is("none"), set = set("none") },
     }
     -- All of them, as in the picker of the reader's own: the built-in ones,
@@ -1252,7 +1169,7 @@ function ActionEditor:showDomains()
     local function is(id) return function(s) return not s.skip_domain and s.domain == id end end
     local function set(id) return function(s) s.domain, s.skip_domain = id, nil end end
     local choices = {
-        { text = self:_follows("domain"), is = is(nil), set = set(nil) },
+        { text = _("Not set"), is = is(nil), set = set(nil) },
         { text = _("None"), is = function(s) return s.skip_domain == true end,
             set = function(s) s.domain, s.skip_domain = nil, true end },
     }
@@ -1263,64 +1180,7 @@ function ActionEditor:showDomains()
     if state.domain and not state.skip_domain and not DomainLoader.getDomainById(state.domain, own) then
         choices[#choices + 1] = { text = ActionEditor.domainText(state, features), is = is(state.domain), set = set(state.domain) }
     end
-    self:_choose("domain", T(self:_isAboutBook()
-        and _("Domain for %1\nFollow global: your setting for all books, unless this book says otherwise.")
-        or _("Domain for %1"), self.action.text), choices)
-end
-
--- Two choices, one of them a field that says "leave it out"
-function ActionEditor:_chooseOut(id, title, field, taken, left_out)
-    self:_choose(id, title, {
-        { text = taken, is = function(s) return not s[field] end, set = function(s) s[field] = nil end },
-        { text = left_out, is = function(s) return s[field] == true end, set = function(s) s[field] = true end },
-    })
-end
-
-function ActionEditor:showBackground()
-    self:_chooseOut("background", T(_("Background note for %1\nWhat you wrote under Background in the book's settings."),
-        self.action.text), "skip_background", _("Sent"), _("Left out"))
-end
-
-function ActionEditor:showLanguage()
-    self:_chooseOut("language", T(_("Answer language for %1"), self.action.text), "skip_language_instruction",
-        self:_follows("language"), _("Left to the prompt"))
-end
-
-function ActionEditor:showSpoiler()
-    self:_chooseOut("spoiler", T(_("Spoiler Protection for %1\nWhile it is on, a line tells the AI to say nothing of what comes after your place. Left to the prompt: that line stays out."), self.action.text),
-        "skip_spoiler", self:_follows("spoiler"), _("Left to the prompt"))
-end
-
-function ActionEditor:showAround()
-    local asked = (self:_promptText() or ""):find("{surrounding_context", 1, true) ~= nil
-    -- (a prompt that asks for it is reason enough: nothing is stored for that)
-    local always = true
-    if asked and not (self.base and self.base.use_surrounding_context) then always = nil end
-    local function is(value)
-        return function(s)
-            local now = s.use_surrounding_context
-            if asked and now == nil then now = true end
-            return now == value
-        end
-    end
-    local function set(value) return function(s) s.use_surrounding_context = value end end
-    local choices = {
-        { text = _("Always"), is = is(true), set = set(always) },
-        { text = _("Never"), is = is(false), set = set(false) },
-    }
-    local title = _("Surrounding Context for %1")
-    if not asked then
-        table.insert(choices, 1, { text = self:_follows("around"), is = is(nil), set = set(nil) })
-        title = _("Surrounding Context for %1\nFollow global: your setting for all books, unless this book or the window's Ctx button says otherwise.")
-        if Actions.takesWordContext(self:_plain()) then
-            title = _("Surrounding Context for %1\nFollow Dictionary Settings: as much as Surrounding Context says there, with the word marked in it.")
-            choices[#choices + 1] = {}
-            choices[#choices + 1] = { text = _("Dictionary Settings…"), run = function()
-                self.plugin:showFeaturePanel("dictionary_settings")
-            end }
-        end
-    end
-    self:_choose("around", T(title, self.action.text), choices)
+    self:_choose("domain", T(_("Domain for %1"), self.action.text), choices)
 end
 
 function ActionEditor:showTemperature()
@@ -1338,7 +1198,7 @@ function ActionEditor:showTemperature()
         value_table = values,
         value_index = math.max(1, math.min(at, #values)),
         default_value = not self.base and 8 or nil,
-        extra_text = _("Follow global"),
+        extra_text = _("Not set"),
         extra_callback = function() set(nil) end,
         -- (what a built-in ships with is a third thing: neither theirs here nor their setting)
         option_text = self.base and _("Reset to Default"),
@@ -1432,41 +1292,23 @@ function ActionEditor:showMenus()
     self:_popup({ title = T(_("%1: in which menus?"), self.action.text), rows = rows, last = _("Close") })
 end
 
---- The window an answer opens in, and whether the Minimal Popup comes first.
---- An action from custom_actions.lua has its window from that file; the tick
---- is the reader's own setting.
+--- The window an answer opens in, by itself or from the Minimal Popup before it.
 function ActionEditor:showWindows()
-    local state, choices, about = self.state, {}, nil
-    local key, ticked = self:_popupTick()
-    if self.fixed and not key then return self:_sayFixed() end
+    local choices, about = {}, nil
     for _idx, window in ipairs(windows()) do
         local id = window.id
-        if windowOf(state) == id then about = window.about end
-        if not self.fixed then
-            choices[#choices + 1] = { text = window.text, is = function(s) return windowOf(s) == id end, set = function(s)
-                s.translate_view = id == "translate" or nil
-                s.dictionary_view = id == "dictionary" or nil
-                s.compact_view = id == "compact" or nil
-                s.minimal_buttons = s.dictionary_view or s.compact_view
-            end }
-        end
+        if windowOf(self.state) == id then about = window.about end
+        choices[#choices + 1] = { text = window.text, is = function(s) return windowOf(s) == id end, set = function(s)
+            s.translate_view = id == "translate" or nil
+            s.dictionary_view = id == "dictionary" or nil
+            s.compact_view = id == "compact" or nil
+            s.minimal_buttons = s.dictionary_view or s.compact_view
+        end }
     end
-    if key then
-        if #choices > 0 then choices[#choices + 1] = {} end
-        local off = Constants.minimalPopupMode(self:_features()) == "off"
-        choices[#choices + 1] = {
-            text = (ticked and "☑ " or "☐ ") .. (off and _("Minimal Popup first (it is off in Settings)") or _("Minimal Popup first")),
-            run = function()
-                self.plugin:_toggleActionList(key, self.action.id)
-                self:_refresh()
-                self:showWindows()
-            end,
-        }
-        if ticked and not off then
-            about = _("First the small popup at your selection; this window where more is wanted.")
-        end
+    if Constants.answersInPopup(self:_features(), self.action.id) then
+        about = about .. "\n" .. _("The answer comes in the Minimal Popup first. A tap on it there opens this window.")
     end
-    self:_choose("window", T(_("Where %1 opens its answer"), self.action.text) .. "\n" .. about, choices, nil, _("Close"))
+    self:_choose("window", T(_("Where %1 opens its answer"), self.action.text) .. "\n" .. about, choices)
 end
 
 -- ============================================================
@@ -1481,7 +1323,7 @@ function ActionEditor:showModels()
             is = function(s) return s.provider == provider and s.model == model and speedOf(s) == tier end,
             set = function(s) s.provider, s.model, s.model_tier = provider, model, tier end }
     end
-    local choices, tier, listed = { choice(self:_follows("model")) }, speedOf(state), false
+    local choices, tier, listed = { choice(_("Not set")) }, speedOf(state), false
     -- The speeds the reader's provider has a model for (a switch in Settings turns
     -- them off for every action)
     local speeds_count = features.use_action_tiers ~= false
@@ -1555,16 +1397,16 @@ end
 function ActionEditor:showReasoning()
     local ReasoningPrefs = require("koassistant.request.reasoning_prefs")
     -- (what the action says, in the page's own words: the choice with the same
-    -- words is the one; `shown` = more than those)
-    local function choice(text, config, shown)
-        return { text = shown or text, is = function(s) return ActionEditor.reasoningText(s) == text end, set = function(s)
+    -- words is the one)
+    local function choice(text, config)
+        return { text = text, is = function(s) return ActionEditor.reasoningText(s) == text end, set = function(s)
             -- (what a built-in ships with, in the words it ships them in: no change of it)
             if self.base and ActionEditor.reasoningText(self.base) == text then config = self.base.reasoning_config end
             setReasoning(s, config)
         end }
     end
     local choices = {
-        choice(follows(), nil, self:_follows("reasoning")),
+        choice(_("Not set")),
         choice(_("Off"), "off"),
         choice(ReasoningPrefs.effortLabel("low"), { default = { effort = "low" } }),
         choice(ReasoningPrefs.effortLabel("medium"), { default = { effort = "medium" } }),
@@ -2068,7 +1910,8 @@ function ActionEditor:showPrompt()
             end, original)
         return
     end
-    -- One that is put together from settings says so, and what this one is
+    -- One that is put together from settings says so and what this one is, and has the
+    -- way to them
     local action, note = self.action, nil
     if action.id == "image_words" then
         note = _("The lines about the book are there only when you ask from a book.")
@@ -2077,10 +1920,26 @@ function ActionEditor:showPrompt()
     elseif action.cache_as_xray then
         note = _("An X-Ray's prompt is put together from your X-Ray settings. This is how it reads with the default settings.")
     end
-    UIManager:show(require("ui/widget/textviewer"):new{
+    local viewer, buttons = nil, nil
+    if action.cache_as_xray or action.local_handler then
+        buttons = { {
+            { text = _("Close"), id = "close", callback = function() UIManager:close(viewer) end },
+            { text = action.cache_as_xray and _("X-Ray Settings…") or _("Image Settings…"), callback = function()
+                UIManager:close(viewer)
+                if action.cache_as_xray then
+                    self.plugin:showFeaturePanel("xray_settings_menu")
+                else
+                    self.plugin:onKOAssistantSettings("image_prompt", function() self:_refresh() end)
+                end
+            end },
+        } }
+    end
+    viewer = require("ui/widget/textviewer"):new{
         title = T(_("%1: prompt"), action.text),
         text = note and note .. "\n\n" .. text or text,
-    })
+        buttons_table = buttons,
+    }
+    UIManager:show(viewer)
 end
 
 -- ============================================================
