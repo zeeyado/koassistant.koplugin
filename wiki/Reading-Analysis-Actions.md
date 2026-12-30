@@ -44,7 +44,7 @@ Highlight actions use text extraction too: **Explain in Context** and **Analyze 
 
 ## Where to find them
 
-- **Quick Actions panel:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz and Suggest from Library, in that order, by default.
+- **Quick Actions panel:** X-Ray, Recap, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz and Suggest from Library, in that order, by default.
 - **The book's Chat/Action window** lists several of them; **Show More Actions…** shows the rest.
 - **File browser:** long-press a book. About is one of the long-press buttons by default, and Chat/Action lists the actions that work without opening the book (see [Reading mode and the file browser](#reading-mode-and-the-file-browser)).
 

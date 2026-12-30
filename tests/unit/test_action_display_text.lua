@@ -142,13 +142,15 @@ TestRunner:test("the book: both marks where the popup offers both, else the one 
     end
     local no_web = {}
     for k, v in pairs(in_context) do no_web[k] = v end
-    in_context.enable_web_search = false
+    in_context.enable_web_search = "automatic"
     TestRunner:eq(DT(in_context, IND, keeping("smart_retrieval")), "Explain in Context 🔍")
     TestRunner:eq(DT(in_context, IND, keeping("full_text")), "Explain in Context 📄")
     TestRunner:eq(DT(in_context, IND, keeping("summary")), "Explain in Context 📄")
     TestRunner:eq(DT(in_context, IND, keeping("ai_knowledge")), "Explain in Context 🌐",
         "nothing of the book, and such a run follows the web search value")
     TestRunner:eq(DT(in_context, IND, keeping("ai_knowledge", { effective_web_search = false })), "Explain in Context")
+    in_context.enable_web_search = false
+    TestRunner:eq(DT(in_context, IND, keeping("ai_knowledge")), "Explain in Context", "a Never of the reader's holds there too")
     TestRunner:eq(DT(in_context, IND, keeping(nil)), "Explain in Context 📄🔍")
     TestRunner:eq(DT(no_web, IND, keeping("smart_retrieval")), "Explain in Context 📄🔍🌐", "another action asks")
     TestRunner:eq(DT(in_context, IND, keeping("full_text", { usable = { book_text = true } })), "Explain in Context 📄")
@@ -451,24 +453,37 @@ TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no emp
     MarkFont.ensure = function() return true end
 end)
 
--- ── "Never searches", as a run really goes (one rule with the request) ──────
--- A run lifts an action's own "never" where it is handled as research (an action
--- that says so) and when it answers from AI knowledge: the marks ask the same rule.
+-- ── What an action does about the web, as a run really goes (one rule with the request) ──
+-- An action that ships as Automatic never searches, but where a run is handled as research
+-- (an action that says so) and when it answers from AI knowledge: the marks ask the same
+-- rule. A Never holds in every run (B1198).
 
 TestRunner:test("webRule and runsInResearch: the two rules", function()
     local W, R = ActionService.webRule, ActionService.runsInResearch
     TestRunner:eq(W({ enable_web_search = true }), "always")
     TestRunner:eq(W({}), "follows")
     TestRunner:eq(W({ enable_web_search = false }), "never")
-    local paper = { enable_web_search = false, doi_web_override = true }
+    local AUTO = require("koassistant.prompts.action_fields").WEB_AUTOMATIC
+    local paper = { enable_web_search = AUTO, doi_web_override = true }
     TestRunner:eq(W(paper), "never")
     TestRunner:eq(W(paper, { research = false }), "never")
     TestRunner:eq(W(paper, { research = true }), "follows")
-    TestRunner:eq(W({ enable_web_search = false }, { research = true }), "never", "one that does not say so")
-    TestRunner:eq(W({ enable_web_search = false }, { source = "ai_knowledge" }), "follows")
+    TestRunner:eq(W({ enable_web_search = AUTO }, { research = true }), "never", "one that does not say so")
+    TestRunner:eq(W({ enable_web_search = AUTO }, { source = "ai_knowledge" }), "follows")
     for _idx, source in ipairs({ "full_text", "summary", "smart_retrieval" }) do
-        TestRunner:eq(W({ enable_web_search = false }, { source = source }), "never", source)
+        TestRunner:eq(W({ enable_web_search = AUTO }, { source = source }), "never", source)
     end
+    TestRunner:eq(W({ enable_web_search = false, doi_web_override = true }, { research = true, source = "ai_knowledge" }),
+        "never", "a Never is one in every run")
+    -- (for the words of its page)
+    local E = ActionService.webExceptions
+    local function exceptions(id)
+        local e = E(require("koassistant.prompts.actions").getById(id))
+        return tostring(e.paper) .. " " .. tostring(e.no_text)
+    end
+    TestRunner:eq(exceptions("thematic_connection"), "true true")
+    TestRunner:eq(exceptions("explain_in_context"), "false true")
+    TestRunner:eq(exceptions("xray"), "true false", "it is made from the text: no run without it")
     TestRunner:eq(W({ enable_web_search = true }, { research = true, source = "ai_knowledge" }), "always")
     -- Research: the shape set for an X-Ray, then the action's own value, then the text's
     TestRunner:eq(R({}, { research = true }), true)
@@ -485,18 +500,20 @@ TestRunner:test("webRule and runsInResearch: the two rules", function()
 end)
 
 TestRunner:test("research: an action that searches there is marked", function()
-    local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true,
+    local paper = { text = "Key Arguments", context = "book", enable_web_search = "automatic", doi_web_override = true,
         use_book_text = true }
     local on_paper = { effective_web_search = true, research = { on = true } }
     TestRunner:eq(DT(paper, IND, on_paper), "Key Arguments 📄🌐")
     TestRunner:eq(DT(paper, IND, { effective_web_search = true, research = { on = false } }), "Key Arguments 📄")
     TestRunner:eq(DT(paper, IND, { effective_web_search = false, research = { on = true } }),
         "Key Arguments 📄", "it follows the reader's value: off")
-    local passage = { text = "Theme", context = "highlight", enable_web_search = false, doi_web_override = true }
+    local passage = { text = "Theme", context = "highlight", enable_web_search = "automatic", doi_web_override = true }
     TestRunner:eq(DT(passage, IND, on_paper), "Theme 🌐", "a passage of a paper is a paper's too")
+    passage.enable_web_search = false
+    TestRunner:eq(DT(passage, IND, on_paper), "Theme", "a Never says nothing there: it does not search")
     -- the shape set for the X-Ray decides for the X-Ray, and for it alone
     local xray = { id = "xray", cache_as_xray = true, text = "X-Ray", context = "book", use_book_text = true,
-        enable_web_search = false, doi_web_override = true }
+        enable_web_search = "automatic", doi_web_override = true }
     local typed = function(t, on) return { effective_web_search = true, research = { on = on, xray_type = t } } end
     TestRunner:eq(DT(xray, IND, typed("academic", false)), "X-Ray 📄🌐")
     TestRunner:eq(DT(xray, IND, typed("fiction", true)), "X-Ray 📄")
@@ -505,7 +522,7 @@ TestRunner:test("research: an action that searches there is marked", function()
 end)
 
 TestRunner:test("the book's text on Never: the source popup opens with AI knowledge, and that run may search", function()
-    local ideas = { text = "Ideas", context = "book", enable_web_search = false, use_book_text = true, source_selection = true }
+    local ideas = { text = "Ideas", context = "book", enable_web_search = "automatic", use_book_text = true, source_selection = true }
     local function at(extra)
         local o = { effective_web_search = true, usable = { book_text = false }, can_pick_source = true }
         for k, v in pairs(extra or {}) do o[k] = v end
@@ -514,7 +531,7 @@ TestRunner:test("the book's text on Never: the source popup opens with AI knowle
     TestRunner:eq(DT(ideas, IND, at()), "Ideas 🌐")
     TestRunner:eq(DT(ideas, IND, at({ effective_web_search = false })), "Ideas")
     TestRunner:eq(DT(ideas, IND, at({ usable = { book_text = true } })), "Ideas 📄", "with the text it never searches")
-    local passage = { text = "P", context = "highlight", enable_web_search = false, use_book_text = true, source_selection = true }
+    local passage = { text = "P", context = "highlight", enable_web_search = "automatic", use_book_text = true, source_selection = true }
     TestRunner:eq(DT(passage, IND, at()), "P 🌐")
     TestRunner:eq(DT(passage, IND, at({ can_pick_source = false })), "P", "words of another book: no popup, no source")
     ideas.requires = { "book_text" }
@@ -538,12 +555,12 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
     local hpp = assert(src:find("\nhandlePredefinedPrompt = function(", 1, true))
     local mode = cut('    local research_mode_active = require("koassistant.prompts.action_service").runsInResearch(prompt, {\n',
         "\n    })\n", hpp)
-    local lift = cut("    if prompt.enable_web_search == false\n", "\n        prompt.enable_web_search = nil\n    end\n", hpp)
+    local lift = cut("    if prompt.enable_web_search ~= nil\n", "\n        prompt.enable_web_search = nil\n    end\n", hpp)
     local request = assert((loadstring or load)(
         "return function(prompt, context, per_book_ds, config, xray_dials, xray_type, source_mode)\n"
         .. mode .. lift .. "    return prompt.enable_web_search\nend"))()
     local Actions = require("koassistant.prompts.actions")
-    local checked, lifted = 0, 0
+    local checked, lifted, never = 0, 0, 0
     for _ctx, list in pairs({ Actions.highlight, Actions.book, Actions.library, Actions.general, Actions.special }) do
         for _id, action in pairs(list or {}) do
             if type(action) == "table" and not action.local_handler and not action.menu_button then
@@ -566,7 +583,18 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
                             -- (research is about a book: the request drops it elsewhere, and no such action asks for it)
                             TestRunner:eq(label:find("🌐", 1, true) ~= nil, searches, name)
                             checked = checked + 1
-                            if action.enable_web_search == false and searches then lifted = lifted + 1 end
+                            if action.enable_web_search == "automatic" and searches then lifted = lifted + 1 end
+                            -- a Never the reader picks for it holds in the same run, and shows
+                            local mine = {}
+                            for k, v in pairs(action) do mine[k] = v end
+                            mine.enable_web_search = false
+                            TestRunner:eq(request(mine, action.context, nil,
+                                { features = { work_type = research and "paper" or nil } },
+                                action.id == "xray" and action.cache_as_xray, nil, source), false, name .. ", on Never")
+                            TestRunner:eq(DT(mine, IND, { effective_web_search = true,
+                                usable = { book_text = text }, can_pick_source = true,
+                                research = { on = research } }):find("🌐", 1, true), nil, name .. ", on Never")
+                            never = never + 1
                         end
                     end
                 end
@@ -574,7 +602,8 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
         end
     end
     TestRunner:eq(checked > 150, true, "every action in every case (" .. checked .. ")")
-    TestRunner:eq(lifted > 20, true, "the lifted cases are among them (" .. lifted .. ")")
+    TestRunner:eq(lifted > 15, true, "the lifted cases are among them (" .. lifted .. ")")
+    TestRunner:eq(never, checked)
 end)
 
 TestRunner:test("every shipped action: a crossed-out mark is a need the place cannot meet, and nothing else", function()
@@ -808,7 +837,7 @@ TestRunner:test("the menus' marks follow Privacy & Data: a kind set to Never is 
 end)
 
 TestRunner:test("research, an X-Ray's shape and the source popup, as a tap in a menu finds them", function()
-    local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true }
+    local paper = { text = "Key Arguments", context = "book", enable_web_search = "automatic", doi_web_override = true }
     local features = on({ enable_web_search = true })
     BOOKS = { [OPEN] = {} }
     local o = OPTS(plugin(OPEN), features)

@@ -26,6 +26,13 @@ Pure: no KOReader, no settings, no words for the screen.
 
 local ActionFields = {}
 
+--- `enable_web_search` has four values: nil = the reader's setting (the chat's, the
+--- book's, the one for all books), true = always, false = never, and this one, which
+--- some built-ins ship with: never, but where ActionService.webRule says that a run
+--- follows the reader's setting. A false always holds, so a Never the reader picks is
+--- another value than that (B1198).
+ActionFields.WEB_AUTOMATIC = "automatic"
+
 local FIELDS = {
     -- What only an action of the reader's own can change
     { id = "text", own = true },
@@ -41,7 +48,7 @@ local FIELDS = {
     { id = "behavior_override", words = true },
     { id = "domain", unset = "global" },
     { id = "skip_domain", flag = true },
-    { id = "skip_background", unset = "domain" },           -- nil = as the domain, true = never, false = always
+    { id = "skip_background", flag = true },                -- the book's Background note stays out
     { id = "skip_language_instruction", flag = true },
     { id = "skip_spoiler", flag = true },                   -- the app's line about spoilers stays out
     { id = "include_book_context", flag = true },
@@ -53,7 +60,7 @@ local FIELDS = {
     { id = "reasoning_config", unset = "global" },
     { id = "extended_thinking" },                           -- the two from before reasoning_config
     { id = "thinking_budget" },
-    { id = "enable_web_search", unset = "global" },         -- nil = the chat's, the book's, the global one
+    { id = "enable_web_search", unset = "global" },         -- four values: WEB_AUTOMATIC, above
     { id = "accept_quick_answer", flag = true },
     -- What of the book and of the reader's data goes along (`by_prompt`: no row
     -- of the page is for it, the prompt's placeholders say it: followPrompt)
@@ -316,14 +323,21 @@ function ActionFields.merge(stored, state, loaded)
     return record
 end
 
+--- A built-in's fields while the reader has changed none of them: as it ships, and
+--- what follows from a prompt of theirs, which is no edit.
+--- @param state table with the prompt it has now
+function ActionFields.default(shipped, state)
+    local base = ActionFields.read(shipped)
+    base.skip_spoiler = withText(shipped, state.prompt).skip_spoiler
+    return base
+end
+
 --- What a built-in's Save stores: all that differs from the action as it
 --- ships, or nil when nothing does (a value equal to the shipped one would
 --- stop following releases).
 --- @param stored table|nil the edits stored now: a key that is not in the list stays
 function ActionFields.edits(state, shipped, stored)
-    local base, out = ActionFields.read(shipped), {}
-    -- (what follows from the reader's prompt is no edit of theirs)
-    base.skip_spoiler = withText(shipped, state.prompt).skip_spoiler
+    local base, out = ActionFields.default(shipped, state), {}
     for k, v in pairs(stored or {}) do
         if not EDITS[k] then out[k] = v end
     end
@@ -366,9 +380,16 @@ end
 
 --- A built-in's stored edits without the ones that change nothing: until v0.25
 --- its Save kept the shipped values beside the reader's own. They mark the action
---- as changed, and hold back what a later release ships.
+--- as changed, and hold back what a later release ships. (What ships as Automatic
+--- shipped as Never then: a Never beside it is that value, and nobody's pick.)
 --- @return table|nil nil when nothing is left
 function ActionFields.tidy(edits, shipped)
+    if edits.enable_web_search == false and shipped.enable_web_search == ActionFields.WEB_AUTOMATIC then
+        local others = {}
+        for id, value in pairs(edits) do others[id] = value end
+        others.enable_web_search = nil
+        edits = others
+    end
     local function with(some)
         local action = deep(shipped)
         ActionFields.applyEdits(action, some)
@@ -403,6 +424,8 @@ function ActionFields.copy(action)
         else
             v = action[f.id]
         end
+        -- (of its exceptions a copy has the one of the popup alone: with none it is a Never)
+        if v == ActionFields.WEB_AUTOMATIC and not action.source_selection then v = false end
         put(record, f, deep(v))
     end
     record.context = record.context or "highlight"

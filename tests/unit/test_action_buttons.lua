@@ -176,8 +176,8 @@ ActionService.tapIndicatorOpts = function(plugin, features)
         model = plugin.model } or nil
 end
 
-local SHIPPED = "Model: m-1 | Translate (KOA) | Explain | Quick Explain | Summarize | Quick Define | Dictionary (KOA)"
-    .. " | Generate Image | Chat/Action"
+local SHIPPED = "Model: m-1 | Translate (KOA) | Explain | Quick Explain | Simplify | Quick Define | Dictionary (KOA)"
+    .. " | Summarize | Generate Image | Chat/Action"
 
 TestRunner:test("as shipped: the model's button, the actions, Chat/Action; read once for the whole menu", function()
     local r = reader()
@@ -191,7 +191,7 @@ end)
 
 TestRunner:test("the reader's own order: Chat/Action first, Add to Notebook in the middle", function()
     local r = reader({ highlight_menu_actions = { "selection_chat", "explain", "add_to_notebook", "translate" },
-        _dismissed_highlight_menu_actions = { "model_switch", "quick_explain", "summarize", "quick_define", "dictionary", "xray_lookup", "image_gen" } })
+        _dismissed_highlight_menu_actions = { "model_switch", "quick_explain", "simplify", "summarize", "quick_define", "dictionary", "xray_lookup", "image_gen" } })
     TestRunner:assertEqual(r.open(), "Chat/Action | Explain | Add to Notebook | Translate (KOA)")
     r.service:toggleHighlightMenuAction("selection_chat")
     TestRunner:assertEqual(r.open(), "Explain | Add to Notebook | Translate (KOA)", "taken out, the next menu has it no more")
@@ -215,7 +215,7 @@ TestRunner:test("a list of thirty-two is shown whole", function()
     local list, gone = {}, {}
     for i = 1, 31 do list[i] = "ui_" .. i end
     list[32] = "selection_chat"
-    for id in ("model_switch translate explain quick_explain summarize quick_define dictionary xray_lookup image_gen"):gmatch("%S+") do gone[#gone + 1] = id end
+    for id in ("model_switch translate explain quick_explain simplify summarize quick_define dictionary xray_lookup image_gen"):gmatch("%S+") do gone[#gone + 1] = id end
     local r = reader({ highlight_menu_actions = list, _dismissed_highlight_menu_actions = gone })
     local get = r.service.getAction
     r.service.getAction = function(s, context, id)

@@ -28,9 +28,14 @@ local Constants = require("koassistant.core.constants")
 --                      naming the answer language at its request's end (B891,
 --                      SystemPrompts.answerLanguageLine; a language placeholder needs none)
 --   skip_domain      - Don't include the domain layer in the system prompt (optional)
---   skip_background  - Per-book Background gate (book_background_plan.md §3), tri-state:
---                      nil = follow skip_domain (default), true = never send it,
---                      false = send it even when the domain is skipped (optional)
+--   skip_background  - The book's Background note stays out of its requests (optional): for
+--                      what a note would only distract, as in a translation or a definition.
+--                      A domain left out (skip_domain) says nothing about it
+--   enable_web_search - nil = the reader's setting (a chat's, a book's, the one for all
+--                      books), true = always, false = never, "automatic" = never, but the
+--                      reader's setting where ActionService.webRule says so: for a paper
+--                      (doi_web_override) and where it answers without the book's text (the
+--                      source popup's AI knowledge). Automatic on the action's page (optional)
 --   skip_spoiler     - Spoiler-protection gate (spoiler_posture_plan.md §3), tri-state:
 --                      nil = apply the resolved posture (chip > Type > book > global)
 --                      to book/highlight-context requests (default), true = never
@@ -63,7 +68,7 @@ local Constants = require("koassistant.core.constants")
 --                      something to pick (ActionService.picksSource): the book's text
 --                      (use_book_text, and a prompt with a place for it: placesForText), a
 --                      saved summary (use_summary_cache), or, for an action whose answer is
---                      saved, the part of the book. "You pick each time" on the action's
+--                      saved, the part of the book. "Ask every time" on the action's
 --                      page. For an
 --                      action on a passage it opens at EVERY door the action is tapped from
 --                      (the input window, the highlight menu, a gesture, the dictionary
@@ -411,6 +416,7 @@ Actions.highlight = {
     -- measured: six passages on three models (docs/research/2026-12-26/plain_words).
     simplify = {
         id = "simplify",
+        in_highlight_menu = 5,
         enable_web_search = false,
         reasoning_config = "off",  -- A rewrite doesn't benefit from reasoning
         -- No accept_quick_answer: Quick asks for a few short sentences, and this
@@ -450,7 +456,6 @@ Keep everything it says, in the same order: every claim, every condition, every 
     summarize = {
         id = "summarize",
         enable_web_search = false,
-        doi_web_override = true,
         reasoning_config = "off",  -- Condensation doesn't benefit from reasoning
         text = _("Summarize"),
         about = _("The passage's main points, in short."),
@@ -462,7 +467,7 @@ Keep everything it says, in the same order: every claim, every condition, every 
             temperature = 0.4,  -- More deterministic for summaries
         },
         include_book_context = true,
-        in_highlight_menu = 5,  -- A9 pare-down 2026-08-17 (2026-08-21: shifted up, the conditional xray_lookup moved to the tail)
+        in_highlight_menu = 8,
         builtin = true,
     },
     elaborate = {
@@ -546,7 +551,7 @@ If I have no prior highlights or notebook entries, just reflect on this passage 
     -- Context-aware highlight actions (use book text extraction)
     explain_in_context = {
         id = "explain_in_context",
-        enable_web_search = false,
+        enable_web_search = "automatic",
         accept_quick_answer = true,
         text = _("Explain in Context"),
         about = _("Explains the passage with the help of the rest of the text."),
@@ -580,7 +585,7 @@ Focus on comprehension — help me grasp what I'm reading, not evaluate it. {con
     },
     analyze_in_context = {
         id = "analyze_in_context",
-        enable_web_search = false,
+        enable_web_search = "automatic",
         text = _("Analyze in Context"),
         about = _("Ties the passage to your own highlights, notes and notebook."),
         description = _("Connects the passage to your own reading: your highlights, annotations, notebook entries, and the threads you've been tracking. Reader-focused, not just content-focused."),
@@ -624,7 +629,7 @@ This is about what this passage means for ME as a reader — not just what it me
     -- Thematic Connection: Analyze how passage relates to larger themes
     thematic_connection = {
         id = "thematic_connection",
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Thematic Connection"),
         about = _("How the passage is made: its language, its structure, its place in the whole."),
@@ -672,6 +677,7 @@ Ground the analysis in the specific passage — what makes THIS particular piece
         context = "highlight",
         include_book_context = true,
         skip_domain = true,  -- Fact-checking format is standardized
+        skip_background = true,
         prompt = [[Fact-check this claim or statement:
 
 "{highlighted_text}"
@@ -815,6 +821,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         include_book_context = false,
         reasoning_config = "off",
         skip_domain = true,
+        skip_background = true,
         api_params = {
             temperature = 0.3,
         },
@@ -832,7 +839,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_handler = "xray_lookup",
         requires_open_book = true,
         requires_xray_cache = true,
-        in_highlight_menu = 8,  -- 2026-08-21: second-to-last — it is conditional (maintainer)
+        in_highlight_menu = 9,  -- after what always shows: it is conditional
         in_dictionary_popup = 6,
         exclude_from_compact = true,
         no_duplicate = true,
@@ -854,7 +861,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         context = "highlight",
         local_handler = "image_gen",
         local_note = _("With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider. The Prompt row shows what is sent. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Images)."),
-        in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last (maintainer)
+        in_highlight_menu = 10,
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,
@@ -1920,7 +1927,6 @@ Actions.book = {
         -- carries {spoiler_free_nudge}, so a protected book gets the position-bounded
         -- rule while the template's own no-twists baseline covers everyone else
         reasoning_config = "off",  -- Straightforward recall doesn't benefit from reasoning
-        doi_web_override = true,
         text = _("About"),
         -- the file browser's long-press menu: "About" alone reads as KOReader's own
         -- (beside its Book information), so it keeps its (KOA) mark under the
@@ -1966,13 +1972,11 @@ Be substantive but not exhaustive. {hallucination_nudge}]],
             temperature = 0.5,  -- Factual overview, lower variance
         },
         builtin = true,
-        in_quick_actions = 3,     -- Appears in Quick Actions menu
         in_file_browser = 1,
         -- (in_reading_features removed — menu replaced by Reading & Library settings)
     },
     similar_books = {
         id = "similar_books",
-        doi_web_override = true,
         text = _("Find Similar"),
         about = _("5 to 7 similar works, with why and for whom."),
         description = _("Recommends 5-7 similar works, explaining what makes each one similar and who would prefer which. When library scanning is enabled, notes which recommendations you already own."),
@@ -2030,7 +2034,7 @@ Do not use emojis. {hallucination_nudge}]],
     xray = {
         id = "xray",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,  -- When DOI: follow global setting instead of forcing off
         text = _("X-Ray"),
         about = _("The book's people, places and ideas, up to your position."),
@@ -2135,7 +2139,6 @@ CRITICAL: This must remain spoiler-free up to {reading_progress}. Output ONLY va
     xray_simple = {
         id = "xray_simple",
         skip_spoiler = true,
-        doi_web_override = true,
         text = _("X-Ray (Simple)"),
         about = _("People, places and ideas in plain prose, from what the AI knows. No text is sent."),
         description = _("A prose companion guide from AI knowledge: characters, themes, settings, key terms. No text extraction needed. Uses reading progress to avoid spoilers."),
@@ -2223,7 +2226,7 @@ CRITICAL: Do not reveal ANYTHING beyond {reading_progress}. No foreshadowing, no
     recap = {
         id = "recap",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         text = _("Recap"),
         about = _("What has happened so far, to get back in after a break."),
         description = _("A 'Previously on...' refresher to help you get back into reading after time away. Covers recent events, active threads, and where you left off. Adapts to fiction or non-fiction. When highlights are shared, weaves in what you found notable. Updates incrementally as you read further."),
@@ -2314,7 +2317,7 @@ CRITICAL: No spoilers beyond {reading_progress}.]],
     analyze_highlights = {
         id = "analyze_highlights",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Analyze Notes"),
         about = _("What your highlights and notes say about you as a reader."),
@@ -2420,7 +2423,7 @@ Aim for the most significant connections, not an exhaustive list. {conciseness_n
     main_points = {
         id = "main_points",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         text = _("Main Points"),
         about = _("Says in plain words what the work says, point by point, without judging it."),
         description = _("Says in plain words what the work says, point by point, without judging it. For knowing what is in a chapter before you read it, or instead of reading it. Can target a specific section. Result is saved as an artifact."),
@@ -2462,7 +2465,7 @@ Say in plain words what this work says, point by point, so that the reader knows
     key_arguments = {
         id = "key_arguments",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Key Arguments"),
         about = _("The thesis, what supports it and what it takes for granted. In fiction: its themes."),
@@ -2519,7 +2522,6 @@ This is an overview, not an essay. {conciseness_nudge} {hallucination_nudge}
         id = "counterarguments",
         skip_spoiler = true,
         -- enable_web_search omitted: follows the global setting (published critiques help when on)
-        doi_web_override = true,
         text = _("Counterarguments"),
         about = _("Argues against the work: its weakest points, and who disagrees and why."),
         description = _("Prosecutes the case against the work: steelmanned opposing positions, the argument's weakest links, what would falsify it, and who disagrees and why. Key Arguments maps the argument; this one argues back. Can target a specific section. Result is saved as an artifact."),
@@ -2571,7 +2573,7 @@ Adapt to the work's nature:
     discussion_questions = {
         id = "discussion_questions",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         text = _("Discussion Questions"),
         about = _("8 to 10 questions to discuss, for a book club or a class."),
         description = _("Generates 8-10 discussion questions spanning comprehension, analysis, interpretation, and personal connection. Good for book clubs or classroom use. Can target a specific section. Result is saved as an artifact."),
@@ -2625,7 +2627,7 @@ Note: These are general questions for the complete work. If the reader is partwa
     quiz = {
         id = "quiz",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         text = _("Quiz"),
         about = _("Questions about what you have read, one at a time, with a score."),
         description = _("Interactive comprehension quiz with multiple choice, short answer, and essay questions. Answers one at a time with scoring. Result is saved as an artifact. Can be triggered automatically at chapter ends."),
@@ -2658,7 +2660,7 @@ Note: These are general questions for the complete work. If the reader is partwa
     analyze_full_document = {
         id = "analyze_full_document",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Document Analysis"),
         about = _("The text's thesis, structure, main insights and audience, kept as an artifact."),
@@ -2698,7 +2700,7 @@ Provide analysis appropriate to this document's type and purpose. Address what's
     summarize_full_document = {
         id = "summarize_full_document",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Document Summary"),
         about = _("A full summary of the text, kept for other actions to build on."),
@@ -2710,7 +2712,7 @@ Provide analysis appropriate to this document's type and purpose. Address what's
         use_response_caching = true,  -- Per-action cache + viewer buttons
         source_selection = true,  -- Unified scope/source popup (source grayed: requires book_text)
         -- (in_reading_features removed)
-        in_quick_actions = 4,  -- After About (3)
+        in_quick_actions = 4,  -- After Recap (2)
         storage_key = "__SKIP__",  -- Result lives in document cache, not chat history
         -- A run on a section or on the part read so far (Actions.scopedPrompt): the
         -- section is named where the work is, and the sentence that asks for the
@@ -2745,7 +2747,7 @@ Provide a comprehensive summary capturing the essential content. Cover the entir
     extract_insights = {
         id = "extract_insights",
         skip_spoiler = true,
-        enable_web_search = false,
+        enable_web_search = "automatic",
         doi_web_override = true,
         text = _("Extract Key Insights"),
         about = _("The ideas worth remembering from this text."),
@@ -2857,6 +2859,7 @@ CRITICAL: No spoilers beyond {reading_progress}. Guide attention without reveali
         settings = "reading_and_library",
         context = "book",
         skip_domain = true,
+        skip_background = true,
         requires = {"library"},
         blocked_hint = _("Set Library Scan to Ask or Allow in Settings → Privacy & Data to use this action."),
         use_library = true,
@@ -2881,10 +2884,6 @@ CRITICAL: No spoilers beyond {reading_progress}. Guide attention without reveali
         settings = "web_search_submenu",
         context = "book",
         skip_domain = true,  -- Reviews format is standardized
-        -- ...but the reader's stance on the book IS relevant here ("I think this
-        -- biography is a hatchet job — what do reviews say?"), so opt back into the
-        -- per-book Background that skip_domain would otherwise suppress
-        skip_background = false,
         prompt = [[Find reviews and reception for "{title}"{author_clause}.{doi_clause}
 
 Search for critical and reader responses, then summarize:
@@ -3142,6 +3141,7 @@ Actions.special = {
         reasoning_config = "off",  -- Translations don't benefit from reasoning
         skip_language_instruction = true,  -- Target language already in prompt
         skip_domain = true,  -- Domain context not relevant for translations
+        skip_background = true,
         model_tier = "fast",  -- 18e speed hint ("fast" not "fastest": ultrafast-class quality drop is visible on translation)
         translate_view = true,  -- Use special translate view
         picture_not_kept = true,
@@ -3183,6 +3183,7 @@ Write the text alone, with nothing before it and nothing after it.]],
         reasoning_config = "off",
         skip_language_instruction = true,  -- The text stays in its own language
         skip_domain = true,
+        skip_background = true,
         api_params = {
             temperature = 0.2,
         },
@@ -3227,7 +3228,7 @@ Name only what can be seen in it. Be direct and concise.]],
         behavior_variant = "dictionary_direct",  -- Use built-in dictionary behavior
         use_surrounding_context = false,  -- {context_section} channel already carries the passage
         in_dictionary_popup = 2,  -- Default order in dictionary popup
-        in_highlight_menu = 6,    -- A9 pare-down 2026-08-17: dict pair joins the menu
+        in_highlight_menu = 6,
         prompt = [[Define "{highlighted_text}"
 
 Write entirely in {dictionary_language}. Only the headword stays in original language.
@@ -3241,6 +3242,7 @@ One line only. No etymology, no synonyms. No headers.]],
         reasoning_config = "off",  -- Dictionary lookups don't benefit from reasoning
         skip_language_instruction = true,  -- Target language already in prompt
         skip_domain = true,  -- Domain context not relevant for dictionary lookups
+        skip_background = true,
         model_tier = "fast",  -- 18e speed hint
         compact_view = true,  -- Always use compact dictionary view
         minimal_buttons = true,  -- Use dictionary-specific buttons
@@ -3263,7 +3265,7 @@ One line only. No etymology, no synonyms. No headers.]],
         behavior_variant = "dictionary_direct",  -- Use built-in dictionary behavior
         use_surrounding_context = false,  -- {context_section} channel already carries the passage
         in_dictionary_popup = 1,  -- Default order in dictionary popup
-        in_highlight_menu = 7,    -- A9 pare-down 2026-08-17: dict pair joins the menu
+        in_highlight_menu = 7,
         prompt = [[Dictionary entry for "{highlighted_text}"
 
 Write entirely in {dictionary_language}. Only the headword, lemma, and synonyms stay in original language.
@@ -3280,6 +3282,7 @@ All labels and explanations in {dictionary_language}. Inline bold labels, no hea
         reasoning_config = "off",  -- Dictionary lookups don't benefit from reasoning
         skip_language_instruction = true,  -- Target language already in prompt
         skip_domain = true,  -- Domain context not relevant for dictionary lookups
+        skip_background = true,
         compact_view = true,  -- Always use compact dictionary view
         minimal_buttons = true,  -- Use dictionary-specific buttons
         -- storage_key set dynamically based on dictionary_disable_auto_save setting
@@ -3323,6 +3326,7 @@ Format: bold labels, bullet points and labeled fields within sections — not pr
         reasoning_config = "off",  -- Structured lookups don't benefit from reasoning
         skip_language_instruction = true,
         skip_domain = true,  -- Domain context not relevant for dictionary lookups
+        skip_background = true,
         -- storage_key set dynamically based on dictionary_disable_auto_save setting
         api_params = {
             temperature = 0.4,

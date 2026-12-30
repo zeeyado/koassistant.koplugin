@@ -7,17 +7,18 @@ tests/unit/test_action_editor.lua's):
 
 - a long press in Manage Actions opens it, "Edit…" in the long press on an
   action's button does too, and its X leads back to where it was opened: the
-  list with the ⚙ of what was changed, the highlight menu with the passage;
+  list with the pencil of what was edited, the highlight menu with the passage;
 - the words under its title take the room they need and no more, and the rows
   keep the height every other page's have;
 - the value at the right never costs a row its name, however long either is;
-- a pick shows on the page at once, on the page of the list the reader is on;
+- a pick shows on the page at once, on the page of the list the reader is on, and
+  the last line of an edited row's list puts that row back to its default;
 - it fills a turned screen and is on the same rows there;
 - the prompt's box: Insert... opens above the keyboard and puts its placeholder
   into the text; a changed prompt is not thrown away without a question;
-- a built-in's prompt: every shipped text comes out of KOReader's text box as it
-  went in (opened and saved it is no change), the original opens above the
-  keyboard and goes back into the box, and Reset says that theirs is gone;
+- a built-in's prompt: every default text comes out of KOReader's text box as it
+  went in (opened and saved it is no change), the default opens above the
+  keyboard and goes back into the box, and Reset All says that the written one goes;
 - a new action: one box, then the prompt, then its page; turned off, it stands
   in no menu.
 ]]
@@ -36,6 +37,7 @@ W.preSetting("custom_actions", { {
 S.open("Mock Series 3")
 W.prose(4)
 local service = S.plugin.action_service
+local PENCIL = require("koassistant.core.constants").SIGNS.edited
 
 -- The page on top, or nil
 local function page()
@@ -141,21 +143,30 @@ whole("Explain")
 -- A pick counts at once and shows where the reader is
 S.check(value("web") == "Never" and row("web").mandatory_dim ~= true, "Web search: Never, the action's own")
 tapRow("web")
-S.check(table.concat(S.texts(), " | "):find("Your setting", 1, true) ~= nil, "a tap opens its choices")
+S.check(table.concat(S.texts(), " | ") == "○ Follow global (Off) | ○ Always | ● Never | Cancel",
+    "a tap opens its choices: " .. table.concat(S.texts(), " | "))
 S.shot("web")
 S.tap({ "Always$" })
-S.check(page() == p and value("web") == "Always" and row("web").text == "⚙ Web search", "the page shows the pick, and that it is the reader's")
+S.check(page() == p and value("web") == "Always" and row("web").text == PENCIL .. " Web search", "the page shows the pick, and that it is edited")
+tapRow("web")
+S.check(table.concat(S.texts(), " | "):find("● Always | ○ Never (default) | Reset to Default | Cancel", 1, true) ~= nil,
+    "now the list ends with the way back: " .. table.concat(S.texts(), " | "))
+S.shot("web_edited")
+S.tap("Reset to Default")
+S.check(page() == p and value("web") == "Never" and row("web").text == "Web search", "one tap, and the row is its default again")
+tapRow("web")
+S.tap({ "Always$" })
 goTo("notebook")
 local at = p.page
-S.check(at > 1, "Your notebook is on page " .. at)
+S.check(at > 1, "Notebook is on page " .. at)
 tapRow("notebook")
 S.check(S.top().ok_callback ~= nil, "a tick for what the prompt has no place for asks first: " .. tostring(S.top().text))
 S.shot("no_place")
 UIManager:close(S.top())
 S.settle()
-S.check(row("notebook").text == "☐ Your notebook", "and nothing is ticked without a yes: " .. row("notebook").text)
+S.check(row("notebook").text == "☐ Notebook", "and nothing is ticked without a yes: " .. row("notebook").text)
 tapRow("book_info")
-S.check(p.page == at and row("book_info").text == "☐ ⚙ Title and author", "a tick turns on the page it is on: " .. row("book_info").text)
+S.check(p.page == at and row("book_info").text == "☐ " .. PENCIL .. " Title and author", "a tick turns on the page it is on: " .. row("book_info").text)
 S.shot("second")
 tapRow("book_info")
 
@@ -185,7 +196,7 @@ turn(0)
 p.onLeftButtonTap()
 S.settle()
 UIManager:forceRePaint()
-S.check(table.concat(S.texts(), " | "):find("^Duplicate | Reset to shipped… | "), "its ☰: " .. table.concat(S.texts(), " | "))
+S.check(table.concat(S.texts(), " | "):find("^Duplicate | Reset All to Default… | "), "its ☰: " .. table.concat(S.texts(), " | "))
 S.shot("menu")
 UIManager:close(S.top())
 S.settle()
@@ -193,7 +204,7 @@ close()
 S.check(S.top() == list, "the X leads back to the list")
 S.check(list.page == list_page, "on the page it was on")
 local explain_after = listed("explain").text
-S.check(explain_after ~= explain_before and explain_after:find("⚙", 1, true) ~= nil, "Explain has its ⚙ there: " .. explain_after)
+S.check(explain_after ~= explain_before and explain_after:find(PENCIL, 1, true) ~= nil, "Explain has its pencil there: " .. explain_after)
 
 -- A name and a prompt far longer than the row
 for _idx, item in ipairs(list.item_table) do
@@ -220,6 +231,19 @@ for _idx, id in ipairs({ "explain_in_context", "translate", "dictionary", "analy
     whole(page().title)
     close()
 end
+
+-- What Automatic means for an action stands above its list
+list:onMenuHold(listed("thematic_connection"))
+S.settle()
+tapRow("web")
+S.check(S.find("● Automatic") ~= nil and S.top().title:find("Automatic: never, but a paper, and an answer", 1, true) ~= nil,
+    "Thematic Connection's web search: " .. S.top().title:gsub("\n", " / "))
+S.shot("web_automatic")
+S.tap("Cancel")
+tapRow("model")
+S.shot("model")
+S.tap("Cancel")
+close()
 
 -- The buttons have pages too; the pictures' says a lot under its title
 list:onMenuHold(listed("image_gen"))
@@ -255,9 +279,9 @@ local shipped = Fields.promptText(require("koassistant.prompts.actions").getById
 list:onMenuHold(listed("explain"))
 S.settle()
 UIManager:forceRePaint()
-S.check(value("prompt") == "As shipped", "Explain's prompt: " .. value("prompt"))
+S.check(value("prompt") == "Default", "Explain's prompt: " .. value("prompt"))
 tapRow("prompt")
-S.check(box() ~= nil and box():getInputText() == shipped, "a tap opens it in a box, as it ships")
+S.check(box() ~= nil and box():getInputText() == shipped, "a tap opens it in a box, the default text")
 S.shot("builtin_prompt")
 local other, tried = {}, 0
 for _i, context in ipairs({ "highlight", "book", "library", "general" }) do
@@ -273,28 +297,28 @@ end
 S.check(tried > 50 and #other == 0, "each of the " .. tried .. " shipped prompts comes out of the box as it went in"
     .. (#other > 0 and ": not " .. table.concat(other, ", ") or ""))
 box():setInputText("Say {highlighted_text} as a captain would.")
-S.tap("As shipped")
-S.check(table.concat(S.texts(), " | ") == "Close | Use it again", "the original opens above the box and its keyboard: "
+S.tap("Default Prompt")
+S.check(table.concat(S.texts(), " | ") == "Close | Use Default Prompt", "the default opens above the box and its keyboard: "
     .. table.concat(S.texts(), " | "))
 S.shot("builtin_original")
-S.tap("Use it again")
+S.tap("Use Default Prompt")
 S.check(S.top().ok_callback ~= nil, "what was typed is not saved: a question first")
 S.shot("builtin_original_question")
 yes()
-S.check(S.find("Use it again") == nil and S.find("Insert...") ~= nil, "back in the box")
-S.check(box():getInputText() == shipped, "with the original in it")
+S.check(S.find("Use Default Prompt") == nil and S.find("Insert...") ~= nil, "back in the box")
+S.check(box():getInputText() == shipped, "with the default in it")
 S.shot("builtin_original_back")
 box():setInputText("Say {highlighted_text} as a captain would.")
 S.tap("Save")
-S.check(page() ~= nil and value("prompt") == "Yours" and row("prompt").text:find("⚙", 1, true) ~= nil, "saved: " .. value("prompt"))
-S.shot("builtin_yours")
+S.check(page() ~= nil and value("prompt") == "Edited" and row("prompt").text:find(PENCIL, 1, true) ~= nil, "saved: " .. value("prompt"))
+S.shot("builtin_edited")
 page().onLeftButtonTap()
 S.settle()
-S.tap("Reset to shipped…")
-S.check(tostring(S.top().text):find("the prompt you wrote is gone", 1, true) ~= nil, "Reset says so first: " .. tostring(S.top().text))
+S.tap("Reset All to Default…")
+S.check(tostring(S.top().text):find("the one you wrote is deleted", 1, true) ~= nil, "Reset says so first: " .. tostring(S.top().text))
 S.shot("builtin_reset")
 yes()
-S.check(value("prompt") == "As shipped" and service:getAction("highlight", "explain").prompt == nil, "reset: " .. value("prompt"))
+S.check(value("prompt") == "Default" and service:getAction("highlight", "explain").prompt == nil, "reset: " .. value("prompt"))
 tapRow("web")
 S.tap({ "Always$" })
 close()
@@ -358,7 +382,8 @@ S.closeAll()
 W.select(12, 9)
 local menu = W.highlightMenu()
 S.hold({ "^Explain" })
-S.check(S.find("Edit…") ~= nil, "the long press on Explain's button: " .. table.concat(S.texts(), " | "))
+S.check(S.find("Edit…") ~= nil and S.top().text:find("\nRun once:$") ~= nil, "the long press on Explain's button: "
+    .. S.top().text:gsub("\n", " / ") .. " | " .. table.concat(S.texts(), " | "))
 S.shot("held")
 S.tap("Edit…")
 S.check(page() ~= nil and page().title == "Explain", "Edit… opens its page, over the book")

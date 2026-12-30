@@ -304,6 +304,43 @@ function ActionService.tidyBuiltinEdits(settings)
     settings:saveSetting("builtin_action_overrides", all)
 end
 
+--- Until v0.27 an action that left the reader's domain out left the book's Background
+--- note out with it, unless it said otherwise. Now each says it by itself (B1181). Their
+--- one move: an action of the reader's own, and a built-in where they had changed one of
+--- the two, get written down what they did. Main.lua's initSettings runs it once, and a
+--- Merge restore on a backup from before it.
+--- @param settings table  the plugin's settings (both lists are keys of their own there)
+function ActionService.adoptBackgroundNote(settings)
+    -- `background`: true = left out, false = always sent, anything else = as the domain
+    local function leftOut(background, no_domain)
+        if background == true or background == false then return background end
+        return no_domain == true
+    end
+    local own, edits = settings:readSetting("custom_actions"), settings:readSetting("builtin_action_overrides")
+    for _idx, action in pairs(own or {}) do
+        if type(action) == "table" then
+            action.skip_background = leftOut(action.skip_background, action.skip_domain) or nil
+        end
+    end
+    for key, edit in pairs(edits or {}) do
+        local shipped = type(edit) == "table" and (edit.skip_background ~= nil or edit.skip_domain ~= nil)
+            and require("koassistant.prompts.actions").getById(tostring(key):match(":(.+)$"))
+        if shipped then
+            local no_domain = edit.skip_domain
+            if no_domain == nil then no_domain = shipped.skip_domain end
+            local out = leftOut(edit.skip_background, no_domain)
+            if out == (shipped.skip_background == true) then
+                edit.skip_background = nil
+            else
+                edit.skip_background = out
+            end
+            if next(edit) == nil then edits[key] = nil end
+        end
+    end
+    if own then settings:saveSetting("custom_actions", own) end
+    if edits then settings:saveSetting("builtin_action_overrides", edits) end
+end
+
 -- Add a custom action to the cache
 function ActionService:addCustomAction(id, action, source, disabled_actions)
     -- No context field (B522): expandContexts(nil) yields nothing, so the loop
@@ -331,6 +368,11 @@ function ActionService:addCustomAction(id, action, source, disabled_actions)
             -- (nobody writes into the reader's file: one from before the mark, B687)
             if source == "config" and action_data.dictionary_action == nil and inDictionaryWindow(action_data) then
                 action_data.dictionary_action = true
+            end
+            -- (nor is its rule for the Background note changed: it stays out with the domain,
+            -- where the file says nothing else)
+            if source == "config" and action_data.skip_background == nil and action_data.skip_domain then
+                action_data.skip_background = true
             end
             -- Preserve original context for compound contexts (both)
             action_data.original_context = action.context
@@ -1114,6 +1156,39 @@ function ActionService.adoptHighlightButtons(settings, features)
         settings:saveSetting("_dismissed_highlight_menu_actions", dismissed)
     end
     settings:saveSetting("highlight_menu_actions", list)
+end
+
+-- The highlight menu as it shipped until v0.27
+local HIGHLIGHT_MENU_BEFORE = {
+    "model_switch", "translate", "explain", "quick_explain", "summarize",
+    "quick_define", "dictionary", "xray_lookup", "image_gen", "selection_chat",
+}
+
+--- The highlight menu ships in another order since v0.27, with Simplify in it (B1199).
+--- Whoever never changed theirs has the new one, also where a list is stored: one that
+--- still is as it shipped then, or as an earlier release did, with less in it and nothing
+--- taken out by the reader. Any other list keeps its order, and gets Simplify as it gets
+--- any new default (processActionList). Main.lua's initSettings runs it once.
+--- @param settings table  the plugin's settings (the lists are keys of their own there)
+function ActionService.adoptHighlightOrder(settings)
+    local list = settings:readSetting("highlight_menu_actions")
+    if type(list) ~= "table" then return end
+    local off = {}
+    for _idx, id in ipairs(settings:readSetting("_dismissed_highlight_menu_actions") or {}) do off[id] = true end
+    local at = 1
+    for _idx, id in ipairs(HIGHLIGHT_MENU_BEFORE) do
+        if list[at] == id then
+            at = at + 1
+        elseif off[id] then
+            return
+        end
+    end
+    if at <= #list then return end
+    local new = {}
+    for _idx, id in ipairs(buildDefaultFromFlags(require("koassistant.prompts.actions"), "in_highlight_menu")) do
+        if not off[id] then new[#new + 1] = id end
+    end
+    settings:saveSetting("highlight_menu_actions", new)
 end
 
 -- Get ordered list of highlight menu action IDs
@@ -2384,8 +2459,10 @@ function ActionService.runsInResearch(action, run)
 end
 
 --- What a run of an action does about the web: "always", "follows" (the
---- reader's web search value) or "never". The action's own flag says it
---- (enable_web_search), and a "never" becomes "follows" for two kinds of run:
+--- reader's web search value) or "never". The action's own value says it
+--- (enable_web_search), and a false always holds. An action that ships with
+--- Automatic (ActionFields.WEB_AUTOMATIC) is a "never" too, but for two kinds of
+--- run, which follow the reader:
 ---   research   it is handled as research (runsInResearch) and the action
 ---              says so (doi_web_override): a paper gains from the web
 ---   source     it answers from AI knowledge, with none of the book's text to
@@ -2396,13 +2473,24 @@ end
 ---   run's source ("ai_knowledge", ...) }
 --- @return string
 function ActionService.webRule(action, run)
-    if action.enable_web_search == true then return "always" end
-    if action.enable_web_search ~= false then return "follows" end
-    if run and ((run.research == true and action.doi_web_override == true)
-            or run.source == "ai_knowledge") then
+    local web = action.enable_web_search
+    if web == true then return "always" end
+    if web == nil then return "follows" end
+    if web == ActionFields.WEB_AUTOMATIC and run
+            and ((run.research == true and action.doi_web_override == true) or run.source == "ai_knowledge") then
         return "follows"
     end
     return "never"
+end
+
+--- Which of webRule's two kinds of run an action that ships with Automatic can
+--- have, for the words of its page.
+--- @return table { paper = boolean, no_text = boolean }
+function ActionService.webExceptions(action)
+    return {
+        paper = action.doi_web_override == true,
+        no_text = ActionService.picksSource(action) and not requiresBookText(action) or false,
+    }
 end
 
 --- Whether a book's runs are handled as research, for the marks (opts.research).

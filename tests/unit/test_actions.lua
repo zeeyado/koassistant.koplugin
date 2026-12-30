@@ -742,18 +742,21 @@ function TestActions:runAll()
             local a = Actions.getById(id)
             self:assert(a ~= nil, id .. " is a built-in")
             self:assert(not a.skip_domain, id .. " uses the domain")
-            self:assert(a.skip_background == nil, id .. " follows the domain for the Background")
+            self:assert(a.skip_background == nil, id .. " sends the Background")
         end
         self:assertEquals(Actions.getById("quick_explain").model_tier, "fast", "Quick Explain is still the fast one")
     end)
 
-    self:test("only Reviews sends the Background while leaving the domain out", function()
-        local odd = {}
+    -- The reader's note about a book goes along by itself, whatever the action does with
+    -- the domain (B1181). These keep it out: it would only distract them.
+    self:test("the built-ins that leave the Background out are these, and say it themselves", function()
+        local out = {}
         for _idx, a in ipairs(builtins()) do
-            if a.skip_domain and a.skip_background ~= nil then odd[#odd + 1] = a.id .. "=" .. tostring(a.skip_background) end
+            if a.skip_background ~= nil then out[#out + 1] = a.id .. "=" .. tostring(a.skip_background) end
         end
-        table.sort(odd)
-        self:assertEquals(table.concat(odd, ", "), "book_reviews=false")
+        table.sort(out)
+        self:assertEquals(table.concat(out, ", "), "dictionary=true, dictionary_deep=true, fact_check=true, grammar=true, "
+            .. "quick_define=true, read_as_text=true, suggest_from_library=true, translate=true")
     end)
 
     self:test("the wiki page that owns domains names every built-in that leaves the domain out", function()

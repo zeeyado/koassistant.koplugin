@@ -248,7 +248,7 @@ end)
 
 TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", function()
     TestRunner:assertEqual(kept(plugin(), QA),
-        "action:xray action:recap action:book_info action:summarize_full_document action:main_points action:analyze_highlights "
+        "action:xray action:recap action:summarize_full_document action:main_points action:analyze_highlights "
         .. "action:extract_insights action:key_arguments action:discussion_questions action:quiz "
         .. "action:suggest_from_library translate_page select_from_page line:1 new_book_chat book_last_chat general_chat "
         .. "book_chats notebook view_caches background_tasks book_group book_overview book_settings ai_quick_settings")

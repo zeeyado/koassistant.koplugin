@@ -158,7 +158,8 @@ function PromptsManager:_buildActionManagerItems()
 
     -- Add help text at the top
     table.insert(menu_items, {
-        text = _("Tap to toggle • Hold for details • ★ = custom • ⚙ = modified • [gesture] = in gesture menu"),
+        text = T(_("Tap to toggle • Hold for details • ★ = custom • %1 = edited • [gesture] = in gesture menu"),
+            Constants.SIGNS.edited),
         dim = true,
         enabled = false,
     })
@@ -213,7 +214,7 @@ function PromptsManager:_buildActionManagerItems()
                 elseif prompt.source == "config" then
                     item_text = "★ " .. item_text .. " (file)"
                 elseif prompt.source == "builtin" and prompt.has_override then
-                    item_text = "⚙ " .. item_text
+                    item_text = Constants.SIGNS.edited .. " " .. item_text
                 end
 
                 -- Add open book indicator
@@ -450,16 +451,16 @@ function PromptsManager:duplicateAction(action)
     return id
 end
 
---- A built-in as it ships: what the reader changed on its page goes, once they
---- have said yes. A prompt of theirs is named: nothing brings it back.
+--- A built-in back to its defaults: what the reader changed on its page goes, once
+--- they have said yes. A prompt of theirs is named: nothing brings it back.
 --- @param after function run when it is done
 function PromptsManager:resetBuiltinOverride(action, after)
     local service = self.plugin.action_service
     local edits = service:getBuiltinEdits(action)
     UIManager:show(ConfirmBox:new{
         text = T(edits and edits.prompt
-            and _("Take back what you changed on the page of %1? Its settings and its prompt are then as it ships, and the prompt you wrote is gone. The menus it stands in, and whether it is turned on, stay.")
-            or _("Take back what you changed on the page of %1? Its settings are then as it ships. The menus it stands in, and whether it is turned on, stay."),
+            and _("Reset %1 to its defaults? This includes the prompt: the one you wrote is deleted. The menus it stands in, and whether it is turned on, stay as they are.")
+            or _("Reset the settings of %1 to their defaults? The menus it stands in, and whether it is turned on, stay as they are."),
             action.text),
         ok_text = _("Reset"),
         ok_callback = function()

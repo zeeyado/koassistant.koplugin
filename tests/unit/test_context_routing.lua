@@ -302,10 +302,11 @@ TestRunner:test("Simplify and Main Points: where they stand as shipped, and what
     TestRunner:assertNotNil(simplify, "Simplify is an action on a passage")
     TestRunner:assertNotNil(points, "Main Points is an action on a book")
 
-    -- the window over a selection opens with Simplify; the highlight menu, long
-    -- as it is, has it only when the reader adds it
+    -- the window over a selection opens with Simplify; the highlight menu has it
+    -- after the two that explain (B1199)
     TestRunner:assertEqual(placeIn(service:getInputActions("highlight"), "simplify"), 1)
-    TestRunner:assertEqual(placeIn(service:getHighlightMenuActions(), "simplify"), nil)
+    TestRunner:assertEqual(placeIn(service:getHighlightMenuActions(), "simplify"),
+        placeIn(service:getHighlightMenuActions(), "quick_explain") + 1)
     -- the window about a book: before Key Arguments, which argues where this one tells
     local book = service:getInputActions("book")
     TestRunner:assertEqual(placeIn(book, "main_points") + 1, placeIn(book, "key_arguments"))
@@ -313,7 +314,7 @@ TestRunner:test("Simplify and Main Points: where they stand as shipped, and what
     local PanelStore, tiles = require("koassistant.ui.panel_store"), {}
     for _i, tile_id in ipairs(PanelStore.shipped("quick_actions")) do tiles[#tiles + 1] = PanelStore.actionOf(tile_id) end
     TestRunner:assertEqual(table.concat(tiles, " "),
-        "xray recap book_info summarize_full_document main_points analyze_highlights extract_insights key_arguments discussion_questions quiz suggest_from_library")
+        "xray recap summarize_full_document main_points analyze_highlights extract_insights key_arguments discussion_questions quiz suggest_from_library")
     -- not where no book is open: it reads the text
     TestRunner:assertEqual(placeIn(service:getInputActions("book_filebrowser"), "main_points"), nil)
 

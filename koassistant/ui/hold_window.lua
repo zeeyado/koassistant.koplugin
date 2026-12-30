@@ -12,7 +12,7 @@ From top to bottom:
     one sentence: what it does
     [For this book | Global], where a book can have a value of its own
     what can be changed there, a setting to a row; for an action, what runs it
-    once another way
+    once another way, under a line that says so
     ============================================  (a double line)
     an action's own settings
     [Move | Remove from Panel], or Menu, Window, Toolbar
@@ -59,6 +59,8 @@ end
 --             and its values, the first rows
 --   rows      function(win)|nil -> a list of button rows, built anew at every
 --             drawing; an empty one ({}) is a double line
+--   heading   function|nil -> what those rows are ("Run once:"), or nil: the last
+--             line over them, asked once they are built
 --   own       function(win)|nil -> likewise, under the double line: the settings
 --             of the one thing the button runs
 --   place     function(win)|nil -> a row of buttons right above the foot: about
@@ -163,6 +165,8 @@ function HoldWindow.show(spec)
             over()
         end }
         rows[#rows + 1] = foot
+        local heading = spec.heading and spec.heading()
+        if heading then words = (words and words .. "\n" or "") .. heading end
         -- As light as a panel's tiles (a tab says itself which one is open)
         for _idx, row in ipairs(rows) do
             for _j, button in ipairs(row) do

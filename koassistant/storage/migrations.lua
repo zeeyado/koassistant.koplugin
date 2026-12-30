@@ -718,6 +718,21 @@ function Migrations.runAll(settings, has_key)
     needs_save = true
   end
 
+  -- The book's Background note no longer stays out with the domain: each action
+  -- says it by itself (B1181), and the reader's own say what they did.
+  if not features._background_note_migrated then
+    features._background_note_migrated = true
+    ActionService.adoptBackgroundNote(settings)
+    needs_save = true
+  end
+
+  -- The highlight menu's new order, for whoever never changed theirs (B1199).
+  if not features._highlight_menu_order_migrated then
+    features._highlight_menu_order_migrated = true
+    ActionService.adoptHighlightOrder(settings)
+    needs_save = true
+  end
+
   -- Kimi regional split (2026-08-14): the schema default is "international",
   -- but every PRE-SPLIT kimi key was minted on the China platform our docs
   -- pointed at, and Moonshot keys are region-locked. Fresh installs seed the

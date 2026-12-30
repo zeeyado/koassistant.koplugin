@@ -136,7 +136,7 @@ The credits arrive each billing month, are spent before any credits you bought, 
 
 ### A provider's models
 
-- Models you added come first (★), then the built-in list in its order. ♥ marks a [favorite](#favorite-models); "· fast", "· ultrafast" and the other tier names mark the models the [speed tiers](#model-speed-tiers) use, your own tier picks included; "(default)", "(your default)" or "(system default)" mark the [defaults](#default-models). A long list opens on the page with the model in use.
+- Models you added come first (★), then the built-in list in its order. ♥ marks a [favorite](#favorite-models); "· fast", "· ultrafast" and the other tier names mark the models the [speed tiers](#model-speed-tiers) use, your own tier picks included; "(default)" marks the provider's [default](#default-models), "(original default)" the one it had before you set your own. A long list opens on the page with the model in use.
 - **Long-press a model** for its window:
   - **♥ Add to Favorites** or **Remove from Favorites** ([Favorite models](#favorite-models)).
   - **Set as Default for** its provider, or **Remove as Default for** it ([Default models](#default-models)).
@@ -375,22 +375,22 @@ What was learned stays on your device, is kept for the exact model id, and count
 
 ## Favorite models
 
-Long-press a model in any model list (**Settings → Model & Keys → Model**, the Quick Settings model button, **More models…** in an action's long press, **Another model…** on an action's page, the tier screens) and tap **♥ Add to Favorites** or **Remove from Favorites**. ♥ marks a favorite (★ marks a model you added). Favorites take the first model buttons in the long press of every action and of **Send**, in the order you added them (there are up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary window can show it too) switches between them. The long press of an action and the model button are on [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
+Long-press a model in any model list (**Settings → Model & Keys → Model**, the Quick Settings model button, **More models…** in an action's long press, **Another Model…** on an action's page, the tier screens) and tap **♥ Add to Favorites** or **Remove from Favorites**. ♥ marks a favorite (★ marks a model you added). Favorites take the first model buttons in the long press of every action and of **Send**, in the order you added them (there are up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary window can show it too) switches between them. The long press of an action and the model button are on [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
 
 **From inside a chat:** the chat window's gear and the Reply box's gear start with the chat's model. Its list has two tabs: a pick under **For this chat** is that chat's model alone and your own model stays; a pick under **Global** is your model from now on, and the chat follows it ([Chat Windows](Chat-Windows#the-gear-menu)).
 
 ## Default models
 
-You can override the system default model of any provider with your preferred choice.
+Every provider comes with a default model, and you can set another one of its models in its place.
 
 **To set your default:** open the provider's models (**Settings → Model & Keys → Model**, then the provider), **long-press** any of them (built-in or added) and tap **Set as Default for** the provider.
 
 **How defaults work:**
-- **System default:** the first model in the built-in list, marked "(default)". Once you set your own, it is marked "(system default)".
-- **Your default:** the model you set by long-press, marked "(your default)".
-- When a provider is selected without a model being picked (the Quick Settings provider list does this), your default is used instead of the system default.
+- The default is marked "(default)": the first model in the built-in list, until you set another by long-press.
+- Once you have set one, the model the provider came with is marked "(original default)".
+- When a provider is selected without a model being picked (the Quick Settings provider list does this), its default is used.
 
-**To clear your default:** long-press it and tap **Remove as Default for** the provider. The provider reverts to the system default.
+**To clear your default:** long-press it and tap **Remove as Default for** the provider. The provider goes back to its original default.
 
 ### Current default models
 
@@ -477,7 +477,7 @@ Beyond your single default model, KOAssistant ranks each provider's models into 
 
 What uses them:
 
-- **Actions with a speed hint.** Translate, Quick Define and Quick Explain use the fast model of your current provider. Only the model changes; the prompt and the other settings stay. You can give any action such a speed: **Model → The fast one of your provider** on its page ([Actions and Menus](Actions-and-Menus#an-actions-page)), and **Settings → Model & Keys → Faster Models for Quick Actions** (on by default) turns speed hints off everywhere.
+- **Actions with a speed hint.** Translate, Quick Define and Quick Explain use the fast model of your current provider. Only the model changes; the prompt and the other settings stay. You can give any action such a speed: **Model → Fast** on its page ([Actions and Menus](Actions-and-Menus#an-actions-page)), and **Settings → Model & Keys → Faster Models for Quick Actions** (on by default) turns speed hints off everywhere.
 - **The Quick Answer preset's Model** (in **Settings → AI Answers → Quick Answer**). **Fastest for provider** takes the first of ultrafast, fast, standard and flagship that the provider has; a tier mode uses that tier ([Contexts and Chat](Contexts-and-Chat)).
 - **The fast-model button** in the long press of an action.
 

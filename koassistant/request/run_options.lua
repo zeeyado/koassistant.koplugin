@@ -7,8 +7,9 @@ model (up to three spots: the reader's favorites, then recent "More models…"
 picks, then the provider's Fast model), no reasoning, web on/off, the reader's
 domain for an action that leaves it out; a long-press on Send offers the models
 and no reasoning. It stands in for the chips for that run, so the action's own
-settings still win over its Quick, reasoning and web parts; a picked MODEL also
-beats the action's own model pin, and "With your domain" the action's own Domain.
+settings still win over its Quick and reasoning parts, and its Always over a run
+without web search; a picked MODEL also beats the action's own model pin, With
+domain the action's own Domain, and With Web Search its Never.
 Artifact actions (cached, parsed or incremental) take the model only.
 
 Request side: the pick rides features._run_variant, always with an exact
@@ -34,7 +35,7 @@ local RunOptions = {}
 -- changes something for the run; list() puts the recent picks ahead of Fast.
 RunOptions.DEFAULTS = {
     -- The domain in effect, for an action that leaves it out or has its own (the
-    -- line "Leaves out: your domain." stands above it: action_hold.lua)
+    -- line "Does not use: Domain (History)" stands above it: action_hold.lua)
     { id = "domain_on", domain = true },
     -- Who translates, for the plugin's own Translate alone (B785): the half
     -- that is not the standing choice
@@ -229,21 +230,22 @@ local function labelFor(v, st)
     elseif v.engine == "ai" then
         return withIcon("\u{1F916}", _("With AI"), st)
     elseif v.quick == true then
-        return withIcon("\u{26A1}", _("Quick answer"), st)
+        return withIcon("\u{26A1}", _("With Quick Answer"), st)
     elseif v.quick == false then
-        return withIcon("\u{26A1}", _("Without Quick"), st)
+        return withIcon("\u{26A1}", _("Without Quick Answer"), st)
     elseif v.book_info == "none" then
         return withIcon("\u{1F512}", _("Without book information"), st)
     elseif v.book_info == "on" then
         return withIcon("\u{1F512}", _("With book information"), st)
     elseif v.domain then
-        return withIcon("\u{1F3DB}\u{FE0F}", _("With your domain"), st)
+        return withIcon("\u{1F3DB}\u{FE0F}",
+            require("ffi/util").template(_("With domain: %1"), st.domain.name), st)
     elseif v.reasoning == "off" then
-        return withIcon("\u{1F9E0}", _("No reasoning"), st)
+        return withIcon("\u{1F9E0}", _("Without reasoning"), st)
     elseif v.web == true then
-        return withIcon("\u{1F310}", _("With web search"), st)
+        return withIcon("\u{1F310}", _("With Web Search"), st)
     end
-    return withIcon("\u{1F310}", _("Without web search"), st)
+    return withIcon("\u{1F310}", _("Without Web Search"), st)
 end
 
 --- One entry as a button for this action, or nil when it cannot apply here or
@@ -291,6 +293,7 @@ function RunOptions.button(e, model_only, st)
         if r.pinned or r.mode ~= "on" or not r.can_disable then return nil end
         v.reasoning = "off"
     elseif e.web ~= nil then
+        -- (an action's Always holds for every run, its Never gives way to this pick)
         local w = st.web
         if w.pinned or not w.capable or (e.web == true) == w.on then return nil end
         v.web = e.web == true
@@ -354,6 +357,23 @@ end
 --- the book's own Book info setting holds for all of them. Pure.
 function RunOptions.spansRequests(action)
     return type(action) == "table" and action.cache_as_xray == true
+end
+
+-- What a tap on this action does about the web by the action's own value
+-- (ActionService.webRule). An Automatic asks which run it is: about a paper, or from
+-- a source the reader keeps for it (none is known yet where its popup asks).
+local function webRuleOf(action, features, about_book, ds)
+    local ActionService = require("koassistant.prompts.action_service")
+    if action.enable_web_search ~= require("koassistant.prompts.action_fields").WEB_AUTOMATIC then
+        return ActionService.webRule(action)
+    end
+    local KeptSource = require("koassistant.ui.kept_source")
+    local source
+    if KeptSource.applies(action) then source = KeptSource.parse((KeptSource.resolve(action, features, ds))) end
+    return ActionService.webRule(action, { source = source, research = ActionService.runsInResearch(action, {
+        research = about_book ~= nil
+            and require("koassistant.books.book_settings").resolveResearch(about_book, features),
+    }) })
 end
 
 function RunOptions.stateFor(plugin, action, opts)
@@ -451,8 +471,9 @@ function RunOptions.stateFor(plugin, action, opts)
     end
     -- The domain in effect, by its id (a deleted one is none)
     local domain_id = BookSettings.resolveDomain(about_book, features)
-    if domain_id and not quickPresetForces("domain", quick_on, features, action)
-            and require("koassistant.prompts.domain_loader").getDomainById(domain_id, features.custom_domains or {}) then
+    local its_domain = domain_id
+        and require("koassistant.prompts.domain_loader").getDomainById(domain_id, features.custom_domains or {})
+    if its_domain and not quickPresetForces("domain", quick_on, features, action) then
         standing.domain = domain_id
     end
 
@@ -481,12 +502,14 @@ function RunOptions.stateFor(plugin, action, opts)
         engine = { applies = true, current = BookSettings.resolveTranslateEngine(ds, features) }
     end
 
-    -- The domain once, where the action leaves it out or has another of its own.
-    -- Not for what Google translates, nor where the answer is to be the passage
-    -- itself, written out
-    local domain = { applies = standing.domain ~= nil
-        and (action.skip_domain == true or action.domain ~= nil and action.domain ~= standing.domain)
-        and not action.passage_as_text and engine.current ~= "machine" }
+    -- What the action leaves out and one run may take is not offered for what Google
+    -- translates, nor where the answer is to be the passage itself, written out
+    local takes_more = not action.passage_as_text and engine.current ~= "machine"
+    -- The domain once, where the action leaves it out or has another of its own
+    local domain = { applies = takes_more and standing.domain ~= nil
+        and (action.skip_domain == true or action.domain ~= nil and action.domain ~= standing.domain),
+        name = its_domain and (its_domain.name or its_domain.display_name) or domain_id }
+    local web_rule = webRuleOf(action, features, about_book, ds)
 
     -- Key filter, as in every quick picker: disarmed while no real key exists
     local filter_on = plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
@@ -504,9 +527,10 @@ function RunOptions.stateFor(plugin, action, opts)
             can_disable = controllable and prof.can_disable == true,
         },
         web = {
-            pinned = action.enable_web_search ~= nil,
-            on = web_on == true,
-            capable = can_search,
+            pinned = web_rule == "always",
+            never = web_rule == "never",
+            on = web_rule == "follows" and web_on == true,
+            capable = can_search and takes_more,
         },
         configured = function(p)
             if not filter_on then return true end

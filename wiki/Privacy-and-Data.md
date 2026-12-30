@@ -23,7 +23,7 @@ Everything below goes to the AI provider a request is sent to. One feature sends
 - **Enabled system content**, like your languages, domain and behavior.
 - **Reading position**: reading progress (percentage), chapter title, chapters read count, how long ago you last read the book, and the print page number when the book carries a page list. The data used to calculate them (the exact date and time you last read, from KOReader's reading statistics, and so on) stays local. It is on by default because spoiler protection relies on it, and it is the one kind that is never asked: **Settings → Privacy & Data → Reading position** turns it on or off. On does not mean "sent with every request": the position goes out only where something uses it, which is an action that asks for it (X-Ray, Recap, Reading Guide and others), the spoiler reminder of a book chat while protection is on, and every request about the book only when Book information is set to Title, author & position.
 - **The text around what you tap**: the bounded text around a selection (the context of a highlight or of a dictionary lookup), your current page (page translate, the Scope chip's "Current page"), an image of the page or a part of it ([Select from Page Image](Select-from-Page-Image#what-is-sent)) and the text around an image prompt. A few sentences or one page, never more; it has its own value (Allow by default), independent of the book's text.
-- **Per-book Background**: if you have written a standing note about a book in Book Settings (what you're reading it for, how to treat it), it is sent with requests for that book alongside behavior and domain. Most actions that leave the domain out, such as translation and dictionary lookups, leave it out too. There is no separate privacy value: writing it is the consent, and it stays empty otherwise. See [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). The same holds for the [instructions for a book's X-Ray](Using-X-Ray#your-own-instructions), which only the requests that build or update that X-Ray carry.
+- **Per-book Background**: if you have written a standing note about a book in Book Settings (what you're reading it for, how to treat it), it is sent with requests for that book alongside behavior and domain. A few actions leave it out, such as Translate and the dictionary actions. There is no separate privacy value: writing it is the consent, and it stays empty otherwise. See [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). The same holds for the [instructions for a book's X-Ray](Using-X-Ray#your-own-instructions), which only the requests that build or update that X-Ray carry.
 
 ### Asked the first time (Ask by default)
 
@@ -128,7 +128,7 @@ In **Settings → Reading & Library**:
 - **Library Scan** (default: Ask): the same value as in Privacy & Data. Needed by the scan-based library actions (Next Read, Discover New, Analyze Library, Challenge My Taste) and the Suggest from Library book action. Find Similar and Recommend add your library to their answer when Library Scan is allowed, but don't need it.
 - **Library Folders**: the folders a library action starts with, ticked by default (grayed out while Library Scan is Never). Each run can untick them or add others in [the folder window](#the-folder-window); none has to be set. The library dialog starts from them too: its pick lasts while that dialog is open, and with every folder unticked no list is sent. Book actions (Suggest from Library, Find Similar) start from them as well.
 
-A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and the tick at **Your library** on the action's page (see [Design Choices](#design-choices)).
+A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and the tick at **Library Scan** on the action's page (see [Design Choices](#design-choices)).
 
 ### Graceful Degradation
 
@@ -283,15 +283,15 @@ Which flags each data type needs (relevant when you create custom actions from s
 
 | Data Type | The value (Settings → Privacy & Data) | On the action's page |
 |-----------|----------------|-----------------|
-| Book text | Book text | **The book's text**: Yes, or You pick each time |
-| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | **Saved results** ticked (`use_xray_cache`), plus **Your highlights** if the cache was built with highlights |
+| Book text | Book text | **Book text**: Yes, or Ask every time |
+| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | **Saved results** ticked (`use_xray_cache`), plus **Highlights** if the cache was built with highlights |
 | Analyze / Summary caches | Book text if the cache was built with text | **Saved results** ticked (`use_analyze_cache`, `use_summary_cache`) |
-| Highlights | Highlights (or Notes) | **Your highlights** ticked |
-| Annotations | Notes (degrades to highlights when notes are not allowed but highlights are) | **Your notes** ticked |
-| Notebook | Notebook | **Your notebook** ticked |
-| Library catalog | Library Scan + a folder ticked for the run | **Your library** ticked |
-| Reading statistics | Reading statistics (they ride the library catalog, so Library Scan too) | **Your reading statistics** ticked (with **Your library**) |
-| Text around what you tap* | Text around what you tap (Allow by default) | **Surrounding Context** (`use_surrounding_context`): Your setting (it follows the setting of that name; how a new action starts), Always (also what a prompt with `{surrounding_context}` gets) or Never |
+| Highlights | Highlights (or Notes) | **Highlights** ticked |
+| Annotations | Notes (degrades to highlights when notes are not allowed but highlights are) | **Notes** ticked |
+| Notebook | Notebook | **Notebook** ticked |
+| Library catalog | Library Scan + a folder ticked for the run | **Library Scan** ticked |
+| Reading statistics | Reading statistics (they ride the library catalog, so Library Scan too) | **Reading statistics** ticked (with **Library Scan**) |
+| Text around what you tap* | Text around what you tap (Allow by default) | **Surrounding Context** (`use_surrounding_context`): Follow global (it follows the setting of that name; how a new action starts), Always (also what a prompt with `{surrounding_context}` gets) or Never |
 | Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same as above |
 | Page text* | Text around what you tap | Automatic when the prompt uses a `{page_text}` placeholder |
 
@@ -369,7 +369,7 @@ Library scanning is triple-gated:
 
 1. the **Library Scan** value (Ask by default; the question offers **Always allow**);
 2. at least one folder ticked for the run: your library folders start ticked, and you can add others ([the folder window](#the-folder-window));
-3. the tick at **Your library** on the action's page.
+3. the tick at **Library Scan** on the action's page.
 
 Trusted providers follow their own column for the first gate but still need a folder.
 

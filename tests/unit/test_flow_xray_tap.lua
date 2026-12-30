@@ -205,7 +205,7 @@ package.loaded[HOLD] = nil
 local ActionHold = require(HOLD)
 local RunOptions = require("koassistant.request.run_options")
 local kept_state, kept_list = RunOptions.stateFor, RunOptions.list
-RunOptions.stateFor = function() return { base = {}, engine = {}, standing = {} } end
+RunOptions.stateFor = function() return { base = {}, engine = {}, standing = {}, web = {}, domain = {} } end
 RunOptions.list = function() return {} end
 
 local ROW = "Open the X-Ray popup…"

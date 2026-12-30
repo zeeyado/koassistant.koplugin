@@ -514,7 +514,7 @@ local SETTINGS = {
         -- The domain in effect for the open book, and whether the book is handled as
         -- research (its sign in place of the domain's, or a word where no signs show)
         id = "domain", name = _("Domain"),
-        about = _("The field the AI answers from."),
+        about = _("The field of knowledge the AI answers from, such as history or medicine."),
         layered = function() return BookSettings().domainSpecs() end,
         settings = "how_the_ai_answers",
         sign = function(ctx)

@@ -166,6 +166,8 @@ Registry.SETTINGS_SUBKEYS = {
         "_panels_migrated",  -- the lists of what stands on Quick Settings and Quick Actions became one list for each panel (B501, migrations.lua)
         "_dictionary_action_migrated",  -- the reader's actions that open in a dictionary window got the mark of a dictionary action (B687, migrations.lua)
         "_builtin_edits_tidied",  -- what a built-in action's old Save kept of its shipped values is gone (B571, migrations.lua)
+        "_background_note_migrated",  -- the reader's actions got written down whether they send the Background note (B1181, migrations.lua)
+        "_highlight_menu_order_migrated",  -- a stored highlight menu nobody had changed got its new order (B1199, migrations.lua)
         "_kimi_region_migrated", -- pre-split kimi keys stamped kimi_region="china" (migrations.lua)
         "setup_wizard_completed",                            -- top-level (see TOPLEVEL_SUBKEYS)
         -- Setup Wizard v2 (koassistant/ui/setup_wizard.lua, 2026-08-11; inert

@@ -324,8 +324,8 @@ end
 --   custom_ai_behavior: user's custom behavior text,
 --   domain_context: optional domain context string,
 --   book_background: optional per-book Background text (the reader's standing note about
---     this book; already trimmed/capped by BookSettings.getBackground and gated by the
---     caller's skip_background read-through),
+--     this book; already trimmed/capped by BookSettings.getBackground, and handed over
+--     only for an action that sends it: skip_background is the caller's),
 --   enable_caching: boolean (only used by Anthropic),
 --   user_languages: comma-separated languages,
 --   primary_language: explicit primary language override,
@@ -371,8 +371,8 @@ function SystemPrompts.buildUnifiedSystem(config)
     -- Per-book Background (book_background_plan.md): the reader's standing note about
     -- this book, framed as context rather than instruction. Sits with behavior+domain
     -- (inside the Anthropic cached block) and BEFORE the language instruction, so the
-    -- response-language rule stays the last word. Per-action gating is the caller's
-    -- (skip_background read-through on skip_domain — buildUnifiedRequestConfig).
+    -- response-language rule stays the last word. Whether an action sends it is the
+    -- caller's (skip_background, buildUnifiedRequestConfig).
     local book_background = nil
     if config.book_background and config.book_background ~= ""
             and Templates and Templates.BOOK_BACKGROUND_FRAME then

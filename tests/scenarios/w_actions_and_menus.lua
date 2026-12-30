@@ -5,7 +5,7 @@ S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic }
     favorite_models = { { provider = "anthropic", model = "claude-opus-5-5" },
         { provider = "anthropic", model = "claude-haiku-5-5" } } })
 -- One action made in the plugin (★, a book action that reads the position:
--- [reading]) and one built-in book action with an edit (⚙), so the three
+-- [reading]) and one built-in book action with an edit (a pencil), so the three
 -- marks share a page of Manage Actions
 W.preSetting("custom_actions", { {
     text = "Where Was I?", context = "book", use_reading_progress = true,
@@ -17,7 +17,7 @@ local ui = S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose(12)
 local PromptsManager = require("koassistant.ui.prompts_manager")
 
--- Manage Actions: the page with the ★ action (and the ⚙ one before it)
+-- Manage Actions: the page with the ★ action (and the edited one before it)
 local pm = PromptsManager:new(S.plugin)
 pm:show()
 S.settle()
@@ -34,7 +34,7 @@ S.settle()
 S.note("manage actions page", tostring(star_page), ":", table.concat(S.texts(), " | "):sub(1, 400))
 S.wiki("actionmanager.png")
 
--- Hold a built-in: its page, with one thing changed (⚙ on its row)
+-- Hold a built-in: its page, with one thing edited (a pencil on its row)
 local ActionEditor = require("koassistant.ui.action_editor")
 local service = S.plugin.action_service
 local explain = service:getAction("highlight", "explain")

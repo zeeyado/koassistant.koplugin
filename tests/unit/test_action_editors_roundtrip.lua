@@ -54,7 +54,7 @@ local function fullAction()
         include_book_context = true,
         skip_language_instruction = true,
         skip_domain = true,
-        skip_background = false,          -- tri-state: false = always include
+        skip_background = true,
         domain = "philosophy",
         api_params = { temperature = 0.3, max_tokens = 1234 },
         reasoning_config = { default = "high" },
@@ -225,16 +225,16 @@ TestRunner:test("a built-in that leaves the domain out can be given it back, fro
         local w = world()
         w:open(id, door[1])
         TestRunner:assertEqual(w:value("domain"), "None", from .. ": the row shows the shipped state")
-        w:go("row:domain", "tap:Your setting")
-        TestRunner:assertEqual(w:value("domain"), "Your setting", from .. ": the row shows the pick")
+        w:go("row:domain", "tap:Follow global")
+        TestRunner:assertEqual(w:value("domain"), "Follow global (None)", from .. ": the row shows the pick")
         TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key]), "; "), "skip_domain: nil -> false")
         TestRunner:assertEqual(asRun(w, id).skip_domain, false, from .. ": the action a run gets uses the domain")
         -- opened again it shows the pick
         w:act("close")
         w:open(id, door[1])
-        TestRunner:assertEqual(w:value("domain"), "Your setting", from .. ": opened again, the row still shows the pick")
+        TestRunner:assertEqual(w:value("domain"), "Follow global (None)", from .. ": opened again, the row still shows the pick")
         -- and back to the shipped state: nothing is stored, the action follows releases again
-        w:go("row:domain", "tap:None (as shipped)")
+        w:go("row:domain", "tap:None (default)")
         TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, from .. ": set back to None, nothing is stored")
         TestRunner:assertEqual(asRun(w, id).skip_domain, true, from .. ": and the action leaves the domain out again")
     end
@@ -268,9 +268,9 @@ TestRunner:test("a built-in that ships its own behavior can be set to the reader
         local w = world()
         w:open(id, door[1])
         TestRunner:assertEqual(w:value("behavior"), "Direct Translator", from .. ": the row shows the shipped behavior")
-        TestRunner:assertEqual(resolvedSource(asRun(w, id)), "variant", from .. ": as shipped a request takes the action's own")
-        w:go("row:behavior", "tap:Your setting")
-        TestRunner:assertEqual(w:value("behavior"), "Your setting", from .. ": the row shows the pick")
+        TestRunner:assertEqual(resolvedSource(asRun(w, id)), "variant", from .. ": untouched, a request takes the action's own")
+        w:go("row:behavior", "tap:Follow global")
+        TestRunner:assertEqual(w:value("behavior"), "Follow global (Claude Style (Standard))", from .. ": the row shows the pick")
         TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key]), "; "), "behavior_variant: nil -> false")
         local run_action = asRun(w, id)
         TestRunner:assertTrue(run_action.behavior_variant == nil, from .. ": the action a run gets has no behavior of its own")
@@ -278,7 +278,7 @@ TestRunner:test("a built-in that ships its own behavior can be set to the reader
         TestRunner:assertTrue(w:action(id, "list").behavior_variant == nil, from .. ": the manager's list entry says the same")
         w:act("close")
         w:open(id, door[1])
-        TestRunner:assertEqual(w:value("behavior"), "Your setting", from .. ": opened again, the row still shows the pick")
+        TestRunner:assertEqual(w:value("behavior"), "Follow global (Claude Style (Standard))", from .. ": opened again, the row still shows the pick")
         w:go("row:behavior", "tap:Direct Translator")
         TestRunner:assertEqual(w:value("behavior"), "Direct Translator", from .. ": picked again, the row shows the shipped behavior")
         TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, from .. ": set back, nothing is stored")
@@ -293,7 +293,7 @@ TestRunner:test("every built-in that ships its own behavior takes the reader's",
         if a.behavior_variant ~= nil then
             seen = seen + 1
             local w = world()
-            w:open(a.id, "hold"):go("row:behavior", "tap:Your setting")
+            w:open(a.id, "hold"):go("row:behavior", "tap:Follow global")
             TestRunner:assertEqual(w.data.builtin_action_overrides[one.context .. ":" .. a.id].behavior_variant, false,
                 a.id .. " (ships " .. tostring(a.behavior_variant) .. "): the pick is stored")
             TestRunner:assertEqual(resolvedSource(asRun(w, a.id)), "global", a.id .. ": a request takes the reader's")
@@ -307,11 +307,11 @@ TestRunner:test("a text of the reader's own over a shipped behavior, then their 
     local w = world({}, { [key] = { behavior_override = "Answer as a patient tutor." } })
     TestRunner:assertEqual(resolvedSource(asRun(w, id)), "override", "the reader's own text decides while it is stored")
     w:open(id)
-    TestRunner:assertEqual(w:value("behavior"), "Its own text")
+    TestRunner:assertEqual(w:value("behavior"), "Custom")
     w:act("row:quick")
     TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor.", accept_quick_answer = true },
         w.data.builtin_action_overrides[key]), "; "), "", "another pick keeps the text alone (no stored behavior beside it)")
-    w:go("row:quick", "row:behavior", "tap:Your setting")
+    w:go("row:quick", "row:behavior", "tap:Follow global")
     TestRunner:assertEqual(table.concat(diff({ behavior_variant = false }, w.data.builtin_action_overrides[key]), "; "), "",
         "the text is gone and the pick is stored")
     TestRunner:assertEqual(resolvedSource(asRun(w, id)), "global", "a request takes the reader's")

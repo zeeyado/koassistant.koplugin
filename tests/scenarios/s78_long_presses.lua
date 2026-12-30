@@ -85,7 +85,7 @@ end
 
 local menu = openMenu()
 local passage = selected()
-local NAMES = { "Summarize", "Explain", "Quick Explain" }
+local NAMES = { "Simplify", "Explain", "Quick Explain" }
 local shipped = order(menu, NAMES)
 S.hold({ "^Explain" })
 local window = S.top()
@@ -107,7 +107,7 @@ menu = openMenu()
 S.hold({ "^Quick Explain" })
 S.tap("Remove from Menu")
 S.check(S.ui.highlight.highlight_dialog == S.top() and S.top() ~= menu, "Remove brings the menu back")
-S.check(shipped:find("Quick Explain", 1, true) and order(S.top(), NAMES) == "Explain, Summarize",
+S.check(shipped:find("Quick Explain", 1, true) and order(S.top(), NAMES) == "Explain, Simplify",
     "without the button: " .. order(S.top(), NAMES) .. " (before: " .. shipped .. ")")
 S.check(selected() == passage, "the passage is still selected")
 service:addToHighlightMenu("quick_explain")
@@ -122,7 +122,7 @@ S.shot("move")
 S.tap("\u{2193}")
 leaveList()
 S.check(S.top() == S.ui.highlight.highlight_dialog, "the list closed, the menu is back")
-S.check(order(S.top(), NAMES) == "Summarize, Explain, Quick Explain",
+S.check(order(S.top(), NAMES) == "Simplify, Explain, Quick Explain",
     "with the button in its new place: " .. order(S.top(), NAMES) .. " (before: " .. before .. ")")
 S.check(selected() == passage, "and the passage still selected")
 S.shot("menu_after_move")

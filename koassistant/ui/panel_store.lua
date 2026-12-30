@@ -542,6 +542,14 @@ function PanelStore.adoptOldLists(settings, features)
     -- chat_history are the open book's chats: a tile of its own beside the other
     -- panel's, which is every book's
     local names = { chat_history = "book_chats" }
+    -- (the actions it came with then: today's, and About after Recap)
+    local actions_before = {}
+    for _idx, tile_id in ipairs(PanelStore.shipped("quick_actions")) do
+        if PanelStore.actionOf(tile_id) then actions_before[#actions_before + 1] = tile_id end
+        if tile_id == PanelStore.actionId("recap") then
+            actions_before[#actions_before + 1] = PanelStore.actionId("book_info")
+        end
+    end
     local stored, actions = {}, listAt("quick_actions_list")
     off = {}
     for _idx, action_id in ipairs(listAt("_dismissed_quick_actions") or {}) do off[PanelStore.actionId(action_id)] = true end
@@ -551,9 +559,7 @@ function PanelStore.adoptOldLists(settings, features)
             off[PanelStore.actionId(action_id)] = nil
         end
     else
-        for _idx, tile_id in ipairs(PanelStore.shipped("quick_actions")) do
-            if PanelStore.actionOf(tile_id) then stored[#stored + 1] = tile_id end
-        end
+        for _idx, tile_id in ipairs(actions_before) do stored[#stored + 1] = tile_id end
     end
     for _idx, tile_id in ipairs(QUICK_ACTIONS_BEFORE) do
         local old = tile_id == names.chat_history and "chat_history" or tile_id
@@ -561,10 +567,9 @@ function PanelStore.adoptOldLists(settings, features)
     end
     for _idx, old in ipairs(listAt("qa_utilities_order") or QUICK_ACTIONS_BEFORE) do stored[#stored + 1] = names[old] or old end
     local shipped = {}
-    for _idx, tile_id in ipairs(PanelStore.shipped("quick_actions")) do
-        if PanelStore.actionOf(tile_id) then shipped[#shipped + 1] = tile_id end
+    for _idx, list in ipairs({ actions_before, QUICK_ACTIONS_BEFORE }) do
+        for _j, tile_id in ipairs(list) do shipped[#shipped + 1] = tile_id end
     end
-    for _idx, tile_id in ipairs(QUICK_ACTIONS_BEFORE) do shipped[#shipped + 1] = tile_id end
     adopt("quick_actions", shipped, stored, off)
     if features.qa_left_align == true then PanelStore.setLeft(features, "quick_actions", true) end
 end

@@ -772,8 +772,8 @@ local function runInputInjectionTests()
         local result = service:getHighlightMenuActions()
         -- xray_lookup (requires_xray_cache) is conditional, so it sits near the
         -- end, where a hidden row skews no position but the last ones'.
-        local expected = { "model_switch", "translate", "explain", "quick_explain", "summarize",
-            "quick_define", "dictionary", "xray_lookup", "image_gen", "selection_chat" }
+        local expected = { "model_switch", "translate", "explain", "quick_explain", "simplify",
+            "quick_define", "dictionary", "summarize", "xray_lookup", "image_gen", "selection_chat" }
         TestRunner:assertEqual(#result, #expected, "exactly " .. #expected .. " default rows")
         for i, id in ipairs(expected) do
             TestRunner:assertEqual(result[i], id, "row " .. i .. " is " .. id)
@@ -1021,7 +1021,7 @@ end
 local function runSelectionButtonsTests()
     print("\n--- Chat/Action and Add to Notebook in the highlight menu's list ---")
 
-    local SHIPPED = "model_switch translate explain quick_explain summarize quick_define dictionary xray_lookup image_gen"
+    local SHIPPED = "model_switch translate explain quick_explain simplify quick_define dictionary summarize xray_lookup image_gen"
     local function split(text)
         local list = {}
         for id in text:gmatch("%S+") do list[#list + 1] = id end
@@ -1031,8 +1031,8 @@ local function runSelectionButtonsTests()
 
     TestRunner:test("Chat/Action stands last, in a list as shipped and in a reader's own; Add to Notebook is there to add", function()
         TestRunner:assertEqual(menuOf({}), SHIPPED .. " selection_chat")
-        TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("image_gen dictionary model_switch translate explain quick_explain summarize quick_define xray_lookup") }),
-            "image_gen dictionary model_switch translate explain quick_explain summarize quick_define xray_lookup selection_chat")
+        TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("image_gen dictionary model_switch translate explain quick_explain simplify summarize quick_define xray_lookup") }),
+            "image_gen dictionary model_switch translate explain quick_explain simplify summarize quick_define xray_lookup selection_chat")
         TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("explain"), _dismissed_highlight_menu_actions = split(SHIPPED .. " selection_chat") }),
             "explain", "taken out it stays out")
     end)
@@ -1055,13 +1055,13 @@ local function runSelectionButtonsTests()
     TestRunner:test("a new default of a later release joins the actions, not the end", function()
         -- (a list shorter than the place its flag names)
         TestRunner:assertEqual(menuOf({ highlight_menu_actions = split("explain selection_chat"),
-            _dismissed_highlight_menu_actions = split("model_switch translate quick_explain summarize quick_define dictionary xray_lookup") }),
+            _dismissed_highlight_menu_actions = split("model_switch translate quick_explain simplify summarize quick_define dictionary xray_lookup") }),
             "explain image_gen selection_chat")
     end)
 
     -- What a reader saw before the move: the list, then each button by its switch
     TestRunner:test("the one move of the two switches changes nobody's menu", function()
-        local own = "translate explain eli5 model_switch quick_explain summarize quick_define dictionary xray_lookup image_gen"
+        local own = "translate explain eli5 model_switch quick_explain simplify summarize quick_define dictionary xray_lookup image_gen"
         local cases = 0
         for _i, list in ipairs({ false, own, "" }) do
             for _c, chat in ipairs({ "unset", true, false }) do
@@ -1087,6 +1087,85 @@ local function runSelectionButtonsTests()
             end
         end
         TestRunner:assertEqual(cases, 27)
+    end)
+
+    -- The highlight menu's new order (B1199): theirs is kept, and gets Simplify
+    TestRunner:test("the one move to the new order: whoever never changed the menu has it, any other keeps theirs", function()
+        local BEFORE = "model_switch translate explain quick_explain summarize quick_define dictionary xray_lookup image_gen"
+        local NEW = SHIPPED .. " selection_chat"
+        local function moved(list, off)
+            local data = { highlight_menu_actions = list and split(list), _dismissed_highlight_menu_actions = off and split(off) }
+            ActionService.adoptHighlightOrder(createMockSettings(data))
+            return menuOf(data), data
+        end
+        local menu, data = moved(nil)
+        TestRunner:assertEqual(menu, NEW)
+        TestRunner:assertNil(data.highlight_menu_actions, "no list, none written")
+        TestRunner:assertEqual(moved(BEFORE .. " selection_chat"), NEW, "stored as it shipped")
+        TestRunner:assertEqual(moved("translate explain summarize quick_define dictionary"), NEW, "stored by an earlier release, which had less")
+        -- put in another order, added to, or taken from: theirs, with Simplify in its place
+        TestRunner:assertEqual(moved("explain translate model_switch quick_explain summarize quick_define dictionary xray_lookup image_gen selection_chat"),
+            "explain translate model_switch quick_explain simplify summarize quick_define dictionary xray_lookup image_gen selection_chat")
+        TestRunner:assertEqual(moved("model_switch translate explain eli5 quick_explain summarize quick_define dictionary xray_lookup image_gen selection_chat"),
+            "model_switch translate explain eli5 simplify quick_explain summarize quick_define dictionary xray_lookup image_gen selection_chat")
+        TestRunner:assertEqual(moved("model_switch translate explain summarize quick_define dictionary xray_lookup image_gen selection_chat", "quick_explain"),
+            "model_switch translate explain summarize simplify quick_define dictionary xray_lookup image_gen selection_chat")
+        -- (one who has Simplify already, and one who took it out)
+        TestRunner:assertEqual(moved("simplify " .. BEFORE .. " selection_chat"), "simplify " .. BEFORE .. " selection_chat")
+        TestRunner:assertEqual(moved("explain " .. BEFORE:gsub("explain ", "", 1) .. " selection_chat", "simplify"),
+            "explain " .. BEFORE:gsub("explain ", "", 1) .. " selection_chat")
+    end)
+
+    -- The Background note no longer stays out with the domain (B1181)
+    TestRunner:test("the Background note's one move: an action whose domain or note the reader had changed does what it did", function()
+        -- (what a request read until v0.27: the note's own word, else the domain's)
+        local function wasOut(note, no_domain)
+            if note == true or note == false then return note end
+            return no_domain == true
+        end
+        local NIL, cases = {}, 0
+        local function given(v) if v ~= NIL then return v end end
+        for _i, n in ipairs({ NIL, true, false, "domain" }) do
+            for _j, d in ipairs({ NIL, true, false }) do
+                local note, no_domain = given(n), given(d)
+                local data = { custom_actions = { { id = "ui_1", text = "Mine", context = "highlight", prompt = "x {highlighted_text}",
+                    skip_background = note, skip_domain = no_domain, enabled = true } }, builtin_action_overrides = {} }
+                -- one that takes the domain, one that leaves both out, one that sends the note
+                -- without a domain now, and the one that did so then
+                local ids = { explain = "highlight", fact_check = "highlight", wiki = "highlight", book_reviews = "book" }
+                for id, context in pairs(ids) do
+                    data.builtin_action_overrides[context .. ":" .. id] = { skip_background = note, skip_domain = no_domain, temperature = 1 }
+                end
+                ActionService.adoptBackgroundNote(createMockSettings(data))
+                local what = tostring(note) .. ", " .. tostring(no_domain)
+                TestRunner:assertEqual(data.custom_actions[1].skip_background == true, wasOut(note, no_domain), "their own: " .. what)
+                TestRunner:assertEqual(data.custom_actions[1].skip_domain, no_domain, "their own, the domain: " .. what)
+                for id, context in pairs(ids) do
+                    local shipped = Actions.getById(id)
+                    -- (a value the action ships with is never stored)
+                    if (note ~= nil or no_domain ~= nil) and no_domain ~= (shipped.skip_domain or false) then
+                        local edit = data.builtin_action_overrides[context .. ":" .. id]
+                        local then_note = note
+                        if note == nil and id == "book_reviews" then then_note = false end
+                        local then_domain = no_domain
+                        if no_domain == nil then then_domain = shipped.skip_domain end
+                        local now = edit.skip_background
+                        if now == nil then now = shipped.skip_background end
+                        TestRunner:assertEqual(now == true, wasOut(then_note, then_domain), id .. ": " .. what)
+                        TestRunner:assertEqual(edit.temperature, 1, id)
+                        cases = cases + 1
+                    end
+                end
+            end
+        end
+        TestRunner:assertTrue(cases > 25, "the cases were tried (" .. cases .. ")")
+        -- nothing of theirs: nothing is written, and an emptied record goes
+        local data = { builtin_action_overrides = { ["highlight:wiki"] = { skip_background = false }, ["highlight:explain"] = { temperature = 1 } } }
+        ActionService.adoptBackgroundNote(createMockSettings(data))
+        TestRunner:assertNil(data.builtin_action_overrides["highlight:wiki"], "it sends the note by itself now")
+        TestRunner:assertEqual(data.builtin_action_overrides["highlight:explain"].temperature, 1)
+        TestRunner:assertNil(data.custom_actions)
+        ActionService.adoptBackgroundNote(createMockSettings({}))
     end)
 
     TestRunner:test("as shipped nothing is written: the list keeps following the plugin's own", function()
@@ -1229,6 +1308,20 @@ local function runCustomActionsFileTests()
         TestRunner:assertNotNil(service:getAction("highlight", "config_1"), "config_1 loaded")
         TestRunner:assertNotNil(service:getAction("general", "config_2"), "config_2 loaded")
         TestRunner:assertNil(service:customActionsError(), "no error")
+    end)
+
+    -- (the file is the reader's: what it says of the domain decides for the Background note
+    -- too, as its documentation has it, unless it says something of the note)
+    TestRunner:test("an action of the file that takes no domain takes no Background note, unless it asks for it", function()
+        writeFile('return { { text = "A", context = "general", prompt = "x", skip_domain = true },\n'
+            .. '{ text = "B", context = "general", prompt = "x", skip_domain = true, skip_background = false },\n'
+            .. '{ text = "C", context = "general", prompt = "x" } }\n')
+        local service = serviceOn({})
+        local function out(id) return service:getAction("general", id).skip_background end
+        TestRunner:assertEqual(out("config_1"), true)
+        TestRunner:assertTrue(not out("config_2"))
+        TestRunner:assertNil(out("config_3"))
+        writeFile(GOOD)
     end)
 
     TestRunner:test("a broken file: the error is recorded, named by the file and line alone", function()

@@ -229,8 +229,8 @@ TestRunner:test("a row for each model: those the reader added, then ours, none t
     plugin:setUserDefaultModel("qwen", ours[2])
     plugin.data.features.favorite_models = { { provider = "qwen", model = ours[2] }, { provider = "groq", model = ours[1] } }
     local rows = untiered(models(plugin, "qwen"))
-    ok(rows:find("♥ ★ " .. ours[2] .. " (your default)", 1, true), rows)
-    ok(rows:find(Defaults.ProviderDefaults.qwen.model .. " (system default)", 1, true), rows)
+    ok(rows:find("♥ ★ " .. ours[2] .. " (default)", 1, true), rows)
+    ok(rows:find(Defaults.ProviderDefaults.qwen.model .. " (original default)", 1, true), rows)
     ok(not rows:find("♥ " .. ours[1], 1, true), "another provider's favorite is none here")
     -- every provider: each of its models once, one of them the default
     plugin = world(everything())
@@ -786,7 +786,7 @@ TestRunner:test("removed while it is the provider's default: the provider's own 
     local plugin = world(everything())
     plugin.data.features.custom_models.qwen = { "qwen3.8-flash" }
     plugin.data.features.provider_default_models = { qwen = "qwen3.8-flash" }
-    ok(models(plugin, "qwen"):find("qwen3.8-flash", 1, true) and models(plugin, "qwen"):find("(your default)", 1, true), models(plugin, "qwen"))
+    ok(models(plugin, "qwen"):find("qwen3.8-flash", 1, true) and models(plugin, "qwen"):find("(original default)", 1, true), models(plugin, "qwen"))
     plugin:removeCustomModels("qwen", { "qwen3.8-flash" })
     eq(plugin:getEffectiveDefaultModel("qwen"), "qwen3.8-flash")
 end)

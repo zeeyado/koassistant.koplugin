@@ -1110,4 +1110,36 @@ TestRunner:test("after the first start their settings hold what a fresh install'
     TestRunner:assertEqual(words(home), words(fresh))
 end)
 
+-- What the two do to each reader's lists: test_action_service. Here, that they run once
+TestRunner:suite("the Background note by itself, and the highlight menu's new order (B1181, B1199)")
+TestRunner:test("each once; what is picked afterwards stays", function()
+    local BEFORE = { "model_switch", "translate", "explain", "quick_explain", "summarize", "quick_define", "dictionary",
+        "xray_lookup", "image_gen", "selection_chat" }
+    local function copy(list) return { (table.unpack or unpack)(list) } end
+    local data = { features = {}, highlight_menu_actions = copy(BEFORE),
+        custom_actions = { { id = "ui_1", text = "Mine", context = "highlight", prompt = "x", skip_domain = true } } }
+    local settings = {
+        readSetting = function(_self, key) return data[key] end,
+        saveSetting = function(_self, key, value) data[key] = value end,
+        delSetting = function(_self, key) data[key] = nil end,
+        has = function(_self, key) return data[key] ~= nil end,
+    }
+    local function run() Migrations.runAll(settings, function() return false end) end
+    run()
+    TestRunner:assertEqual(data.custom_actions[1].skip_background, true, "it went without the note, and says so now")
+    TestRunner:assertEqual(data.highlight_menu_actions[5], "simplify", "a menu nobody had changed")
+    TestRunner:assertTrue(data.features._background_note_migrated and data.features._highlight_menu_order_migrated)
+    data.custom_actions[1].skip_background = nil
+    data.highlight_menu_actions = copy(BEFORE)
+    run()
+    TestRunner:assertEqual(data.custom_actions[1].skip_background, nil)
+    TestRunner:assertEqual(table.concat(data.highlight_menu_actions, " "), table.concat(BEFORE, " "))
+    local Registry = require("koassistant.storage.storage_registry")
+    for _idx, stamp in ipairs({ "_background_note_migrated", "_highlight_menu_order_migrated" }) do
+        local known = false
+        for _j, key in ipairs(Registry.SETTINGS_SUBKEYS.internal) do known = known or key == stamp end
+        TestRunner:assertTrue(known, stamp .. " is registered")
+    end
+end)
+
 return TestRunner:summary()

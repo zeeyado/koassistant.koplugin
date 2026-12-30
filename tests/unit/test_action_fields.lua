@@ -43,7 +43,7 @@ local function fullAction()
         id = "ui_1", text = "Margin Notes", context = "highlight",
         prompt = "Explain {highlighted_text} in the margin's voice.",
         description = "A custom action with everything set",
-        behavior_variant = "none", domain = "philosophy", skip_domain = true, skip_background = false,
+        behavior_variant = "none", domain = "philosophy", skip_domain = true, skip_background = true,
         skip_language_instruction = true, include_book_context = true,
         provider = "anthropic", model = "claude-sonnet-5-5", model_tier = "fast",
         api_params = { temperature = 0.3, max_tokens = 1234 }, reasoning_config = { default = "high" },
@@ -64,7 +64,7 @@ local OTHER = {
     domain = { "philosophy" }, provider = { "openai" }, model = { "gpt-5.5" }, model_tier = { "fastest" },
     temperature = { 0, 1.4 }, reasoning_config = { "off", { anthropic = { effort = "high" } }, { deepseek = false } },
     extended_thinking = { "on", "off" }, thinking_budget = { 8000 },
-    skip_background = { true, false }, enable_web_search = { true, false }, use_surrounding_context = { true, false },
+    enable_web_search = { true, false }, use_surrounding_context = { true, false },
 }
 -- The fields an editor can change in a built-in
 local function editable()
@@ -137,8 +137,9 @@ TestRunner:test("an editor opens with an action's values, wherever the action ke
     local state = ActionFields.read(action)
     TestRunner:assertEqual(state.temperature, 0.3, "the temperature out of api_params")
     TestRunner:assertEqual(state.api_params, nil, "a flat state")
-    TestRunner:assertEqual(state.skip_background, false, "a value of three keeps its false")
+    TestRunner:assertEqual(state.use_surrounding_context, false, "a value of three keeps its false")
     TestRunner:assertEqual(state.enable_web_search, false, "Never stays Never")
+    TestRunner:assertEqual(ActionFields.read({ enable_web_search = ActionFields.WEB_AUTOMATIC }).enable_web_search, "automatic")
     state.reasoning_config.default = "low"
     TestRunner:assertEqual(action.reasoning_config.default, "high", "the action's own table is not the state's")
     -- at the top, as an action of custom_actions.lua may write it
@@ -272,7 +273,7 @@ TestRunner:test("nothing over a shipped value is stored as a word of its own, ne
     TestRunner:assertEqual(edits.model_tier, "none")
     TestRunner:assertEqual(edits.reasoning_config, "global")
     TestRunner:assertEqual(edits.enable_web_search, "global")
-    TestRunner:assertEqual(edits.skip_background, "domain")
+    TestRunner:assertEqual(edits.skip_background, false, "the note goes along after all")
     TestRunner:assertEqual(edits.use_surrounding_context, "global", "false would be Never")
     TestRunner:assertEqual(edits.use_library, false, "a switch the action ships on, turned off")
     TestRunner:assertEqual(edits.api_params, nil, "the edits are flat")
@@ -288,11 +289,12 @@ TestRunner:test("edits stored by earlier releases read as they did; a key of no 
         model_tier = "fast", reasoning_config = "off", enable_web_search = true, skip_background = true,
         api_params = { temperature = 0.5, max_tokens = 99 }, use_book_text = true }
     local action = asLoaded(shipped, { behavior_variant = false, domain = "global", model_tier = "none", reasoning_config = "global",
-        enable_web_search = "global", skip_background = "domain", temperature = 1.2, use_book_text = false,
+        enable_web_search = "global", skip_background = false, temperature = 1.2, use_book_text = false,
         provider = "openai", model = "gpt-5.5", extended_thinking = "on", thinking_budget = 2048, something_old = 1 })
-    for _idx, gone in ipairs({ "behavior_variant", "domain", "model_tier", "reasoning_config", "enable_web_search", "skip_background" }) do
+    for _idx, gone in ipairs({ "behavior_variant", "domain", "model_tier", "reasoning_config", "enable_web_search" }) do
         TestRunner:assertEqual(action[gone], nil, gone .. " back to nothing")
     end
+    TestRunner:assertEqual(action.skip_background, false)
     TestRunner:assertEqual(ActionFields.temperature(action), 1.2)
     TestRunner:assertEqual(action.api_params.max_tokens, 99, "the action's own cap stays beside it")
     TestRunner:assertEqual(shipped.api_params.temperature, 0.5, "and the shipped table is not written to")
@@ -364,6 +366,8 @@ TestRunner:test("the clean-up: of a reader's change exactly that is left, as tod
                 local where = shipped.id .. ", " .. f.id .. " = " .. tostring(OTHER[f.id][i])
                 -- the two of before reasoning_config are no change where that says something
                 local idle = (f.id == "extended_thinking" or f.id == "thinking_budget") and shipped.reasoning_config ~= nil
+                    -- (nor was a Never, where the action ships as Automatic: they were one value then)
+                    or shipped.enable_web_search == ActionFields.WEB_AUTOMATIC and state.enable_web_search == false
                 TestRunner:assertEqual(table.concat(diff(idle and {} or want or {}, got or {}), "; "), "", where)
                 tried = tried + 1
             end
@@ -391,6 +395,10 @@ TestRunner:test("the clean-up: an action runs as before, whatever is stored on i
                 if before.reasoning_config ~= nil then
                     for _k, old in ipairs({ "extended_thinking", "thinking_budget" }) do before[old], now[old] = nil, nil end
                 end
+                -- (what a Never did in an action that ships as Automatic now, Automatic does)
+                if shipped.enable_web_search == ActionFields.WEB_AUTOMATIC and before.enable_web_search == false then
+                    before.enable_web_search = ActionFields.WEB_AUTOMATIC
+                end
                 TestRunner:assertEqual(table.concat(diff(before, now), "; "), "", shipped.id .. ": " .. fields[a].id .. " and " .. fields[b].id)
                 tried = tried + 1
             end
@@ -405,6 +413,18 @@ TestRunner:test("the clean-up: a prompt of the reader's, a key of no list and a 
     local left = ActionFields.tidy(edits, shipped)
     TestRunner:assertEqual(table.concat(diff(edits, left), "; "), "",
         "0.7 is what Recap shipped with before v0.20: nobody can tell it from a reader's own")
+end)
+
+TestRunner:test("web search: a Never over what ships as Automatic is a change of today's, and stays one (B1198)", function()
+    local shipped = Actions.getById("key_arguments")
+    TestRunner:assertEqual(shipped.enable_web_search, ActionFields.WEB_AUTOMATIC)
+    local state = ActionFields.read(shipped)
+    state.enable_web_search = false
+    local edits = ActionFields.edits(state, shipped)
+    TestRunner:assertEqual(table.concat(diff({ enable_web_search = false }, edits), "; "), "")
+    TestRunner:assertEqual(asLoaded(shipped, edits).enable_web_search, false)
+    state.enable_web_search = ActionFields.WEB_AUTOMATIC
+    TestRunner:assertEqual(ActionFields.edits(state, shipped, edits), nil, "and back leaves nothing")
 end)
 
 -- ------------------------------------------------------------------ a built-in's prompt, written anew
@@ -655,7 +675,10 @@ TestRunner:test("a copy of any built-in has its settings, and nothing that belon
     for _idx, shipped in ipairs(builtins()) do
         local record = ActionFields.copy(shipped)
         for k in pairs(record) do TestRunner:assertTrue(known[k], shipped.id .. ": the copy's " .. k .. " is a field of the list") end
-        TestRunner:assertEqual(table.concat(diff(ActionFields.read(shipped), ActionFields.read(record)), "; "), "",
+        local want = ActionFields.read(shipped)
+        -- (a copy is no paper's action: Automatic is left to it for the runs without the text its popup offers)
+        if want.enable_web_search == ActionFields.WEB_AUTOMATIC and not want.source_selection then want.enable_web_search = false end
+        TestRunner:assertEqual(table.concat(diff(want, ActionFields.read(record)), "; "), "",
             shipped.id .. ": an editor opens the copy with the same values")
         TestRunner:assertEqual(type(record.prompt), "string", shipped.id .. ": the prompt as a text")
     end

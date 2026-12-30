@@ -16217,7 +16217,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
   local rv_opts = run_variant and { run_variant = run_variant } or nil
   local picks_source = require("koassistant.prompts.action_service").picksSource(action)
   if run_variant and run_label and (action.use_response_caching or picks_source) then
-    UIManager:show(Notification:new{ text = T(_("Runs once with %1"), run_label), timeout = 3 })
+    UIManager:show(Notification:new{ text = T(_("This run only: %1"), run_label), timeout = 3 })
   end
 
   -- Cache actions with source_selection: View/Sections/New popup (or direct to unified popup)
@@ -16677,7 +16677,7 @@ function AskGPT:executeFileBrowserAction(file, title, authors, book_props, actio
     local rv_opts = run_variant and { run_variant = run_variant } or nil
     if action.use_response_caching then
       if run_variant and run_label then
-        UIManager:show(Notification:new{ text = T(_("Runs once with %1"), run_label), timeout = 3 })
+        UIManager:show(Notification:new{ text = T(_("This run only: %1"), run_label), timeout = 3 })
       end
       local self_ref = self
       self:showCacheActionPopup(action, action_id, function(update_opts)

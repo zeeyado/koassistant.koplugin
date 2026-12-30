@@ -43,7 +43,9 @@ local ActionEditor = require("koassistant.ui.action_editor")
 local Actions = require("koassistant.prompts.actions")
 local ModelConstraints = require("koassistant.request.model_constraints")
 
-local YOURS = "Your setting (in grey)"
+-- A row that follows, with what that comes to now
+local function follows(now) return "Follow global (" .. now .. ") (in grey)" end
+local MODEL = "claude-sonnet-5-6"
 -- A row's value and its color
 local function says(w, row)
     local value, grey = w:value(row)
@@ -54,10 +56,10 @@ local function ofPage(spec, which, row, door)
 end
 
 TestRunner:test("the model row names the speed an action runs on, a model or a provider of its own", function()
-    TestRunner:assertEqual(ofPage({}, "translate", "model"), "The fast one of your provider", "Translate runs on the fast model")
-    TestRunner:assertEqual(ofPage({}, "connect", "model"), YOURS, "an action without a speed follows")
+    TestRunner:assertEqual(ofPage({}, "translate", "model"), "Fast (claude-haiku-5-5)", "Translate runs on the fast model, and says which that is")
+    TestRunner:assertEqual(ofPage({}, "connect", "model"), follows(MODEL), "an action without a speed follows")
     -- with the speeds switched off (Settings: use_action_tiers) the hint is not live
-    TestRunner:assertEqual(ofPage({ features = { use_action_tiers = false } }, "translate", "model"), YOURS,
+    TestRunner:assertEqual(ofPage({ features = { use_action_tiers = false } }, "translate", "model"), follows(MODEL),
         "speeds off: the reader's own model")
     local own = { custom = {
         { text = "Pinned Model", context = "highlight", prompt = "x {highlighted_text}",
@@ -71,19 +73,20 @@ TestRunner:test("the model row names the speed an action runs on, a model or a p
             model = "claude-sonnet-5-5", enabled = true },
     } }
     TestRunner:assertEqual(ofPage(own, "Pinned Model", "model"), "claude-sonnet-5-5")
-    TestRunner:assertEqual(ofPage(own, "Pinned Provider", "model"), "<anthropic>: its default model")
-    TestRunner:assertEqual(ofPage(own, "Pinned Speed", "model"), "<anthropic>: Fast")
-    TestRunner:assertEqual(ofPage(own, "Model Alone", "model"), YOURS)
+    TestRunner:assertEqual(ofPage(own, "Pinned Provider", "model"), "<anthropic>: default model (claude-sonnet-5-6)")
+    TestRunner:assertEqual(ofPage(own, "Pinned Speed", "model"), "<anthropic>: Fast (claude-haiku-5-5)")
+    TestRunner:assertEqual(ofPage(own, "Model Alone", "model"), follows(MODEL))
 end)
 
-TestRunner:test("web search: left open, it follows; the picker says whom, in the order a request asks them", function()
-    TestRunner:assertEqual(ofPage({}, "connect", "web"), YOURS)
+TestRunner:test("web search: left open, it follows, and says what that is now; the picker says whom", function()
+    TestRunner:assertEqual(ofPage({}, "connect", "web"), follows("Off"))
+    TestRunner:assertEqual(ofPage({ features = { enable_web_search = true } }, "connect", "web"), follows("On"))
     TestRunner:assertEqual(ofPage({}, "fact_check", "web"), "Always")
     TestRunner:assertEqual(ofPage({}, "explain", "web"), "Never")
     local w = Walk.new(ui, {}):open("connect")
     w:act("row:web")
     TestRunner:assertEqual(w:top().title, "Web search for Connect\n"
-        .. "Your setting: the button in the window, then this book's, then the one for all books.")
+        .. "Follow global: your setting for all books, unless this book or the window's Web button says otherwise.")
 end)
 
 TestRunner:test("the domain: none, one of its own by its name, or the reader's", function()
@@ -91,7 +94,8 @@ TestRunner:test("the domain: none, one of its own by its name, or the reader's",
         { text = "Own Domain", context = "highlight", prompt = "x {highlighted_text}", domain = "synthesis", enabled = true },
         { text = "Lost Domain", context = "highlight", prompt = "x {highlighted_text}", domain = "no_such", enabled = true },
     } }
-    TestRunner:assertEqual(ofPage({}, "explain", "domain"), YOURS)
+    TestRunner:assertEqual(ofPage({}, "explain", "domain"), follows("None"))
+    TestRunner:assertEqual(ofPage({ features = { selected_domain = "synthesis" } }, "explain", "domain"), follows("Synthesis"))
     TestRunner:assertEqual(ofPage({}, "fact_check", "domain"), "None", "an action that takes no domain")
     TestRunner:assertEqual(ofPage(own, "Own Domain", "domain"), "Synthesis")
     TestRunner:assertEqual(ofPage(own, "Lost Domain", "domain"), "no_such (no longer there)")
@@ -107,7 +111,7 @@ TestRunner:test("reasoning: one level for every provider by its name, a table th
     TestRunner:assertEqual(shown({ default = { effort = "high" } }), "High")
     TestRunner:assertEqual(shown({ anthropic = { effort = "high" }, default = "off" }), "By provider")
     TestRunner:assertEqual(shown({ anthropic = { effort = "high" } }), "By provider")
-    TestRunner:assertEqual(ActionEditor.reasoningText({}), "Your setting")
+    TestRunner:assertEqual(ActionEditor.reasoningText({}), "Follow global")
     -- the row agrees with the request for every one of these
     for _idx, case in ipairs({
         { { default = "off" }, "off" }, { { default = false }, "off" }, { "off", "off" },
@@ -118,7 +122,7 @@ TestRunner:test("reasoning: one level for every provider by its name, a table th
     end
     -- and on the page itself
     TestRunner:assertEqual(ofPage({}, "suggest_from_library", "reasoning"), "Off")
-    TestRunner:assertEqual(ofPage({}, "connect", "reasoning"), YOURS)
+    TestRunner:assertTrue(ofPage({}, "connect", "reasoning"):find("^Follow global %(.+%) %(in grey%)$") ~= nil, "with what the model does now")
 end)
 
 TestRunner:test("an action's own cap on the answer's length has a row; an action without one has none", function()
@@ -136,21 +140,35 @@ TestRunner:test("a temperature shows only where the reader gave one: the shipped
     TestRunner:assertEqual(ofPage({ overrides = { ["highlight:translate"] = { temperature = 0.9 } } }, "translate", "temperature"), "0.9")
     TestRunner:assertEqual(ofPage({ custom = { { text = "Warm", context = "highlight", prompt = "x {highlighted_text}",
         api_params = { temperature = 1.1 }, enabled = true } } }, "Warm", "temperature"), "1.1")
+    -- (a built-in that goes by the reader's setting in place of its own: its page says so)
+    TestRunner:assertEqual(ofPage({ overrides = { ["highlight:translate"] = { temperature = false } } }, "translate", "temperature"),
+        "Follow global (0.7) (in grey)")
 end)
 
-TestRunner:test("the prompt: as shipped for a built-in, its own first words for one of the reader's, whose settings make it", function()
-    TestRunner:assertEqual(ofPage({}, "explain", "prompt"), "As shipped")
+TestRunner:test("a built-in's temperature: the reader's setting and its own default are two ways back", function()
+    local w = Walk.new(ui, { overrides = { ["highlight:translate"] = { temperature = 0.9 } } }):open("translate")
+    local function stored() return ((w:stored()[2] or {})["highlight:translate"] or {}).temperature end
+    w:go("row:temperature", "spin:extra")
+    TestRunner:assertEqual(stored(), false, "Follow global: stored as nothing of its own")
+    TestRunner:assertTrue(w:row("temperature") ~= nil, "and the row stays, so that it can be taken back")
+    w:go("row:temperature", "spin:option")
+    TestRunner:assertEqual(stored(), nil, "Reset to Default: no edit left")
+    TestRunner:assertTrue(w:row("temperature") == nil, "and no row")
+end)
+
+TestRunner:test("the prompt: the default for a built-in, its own first words for one of the reader's, whose settings make it", function()
+    TestRunner:assertEqual(ofPage({}, "explain", "prompt"), "Default")
     TestRunner:assertEqual(ofPage({ custom = { { text = "Mine", context = "highlight", prompt = "Say\n\nwhat {highlighted_text}  is.",
         enabled = true } } }, "Mine", "prompt"), "Say what {highlighted_text} is.")
-    TestRunner:assertEqual(ofPage({}, "xray", "prompt"), "as your X-Ray settings say (in grey)")
-    TestRunner:assertEqual(ofPage({}, "image_gen", "prompt"), "as your image settings say (in grey)")
-    -- a built-in's text is written in a box, and the shipped one stays a tap away
+    TestRunner:assertEqual(ofPage({}, "xray", "prompt"), "Follow X-Ray Settings (in grey)")
+    TestRunner:assertEqual(ofPage({}, "image_gen", "prompt"), "Follow Image Settings (in grey)")
+    -- a built-in's text is written in a box, and the default one stays a tap away
     local w = Walk.new(ui, {})
     w:open("explain", "hold"):act("row:prompt")
     TestRunner:assertEqual(w:top().title, "Explain: prompt")
     TestRunner:assertEqual(w:top():getInputText(), require("koassistant.prompts.templates").get("explain"), "the template's text, not its name")
-    w:act("tap:As shipped")
-    TestRunner:assertEqual(w:top().title, "Explain: the prompt as shipped")
+    w:act("tap:Default Prompt")
+    TestRunner:assertEqual(w:top().title, "Explain: default prompt")
     -- the window behind the row says what the text is, for one that is put together
     local function window(which)
         w:reset()

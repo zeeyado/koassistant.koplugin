@@ -395,8 +395,10 @@ end
 -- Translate and Dictionary too). `other_panel` = a tap swaps the panel for the
 -- other one: Quick Settings' door to Quick Actions, and the one back. `follows`
 -- = a group that keeps in step with a folder or a collection. `koreader` = one
--- of KOReader's own functions among ours, on a panel. (The emojis of
--- arrows are all black boxes, and its ℹ is a small letter with no picture.)
+-- of KOReader's own functions among ours, on a panel. `edited` = a value the
+-- reader changed, KOReader's own pencil before an edited field of its Book
+-- information: a sign of its own, whatever the emojis' switches say. (The emojis
+-- of arrows are all black boxes, and its ℹ is a small letter with no picture.)
 Constants.SIGNS = {
     translate = "\u{ECC9}",
     bypass = "\u{EDD0}",
@@ -406,6 +408,7 @@ Constants.SIGNS = {
     koreader = "\u{F10A}",
     restore_point = "\u{E76E}",
     info = "\u{E9FC}",
+    edited = "\u{F040}",
 }
 -- An icon of that font stands in a narrower cell than an emoji (0.946 of the
 -- letter size against 1.270), each in the middle of its own. With a thin space

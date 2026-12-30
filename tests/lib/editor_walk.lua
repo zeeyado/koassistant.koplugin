@@ -19,7 +19,7 @@ own, so a path never sees what an earlier one picked.
 A step ("act") is `row:<id>`, `menu` (the page's ☰), `close` (its X, and Back),
 `tap:<button>`, `hold:<button>`, `outside` (a tap beside a dialog),
 `type:<text>` (into an input dialog), or for KOReader's number picker
-`spin:<value>`, `spin:extra` and `spin:cancel`.
+`spin:<value>`, `spin:extra`, `spin:option` and `spin:cancel`.
 ]]
 
 local Walk = {}
@@ -430,6 +430,8 @@ function Walk:act(step)
         -- closes, and with it its close_callback
         if what == "extra" then
             w.extra_callback()
+        elseif what == "option" then
+            w.option_callback()
         elseif what ~= "cancel" then
             w.value = tonumber(what)
             w.callback(w)
@@ -528,6 +530,7 @@ local function stepsOf(w)
     elseif w._widget == "ui/widget/spinwidget" then
         out = { "spin:" .. tostring(w.value_table and w.value_table[4] or w.value_min or 1), "spin:cancel" }
         if w.extra_callback then out[#out + 1] = "spin:extra" end
+        if w.option_callback then out[#out + 1] = "spin:option" end
         return out
     end
     local holds = 0

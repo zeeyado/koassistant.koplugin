@@ -48,7 +48,7 @@ With **Show KOAssistant Buttons** on (the default), KOAssistant adds its diction
 - Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tick **Dictionary window** under **In menus**.
 - **☰ → New Action…** in that list makes an action of your own that is in the window at once ([Custom dictionary actions](#custom-dictionary-actions)).
 - The manager only adds, removes and orders. The action the bypass runs is chosen separately, under **Settings → Dictionary → Dictionary Bypass** (Quick Define by default).
-- **Long-press** a KOAssistant button in the window for what it does, to run it once another way (another model, no reasoning, with your domain), for its settings, and to move it or take it off (**Move**, **Remove from Window**). The window stays open and shows a changed row of buttons at the next lookup. See [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
+- **Long-press** a KOAssistant button in the window for what it does, to run it once another way (another model, without reasoning, with your domain or Web Search), for its settings, and to move it or take it off (**Move**, **Remove from Window**). The window stays open and shows a changed row of buttons at the next lookup. See [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
 - A button that could be taken for one of KOReader's own carries a "(KOA)" mark that tells them apart: **Dictionary (KOA)**, and **Chat (KOA)**, which stands among KOReader's own buttons. **Settings → Menus & Buttons → Dictionary Window → (KOA) Mark** keeps it only on those (as shipped), on every button, or on none (from the next lookup).
 - The AI actions are left off Wikipedia result windows; **Chat (KOA)** is the one KOAssistant button there.
 

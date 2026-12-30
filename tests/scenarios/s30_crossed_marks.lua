@@ -281,7 +281,7 @@ S.settle()
 says("Quick Actions with the book's text on Never: what needs it is refused, and says so", {
     ["X-Ray"] = X.book_text, ["Document Summary"] = X.book_text,
     -- (the source popup opens with AI knowledge picked, and such a run follows the web search setting)
-    ["Key Arguments"] = MARKS.web, ["Extract Key Insights"] = MARKS.web, ["About"] = MARKS.web })
+    ["Key Arguments"] = MARKS.web, ["Extract Key Insights"] = MARKS.web })
 S.shot("quick_actions_text_never")
 S.closeAll()
 

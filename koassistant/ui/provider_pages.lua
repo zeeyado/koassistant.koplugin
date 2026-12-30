@@ -134,7 +134,7 @@ function ProviderPages.modelRows(self, provider)
     local model = ModelLists.getModelForTier(provider, tier, false)
     if model then tiers[model] = tiers[model] and tiers[model] .. "/" .. tier or tier end
   end
-  local default, picked = self:getEffectiveDefaultModel(provider), self:getUserDefaultModel(provider)
+  local default = self:getEffectiveDefaultModel(provider)
   local shipped
   if own then
     shipped = own.default_model
@@ -147,9 +147,9 @@ function ProviderPages.modelRows(self, provider)
     if tiers[model] then text = text .. " · " .. tiers[model] end
     if installed and not installed[model] then text = text .. " " .. _("(not installed)") end
     if model == default then
-      text = text .. " " .. (picked and picked ~= shipped and _("(your default)") or _("(default)"))
+      text = text .. " " .. _("(default)")
     elseif model == shipped then
-      text = text .. " " .. _("(system default)")
+      text = text .. " " .. _("(original default)")
     end
     row.text = text
   end

@@ -1490,7 +1490,7 @@ local SettingsSchema = {
                             end,
                             callback = "showXrayEntryButtons",
                             keep_menu_open = true,
-                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. As shipped: Connections, Mentions, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also in the gear menu of an entry's page."),
+                            help_text = _("The buttons on an X-Ray entry's page: tick the ones you want on the page and move them into your order. Default: Connections, Mentions, History and Chat about this. What is not ticked stays under More… on the page. A button with nothing for an entry is greyed out there. One setup for all books. Also in the gear menu of an entry's page."),
                         },
                         {
                             id = "xray_entry_connections",
@@ -2644,7 +2644,7 @@ local SettingsSchema = {
                         return T(_("Preset: %1"), require("koassistant.ui.data_access").presetLabel(
                             require("koassistant.request.privacy_gates").presetOf(f)))
                     end,
-                    help_text = _("One tap sets every kind of data below for all books. Default (Ask) puts every value back to the one it ships with: Ask, with reading position and the text around what you tap sent, and Allow for trusted providers. Allow everything sends every kind without a question, book text included (it raises token costs). Block everything sets every kind to Never: only your question, the selected text and the book information go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Allow everything and Block everything leave the trusted providers' own values alone, and every preset keeps the books' own values and Book information. The row names the preset your values match, or Custom."),
+                    help_text = _("One tap sets every kind of data below for all books. Default (Ask) puts every value back to its default: Ask, with reading position and the text around what you tap sent, and Allow for trusted providers. Allow everything sends every kind without a question, book text included (it raises token costs). Block everything sets every kind to Never: only your question, the selected text and the book information go (and the behavior, domain and Background texts, which no preset touches); reading position goes off too, so spoiler protection no longer knows where you are. Allow everything and Block everything leave the trusted providers' own values alone, and every preset keeps the books' own values and Book information. The row names the preset your values match, or Custom."),
                     callback = "showPrivacyPresetPicker",
                     keep_menu_open = true,
                 },
@@ -3124,7 +3124,7 @@ local SettingsSchema = {
                     end,
                     callback = "showChatWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. Default: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "result_window_buttons",
@@ -3136,7 +3136,7 @@ local SettingsSchema = {
                     end,
                     callback = "showArtifactWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. Default: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "translate_window_buttons",
@@ -3148,7 +3148,7 @@ local SettingsSchema = {
                     end,
                     callback = "showTranslateWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. Default: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
                 },
                 {
                     -- A generated image on the whole screen (B881)
@@ -3161,7 +3161,7 @@ local SettingsSchema = {
                     end,
                     callback = "showImageWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a generated image on the whole screen: tick the ones you want on the row and move them into your order. As shipped: Change… (say what should be different in the picture), Regenerate… (its prompt drawn again, with the settings you pick), Original size, Rotate, Info (who drew it, and its prompt), Versions… (the other pictures of the same passage), Delete, the arrows to the picture before it and the next one, and Close. What is not ticked, or does not fit on the row, is under More… there. A tap in the middle of the picture takes the title and the buttons away, and another brings them back."),
+                    help_text = _("The buttons under a generated image on the whole screen: tick the ones you want on the row and move them into your order. Default: Change… (say what should be different in the picture), Regenerate… (its prompt drawn again, with the settings you pick), Original size, Rotate, Info (who drew it, and its prompt), Versions… (the other pictures of the same passage), Delete, the arrows to the picture before it and the next one, and Close. What is not ticked, or does not fit on the row, is under More… there. A tap in the middle of the picture takes the title and the buttons away, and another brings them back."),
                 },
                 {
                     -- The row under an entry of KOReader's dictionary in the
@@ -3172,7 +3172,7 @@ local SettingsSchema = {
                     text_func = dictPopupButtonsText,
                     callback = "showDictPopupButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup (Buttons in the Popup: off by default, and also switched at the foot of this list). Tick the ones you want on the row and move them into your order. As shipped: Wikipedia, Search, Translate, your AI action and More…. The AI action is the one of Dictionary Bypass: tap it to run it, hold it for your other actions for a word. What is not ticked, or does not fit on the row, is under More… in the popup: Highlight, Copy, +Vocab, another word, a chat about the definition, KOReader's own window. This list is also in the menu of the popup's + (a long press), and a long press on More… opens it."),
+                    help_text = _("The buttons under KOReader's dictionary in the Minimal Popup (Buttons in the Popup: off by default, and also switched at the foot of this list). Tick the ones you want on the row and move them into your order. Default: Wikipedia, Search, Translate, your AI action and More…. The AI action is the one of Dictionary Bypass: tap it to run it, hold it for your other actions for a word. What is not ticked, or does not fit on the row, is under More… in the popup: Highlight, Copy, +Vocab, another word, a chat about the definition, KOReader's own window. This list is also in the menu of the popup's + (a long press), and a long press on More… opens it."),
                 },
                 {
                     id = "window_button_rows",

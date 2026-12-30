@@ -207,7 +207,7 @@ end
 local SEND = { id = "send", accept_quick_answer = true }
 
 --- A long press on Send (input window, Reply box, a saved result's chat box): the model
---- spots, No reasoning and More models…; the pick applies to this message and the rest of
+--- spots, Without reasoning and More models…; the pick applies to this message and the rest of
 --- the chat (run_options_plan.md step 3). Quick and web stay on their chips.
 --- @param opts table { run = function(variant, label)|nil (nil: nothing typed that could go),
 ---   base = {provider, model}|nil (the chat's model, for a reply), session = { quick }|nil
@@ -300,8 +300,8 @@ function ActionHold.chipFacts(action, features, picture)
     state.domain = (action.skip_domain or action.domain) and "never" or "follows"
     if action.domain and not action.skip_domain then facts.own_domain = action.domain end
     if action.enable_web_search == true then state.web = "always"
-    elseif action.enable_web_search == false then state.web = "never"
-    else state.web = "follows" end
+    elseif action.enable_web_search == nil then state.web = "follows"
+    else state.web = "never" end
     local context = action.original_context or action.context
     -- (the action's half of "does this run search" and of "does it take
     -- Quick": one function each, the marks' too)
@@ -347,7 +347,8 @@ end
 --- of it, as it does while nothing of the kind is on (B762, B849). Its page says what it
 --- takes at all. Spoiler Protection and the text around a selection are never named: an
 --- action that leaves one of those out has its own handling of it.
---- @param st table RunOptions.stateFor's: what is on (`standing`)
+--- @param st table RunOptions.stateFor's: what is on (`standing`), the domain's name, and
+---   whether this run keeps off the web (an Automatic does not for each)
 --- @param opts table|nil ActionHold.show's (surface, picture)
 function ActionHold.leavesOut(action, features, st, opts)
     opts = opts or {}
@@ -355,14 +356,14 @@ function ActionHold.leavesOut(action, features, st, opts)
     if action.local_handler or action.menu_button or st.engine.current == "machine" then return nil end
     local never, on, names = {}, st.standing, {}
     for _idx, id in ipairs(ActionHold.chipFacts(action, features, opts.picture).never) do never[id] = true end
-    if never.domain and on.domain and on.domain ~= action.domain then names[#names + 1] = _("your domain") end
-    if never.web and on.web then names[#names + 1] = _("Web Search") end
+    if never.domain and on.domain and on.domain ~= action.domain then names[#names + 1] = T(_("Domain (%1)"), st.domain.name) end
+    if st.web.never and on.web then names[#names + 1] = _("Web Search") end
     if never.quick and on.quick then names[#names + 1] = _("Quick Answer") end
     -- (what is staged goes with a run from the window it is staged in alone)
     if never.attach and opts.surface == "input" and require("koassistant.request.attachments").count() > 0 then
         names[#names + 1] = _("what you attached")
     end
-    return #names > 0 and T(_("Leaves out: %1."), table.concat(names, ", ")) or nil
+    return #names > 0 and T(_("Does not use: %1"), table.concat(names, ", ")) or nil
 end
 
 --- An action's own page, over whatever is on the screen.
@@ -436,7 +437,7 @@ function ActionHold.show(plugin, action, opts)
     local KeptSource = require("koassistant.ui.kept_source")
     -- What a tap would run with, read once for each drawing, and what a tap takes of the
     -- book where the reader keeps that (B202)
-    local st, source
+    local st, source, runs_once
     local GestureTargets = require("koassistant.ui.gesture_targets")
     return require("koassistant.ui.hold_window").show{
         plugin = plugin, name = action.text or action.id,
@@ -465,6 +466,7 @@ function ActionHold.show(plugin, action, opts)
                 end
                 rows = pairedRows(buttons)
             end
+            runs_once = #rows > 0
             -- Where a tap opens the book's X-Ray itself (as shipped: Settings, X-Ray,
             -- X-Ray Button Opens), its popup stays one long press away
             if opts.run and action.cache_as_xray and plugin:_xrayTapOpens() then
@@ -478,6 +480,7 @@ function ActionHold.show(plugin, action, opts)
             end
             return rows
         end,
+        heading = function() return runs_once and _("Run once:") or nil end,
         own = function(win)
             local rows = {}
             if source then

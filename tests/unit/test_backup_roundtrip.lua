@@ -599,12 +599,13 @@ TestRunner:test("its settings are brought up to this version first, since this d
     -- Reasoning taken off Quick Settings and Web Search first, in the lists panels had before (B501); an own action in the
     -- small dictionary window, and a built-in moved out of it (B687); the shipped values an old Save kept (B571)
     settings({ qs_show_extended_thinking = false }, { qs_items_order = { "web_search", "extended_thinking", "provider", "model" },
-        custom_actions = { { text = "Word", prompt = "a", context = "highlight", id = "ui_7", compact_view = true } },
+        custom_actions = { { text = "Word", prompt = "a", context = "highlight", id = "ui_7", compact_view = true, skip_domain = true } },
         builtin_action_overrides = { ["highlight:quick_define"] = { compact_view = false }, ["book:recap"] = { temperature = 1.1 },
             ["highlight:translate"] = { behavior_variant = "translator_direct", reasoning_config = "off", temperature = 0.3 },
             ["book:an_action_that_is_gone"] = { temperature = 1 } } })
     local path = backup(manager)
     settings({ _panels_migrated = true, _dictionary_action_migrated = true, _builtin_edits_tidied = true,
+        _background_note_migrated = true, _highlight_menu_order_migrated = true,
         panels = { { id = "quick_settings", tiles = { "domain" } }, { id = "quick_actions", tiles = { "general_chat" }, left = true } } })
     local result = good(restore(manager, path, ALL, true))
     local panels = byId(features().panels)
@@ -615,6 +616,7 @@ TestRunner:test("its settings are brought up to this version first, since this d
     TestRunner:assertEqual(features()._panels_migrated, true)
     local held = tableIn(SETTINGS)
     TestRunner:assertTrue(held.custom_actions[1].dictionary_action == true)
+    TestRunner:assertEqual(held.custom_actions[1].skip_background, true, "no domain meant no Background note there (B1181)")
     TestRunner:assertEqual(held.builtin_action_overrides["highlight:quick_define"].dictionary_action, false)
     TestRunner:assertEqual(held.builtin_action_overrides["highlight:translate"], nil, "Translate is as it ships")
     TestRunner:assertEqual(held.builtin_action_overrides["book:recap"].temperature, 1.1)

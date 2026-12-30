@@ -409,7 +409,7 @@ TestRunner:test("the button's name, what it is for, what a tap on it does, its d
         .. " / All Settings… + Close")
     -- a tap on Domain opens the picker of the same setting: nothing is said of this chat alone
     rows, title = look("domain")
-    TestRunner:assertEqual(title, "Domain\nThe field the AI answers from.")
+    TestRunner:assertEqual(title, "Domain\nThe field of knowledge the AI answers from, such as history or medicine.")
     TestRunner:assertEqual(rows:find("^%[For this book%] %+ Global / Domain: Follow global %(None%) ▾ / Type: ") ~= nil, true, rows)
     -- a button that Quick has changed: why, in the place of what a tap does
     rows, title = look("web", { note = "Quick keeps it off.", fixed = true })

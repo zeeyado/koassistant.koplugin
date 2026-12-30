@@ -384,6 +384,22 @@ TestRunner:test("a reader who arranged nothing has nothing arranged after the mo
     TestRunner:assertEqual(tiles(features, QS), line(PanelStore.shipped(QS)), "today's shorter Quick Settings is the first one")
     TestRunner:assertTrue(PanelStore.holds(features, QA, "book_last_chat") and not PanelStore.holds(features, QA, "continue_last_chat"),
         "and Quick Actions has the open book's last chat")
+    TestRunner:assertTrue(not PanelStore.holds(features, QA, "action:book_info"), "and About no more")
+end)
+
+TestRunner:test("About (B1199): off the panel as it ships, and where it was on one that a reader has arranged", function()
+    -- the rest of the panel put in another order, its actions left as they shipped
+    local features = moved({ features = { qa_show_notebook = false } })
+    TestRunner:assertEqual(PanelStore.isArranged(features, QA), true)
+    TestRunner:assertTrue(tiles(features, QA):find("^action:xray action:recap action:book_info action:summarize_full_document ") ~= nil,
+        tiles(features, QA))
+    -- the actions put in another order, or one of them taken off
+    features = moved({ quick_actions_list = { "book_info", "xray", "recap" }, _dismissed_quick_actions = { "summarize_full_document",
+        "main_points", "analyze_highlights", "extract_insights", "key_arguments", "discussion_questions", "quiz", "suggest_from_library" } })
+    TestRunner:assertTrue(tiles(features, QA):find("^action:book_info action:xray action:recap ") ~= nil, tiles(features, QA))
+    -- taken off by the reader it stays off
+    features = moved({ _dismissed_quick_actions = { "book_info" }, features = { qa_show_notebook = false } })
+    TestRunner:assertTrue(not PanelStore.holds(features, QA, "action:book_info"), tiles(features, QA))
 end)
 
 TestRunner:test("Quick Settings: the reader's order, without what they had hidden; what is missing in it comes beside its neighbour", function()

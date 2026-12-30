@@ -77,7 +77,7 @@ TestRunner:test("an action: its name, one sentence, what runs it once another wa
         })
         local window = ui:top()
         same(window.title:match("^[^\n]*"), "Explain")
-        same(window.text, Actions.getById("explain").about, "one sentence and nothing else, while nothing it leaves out is on")
+        same(window.text, Actions.getById("explain").about .. "\nRun once:", "one sentence and what the buttons under it are: nothing it does not use is on")
         same(rows(), "One way + Another / More models… / == / Move + Remove from Menu / Edit… + Close")
         ui:tap("Another")
         same(#ui.stack, 0, "the window goes first")
@@ -90,6 +90,7 @@ TestRunner:test("a menu that runs nothing from here has no run buttons; no menu,
     local explain = plugin.action_service:getAction("highlight", "explain")
     ActionHold.show(plugin, explain, { surface = "highlight" })
     same(rows(), "Move + Remove from Menu / Edit… + Close")
+    same(ui:top().text, explain.about, "and no heading for them")
     ActionHold.show(plugin, explain, {})
     same(rows(), "Edit… + Close")
     ActionHold.show(nil, explain, { surface = "highlight" })
@@ -192,18 +193,22 @@ end)
 
 TestRunner:test("what the reader has on and this action does not take, in one line; nothing while it is off", function()
     local own = { id = "mine", context = "highlight", prompt = "Tell me about {highlighted_text}" }
-    local state = { engine = {}, standing = { domain = "philosophy", web = true, quick = true } }
-    local function line(action, opts, st) return ActionHold.leavesOut(action, {}, st or state, opts) end
-    same(line(Actions.getById("explain")), "Leaves out: Web Search.", "it takes the domain and Quick Answer")
-    same(line(Actions.getById("translate")), "Leaves out: your domain, Web Search, Quick Answer.")
-    same(line(own), "Leaves out: Quick Answer.")
+    local state = { engine = {}, standing = { domain = "philosophy", web = true, quick = true }, domain = { name = "Philosophy" } }
+    local function line(action, opts, st)
+        st = st or state
+        st.web = { never = require("koassistant.prompts.action_service").webRule(action) == "never" }
+        return ActionHold.leavesOut(action, {}, st, opts)
+    end
+    same(line(Actions.getById("explain")), "Does not use: Web Search", "it takes the domain and Quick Answer")
+    same(line(Actions.getById("translate")), "Does not use: Domain (Philosophy), Web Search, Quick Answer")
+    same(line(own), "Does not use: Quick Answer")
     same(line(Actions.getById("translate"), nil, { engine = {}, standing = {} }), nil, "none of it is on")
     same(line(Actions.getById("translate"), nil, { engine = { current = "machine" }, standing = state.standing }), nil,
         "Google translates with none of them")
     own.domain = "philosophy"
-    same(line(own), "Leaves out: Quick Answer.", "its own domain is the one that is on")
+    same(line(own), "Does not use: Quick Answer", "its own domain is the one that is on")
     own.domain = "history"
-    same(line(own), "Leaves out: your domain, Quick Answer.")
+    same(line(own), "Does not use: Domain (Philosophy), Quick Answer")
     same(line({ id = "xray_lookup", local_handler = "xray_lookup" }), nil, "no request")
     same(line({ id = "add_to_notebook", menu_button = true }), nil)
 end)
@@ -211,31 +216,31 @@ end)
 TestRunner:test("what is attached goes with a run from the window it was attached in: named there alone", function()
     local count = Attachments.count
     local ok, err = pcall(function()
-        local state = { engine = {}, standing = {} }
+        local state = { engine = {}, standing = {}, web = {} }
         local xray = Actions.getById("xray")
         TestRunner:assertTrue(Attachments.skippedBy(xray) and true, "it takes no attachments")
         Attachments.count = function() return 0 end
         same(ActionHold.leavesOut(xray, {}, state, { surface = "input" }), nil)
         Attachments.count = function() return 2 end
-        same(ActionHold.leavesOut(xray, {}, state, { surface = "input" }), "Leaves out: what you attached.")
+        same(ActionHold.leavesOut(xray, {}, state, { surface = "input" }), "Does not use: what you attached")
         same(ActionHold.leavesOut(xray, {}, state, { surface = "highlight" }), nil)
     end)
     Attachments.count = count
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("the window says it under the sentence, and With your domain takes it in once", function()
+TestRunner:test("the window says it under the sentence, and With domain takes it in once", function()
     local plugin = world({ selected_domain = "synthesis" })
     local ran
     ActionHold.show(plugin, plugin.action_service:getAction("highlight", "translate"),
         { surface = "highlight", run = function(variant) ran = variant end })
-    same(ui:top().text, Actions.getById("translate").about .. "\nLeaves out: your domain.")
-    ui:tap("With your domain")
+    same(ui:top().text, Actions.getById("translate").about .. "\nDoes not use: Domain (Synthesis)\nRun once:")
+    ui:tap("With domain: Synthesis")
     same(ran.domain, true)
     -- (an action that takes it says nothing of it)
     ActionHold.show(plugin, plugin.action_service:getAction("highlight", "explain"), { surface = "highlight", run = function() end })
-    same(ui:top().text, Actions.getById("explain").about)
-    same(ui:has("With your domain"), false)
+    same(ui:top().text, Actions.getById("explain").about .. "\nRun once:")
+    same(ui:has("With domain: Synthesis"), false)
 end)
 
 -- Which of the toolbar's chips, and of the settings they stand for, an action follows
@@ -251,6 +256,9 @@ TestRunner:test("the facts behind it: what an action follows, always does and ne
     -- Search's button says: that button is in none of the lists for it)
     same(facts("explain_in_context"), "domain quick attach spoiler |  | web ctx")
     same(facts("analyze_in_context"), "domain attach spoiler |  | web quick ctx")
+    -- (an Automatic is a never here; which run is the exception: RunOptions.stateFor)
+    same(facts({ id = "auto", context = "book", prompt = "About {title}", enable_web_search = "automatic" }),
+        "domain attach spoiler |  | web tools quick")
     -- (a book action flagged for it has no source row for the search: never)
     same(facts({ id = "bk", context = "book", prompt = "About {title}", smart_retrieval = true }),
         "domain web attach spoiler |  | tools quick")

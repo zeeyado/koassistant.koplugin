@@ -56,14 +56,14 @@ local PROSE = { id = "explain", accept_quick_answer = true }
 -- ---------------------------------------------------------------- buttons
 TestRunner:test("book info: the half that changes the level in effect, only where it applies", function()
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = true, level = "basic" } }))
-    TestRunner:assertEqual(labels(b), "Quick answer | Without book information | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "With Quick Answer | Without book information | claude-haiku-4-5 | Without reasoning | With Web Search",
         "the level in effect names the book: offer Without")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = true, level = "none" } }))
-    TestRunner:assertEqual(labels(b), "Quick answer | With book information | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "With Quick Answer | With book information | claude-haiku-4-5 | Without reasoning | With Web Search",
         "None in effect (the book, all books or the Quick switch): offer With")
     TestRunner:assertEqual(b[2].variant.book_info, "on", "the variant")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ book_info = { applies = false } }))
-    TestRunner:assertEqual(labels(b), "Quick answer | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "With Quick Answer | claude-haiku-4-5 | Without reasoning | With Web Search",
         "a general action, or one that cannot run without the title: no button")
     b = RunOptions.buttons(RunOptions.DEFAULTS, { id = "summary", use_response_caching = true },
         state({ book_info = { applies = true, level = "basic" } }))
@@ -76,16 +76,16 @@ TestRunner:test("book info: the half that changes the level in effect, only wher
 end)
 
 
-TestRunner:test("With your domain: first of all, only where the action leaves it out, never for an artifact or Send", function()
-    local out = state({ domain = { applies = true } })
+TestRunner:test("With domain: first of all, only where the action leaves it out, never for an artifact or Send", function()
+    local out = state({ domain = { applies = true, name = "History" } })
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, out)
-    TestRunner:assertEqual(labels(b), "With your domain | Quick answer | claude-haiku-4-5 | No reasoning | With web search")
+    TestRunner:assertEqual(labels(b), "With domain: History | With Quick Answer | claude-haiku-4-5 | Without reasoning | With Web Search")
     TestRunner:assertEqual(b[1].variant.domain, true, "the variant")
     out.emoji = true
-    TestRunner:assertEqual(RunOptions.buttons(RunOptions.DEFAULTS, PROSE, out)[1].label, "\u{1F3DB}\u{FE0F} With your domain")
+    TestRunner:assertEqual(RunOptions.buttons(RunOptions.DEFAULTS, PROSE, out)[1].label, "\u{1F3DB}\u{FE0F} With domain: History")
     out.emoji = false
     TestRunner:assertEqual(labels(RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ domain = { applies = false } }))),
-        "Quick answer | claude-haiku-4-5 | No reasoning | With web search")
+        "With Quick Answer | claude-haiku-4-5 | Without reasoning | With Web Search")
     TestRunner:assertEqual(labels(RunOptions.buttons(RunOptions.DEFAULTS, { id = "summary", use_response_caching = true }, out)),
         "claude-haiku-4-5", "an artifact builder takes the model")
     for _idx, e in ipairs(RunOptions.list({}, { send = true })) do
@@ -95,7 +95,7 @@ end)
 
 TestRunner:test("defaults: a receptive prose action gets one button per pair", function()
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state())
-    TestRunner:assertEqual(labels(b), "Quick answer | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "With Quick Answer | claude-haiku-4-5 | Without reasoning | With Web Search",
         "labels")
     TestRunner:assertEqual(b[1].variant.quick, true, "quick on")
     TestRunner:assertEqual(b[3].variant.reasoning, "off", "reasoning off")
@@ -105,7 +105,7 @@ end)
 TestRunner:test("icons: the facet's own icon on every button when emoji icons are on", function()
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ emoji = true }))
     TestRunner:assertEqual(labels(b),
-        "\u{26A1} Quick answer | \u{1F916} claude-haiku-4-5 | \u{1F9E0} No reasoning | \u{1F310} With web search",
+        "\u{26A1} With Quick Answer | \u{1F916} claude-haiku-4-5 | \u{1F9E0} Without reasoning | \u{1F310} With Web Search",
         "labels")
 end)
 
@@ -123,7 +123,7 @@ TestRunner:test("each pair shows only the half that changes something; no reason
         web = { pinned = false, on = true, capable = true },
     })
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, st)
-    TestRunner:assertEqual(labels(b), "Without Quick | claude-haiku-4-5 | Without web search", "labels")
+    TestRunner:assertEqual(labels(b), "Without Quick Answer | claude-haiku-4-5 | Without Web Search", "labels")
     TestRunner:assertEqual(b[1].variant.quick, false, "quick off")
 end)
 
@@ -143,7 +143,7 @@ TestRunner:test("no reasoning button when the model cannot turn it off; no web w
         web = { pinned = false, on = false, capable = false },
     })
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, st)
-    TestRunner:assertEqual(labels(b), "Quick answer | claude-haiku-4-5", "labels")
+    TestRunner:assertEqual(labels(b), "With Quick Answer | claude-haiku-4-5", "labels")
 end)
 
 TestRunner:test("artifact actions take model buttons only", function()
@@ -172,7 +172,7 @@ TestRunner:test("Fast equal to what the action runs on, a missing tier, a keyles
         state({ base = { provider = "anthropic", model = "claude-haiku-4-5" } }))
     TestRunner:assertFalse(labels(b):find("claude-haiku", 1, true) ~= nil, "Fast equals the base")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ resolveTier = function() return nil end }))
-    TestRunner:assertEqual(labels(b), "Quick answer | No reasoning | With web search", "no fast placement")
+    TestRunner:assertEqual(labels(b), "With Quick Answer | Without reasoning | With Web Search", "no fast placement")
     b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({
         resolveTier = function(_p, tier) if tier == "fast" then return "groq", "llama-fast" end end,
         configured = function(p) return p ~= "groq" end,
@@ -191,7 +191,7 @@ TestRunner:test("recent picks fill the model spots ahead of Fast: at most three,
     }
     local st = state({ configured = function(p) return p ~= "groq" end })
     local b = RunOptions.buttons(RunOptions.list({ run_recent_models = recent }), PROSE, st)
-    TestRunner:assertEqual(labels(b), "Quick answer | gpt-6-luna | claude-haiku-4-5 | No reasoning | With web search",
+    TestRunner:assertEqual(labels(b), "With Quick Answer | gpt-6-luna | claude-haiku-4-5 | Without reasoning | With Web Search",
         "recents first, Fast deduped, base and keyless skipped")
     recent = {
         { provider = "openai", model = "a" }, { provider = "openai", model = "b" },
@@ -252,9 +252,9 @@ TestRunner:test("favorites fill the spots first, then recents, then Fast; each m
     TestRunner:assertEqual(labels(b), "gpt-6-sol | claude-haiku-4-5", "Fast fills the free spot")
 end)
 
-TestRunner:test("the Send list: models and No reasoning, no Quick or web", function()
+TestRunner:test("the Send list: models and Without reasoning, no Quick or web", function()
     local b = RunOptions.buttons(RunOptions.list({}, { send = true }), PROSE, state())
-    TestRunner:assertEqual(labels(b), "claude-haiku-4-5 | No reasoning", "send")
+    TestRunner:assertEqual(labels(b), "claude-haiku-4-5 | Without reasoning", "send")
 end)
 
 TestRunner:test("toggledFavorites adds at the end and removes; favoriteMark marks with a heart", function()
@@ -353,6 +353,41 @@ TestRunner:test("stateFor: a pinned action's base is its pin; the input dialog's
     TestRunner:assertTrue(st.web.on, "session web chip")
 end)
 
+TestRunner:test("stateFor: web search once, whatever an action does about it by itself; an Always takes no word (B1198)", function()
+    local function web(action, over, opts)
+        local features = { provider = "anthropic", model = "claude-sonnet-5" }
+        for k, v in pairs(over or {}) do features[k] = v end
+        local st = RunOptions.stateFor(fakePlugin(features), action, opts or { surface = "highlight" })
+        local names = {}
+        for _idx, b in ipairs(RunOptions.buttons({ { web = true }, { web = false } }, action, st)) do names[#names + 1] = b.label end
+        return (st.web.pinned and "always" or st.web.never and "never" or "follows") .. ": " .. table.concat(names, ", ")
+    end
+    local ON = { enable_web_search = true }
+    local function act(value) return { id = "x", context = "highlight", enable_web_search = value } end
+    TestRunner:assertEqual(web(act(nil)), "follows: With Web Search")
+    TestRunner:assertEqual(web(act(nil), ON), "follows: Without Web Search")
+    TestRunner:assertEqual(web(act(false)), "never: With Web Search")
+    TestRunner:assertEqual(web(act(false), ON), "never: With Web Search", "the setting is on and it does not search: once it may")
+    TestRunner:assertEqual(web(act("automatic"), ON), "never: With Web Search")
+    TestRunner:assertEqual(web(act(true)), "always: ")
+    TestRunner:assertEqual(web(act(true), ON), "always: ")
+    TestRunner:assertEqual(web(act(false), { provider = "ollama", model = "llama3.2" }), "never: ", "a model that cannot")
+    -- one that keeps its result is built as it says, and Google searches nothing
+    TestRunner:assertEqual(web({ id = "s", context = "book", use_response_caching = true, enable_web_search = false }), "never: ")
+    local translate = require("koassistant.prompts.actions").getById("translate")
+    TestRunner:assertEqual(web(translate), "never: With Web Search")
+    TestRunner:assertEqual(web(translate, { translate_engine = "machine" }), "never: ")
+    TestRunner:assertEqual(web({ id = "t", context = "highlight", passage_as_text = true, enable_web_search = false }), "never: ",
+        "the answer is the passage itself")
+    -- an Automatic from the source the reader keeps for it: without the book's text it follows
+    local source = { id = "explain_in_context", context = "highlight", enable_web_search = "automatic", use_book_text = true,
+        source_selection = true }
+    TestRunner:assertEqual(web(source, { enable_web_search = true, action_sources = { explain_in_context = "ai_knowledge" } }),
+        "follows: Without Web Search")
+    TestRunner:assertEqual(web(source, { enable_web_search = true, action_sources = { explain_in_context = "smart_retrieval" } }),
+        "never: With Web Search")
+end)
+
 TestRunner:test("stateFor: a chat's own model is the base for a reply's Send; tiers resolve on its provider", function()
     local plugin = fakePlugin({ provider = "anthropic", model = "claude-sonnet-5" })
     local st = RunOptions.stateFor(plugin, { id = "send", accept_quick_answer = true },
@@ -414,7 +449,7 @@ TestRunner:test("stateFor on something picked from a page: the model the reader 
         base = { provider = "anthropic", model = "claude-haiku-5-5" } }), "anthropic/claude-haiku-5-5")
 end)
 
--- "With your domain" (B1077): the domain in effect once, for an action that leaves it
+-- "With domain: …" (B1077): the domain in effect once, for an action that leaves it
 -- out or has another of its own; and what is on, whatever the action takes of it.
 local MINE = { id = "mine", name = "Mine", context = "The reader's field is law." }
 local function withDomain(over)
@@ -424,12 +459,14 @@ local function withDomain(over)
     return features
 end
 
-TestRunner:test("stateFor: With your domain for an action that leaves it out or has another", function()
+TestRunner:test("stateFor: With domain for an action that leaves it out or has another", function()
     local function applies(action, over, opts)
         return RunOptions.stateFor(fakePlugin(withDomain(over)), action, opts or { surface = "highlight" }).domain.applies
     end
     local LEFT_OUT = { id = "x", context = "highlight", skip_domain = true }
     TestRunner:assertTrue(applies(LEFT_OUT), "it leaves the domain out")
+    TestRunner:assertEqual(RunOptions.stateFor(fakePlugin(withDomain()), LEFT_OUT, { surface = "highlight" }).domain.name, "Mine",
+        "by its name, for the button and for what the action does not use")
     TestRunner:assertTrue(applies({ id = "x", context = "highlight", domain = "synthesis" }), "it has another of its own")
     TestRunner:assertFalse(applies({ id = "x", context = "highlight", domain = "mine" }), "its own is the reader's")
     TestRunner:assertFalse(applies({ id = "x", context = "highlight" }), "it takes it anyway")
@@ -666,7 +703,7 @@ local function domainOf(features, action)
         .. "return domain_context"))(action, { features = features }, { features = features }, nil)
 end
 
-TestRunner:test("With your domain: the reader's own goes out, whatever the action says of its domain", function()
+TestRunner:test("With domain: the reader's own goes out, whatever the action says of its domain", function()
     local LEFT_OUT = { id = "x", context = "highlight", skip_domain = true }
     local OWN = { id = "x", context = "highlight", domain = "synthesis" }
     local picked = withDomain({ _run_variant = { domain = true } })
@@ -690,7 +727,7 @@ TestRunner:test("With your domain: the reader's own goes out, whatever the actio
     TestRunner:assertTrue(system(withDomain(quick), TAKES):find(MINE.context, 1, true) ~= nil, "asked for: it is in")
 end)
 
-TestRunner:test("With your domain takes the book's Background along, as an action that takes the domain does", function()
+TestRunner:test("the book's Background goes by the action's own word, not by its domain; With domain brings the domain alone (B1181)", function()
     -- (the copy the builder has: a test before this one may have loaded another)
     local SafeDocSettings
     for i = 1, 60 do
@@ -710,12 +747,11 @@ TestRunner:test("With your domain takes the book's Background along, as an actio
         return (cfg.system.text or ""):find("trade routes", 1, true) ~= nil
     end
     local ok, err = pcall(function()
-        local LEFT_OUT = { id = "x", context = "book", skip_domain = true }
         TestRunner:assertTrue(has({ id = "x", context = "book" }), "an action that takes the domain")
-        TestRunner:assertFalse(has(LEFT_OUT), "one that leaves it out")
-        TestRunner:assertTrue(has(LEFT_OUT, { domain = true }), "asked for")
-        TestRunner:assertFalse(has({ id = "x", context = "book", skip_domain = true, skip_background = true }, { domain = true }),
-            "an action that never takes the note")
+        TestRunner:assertTrue(has({ id = "x", context = "book", skip_domain = true }), "and one that takes none")
+        local LEFT_OUT = { id = "x", context = "book", skip_domain = true, skip_background = true }
+        TestRunner:assertFalse(has(LEFT_OUT), "one that leaves the note out")
+        TestRunner:assertFalse(has(LEFT_OUT, { domain = true }), "the domain was asked for, not the note")
     end)
     SafeDocSettings.resolve = resolve
     if not ok then error(err, 0) end
@@ -821,7 +857,7 @@ TestRunner:test("webSearchPreview: the message's web flag is what the bake decid
         return cfg.provider == "perplexity"
     end
     local quick_action = { id = "explain", accept_quick_answer = true }
-    local plain = { id = "explain" }
+    local plain, never = { id = "explain" }, { id = "explain", enable_web_search = false }
     local cases = {
         { "a run option's web off beats the global on", plain, { _run_variant = { web = false }, enable_web_search = true }, false },
         { "a run option's web on", plain, { _run_variant = { web = true } }, true },
@@ -833,6 +869,14 @@ TestRunner:test("webSearchPreview: the message's web flag is what the bake decid
         { "the chat's toggle off beats the global on", plain, { _web_search_active = false, enable_web_search = true }, false },
         { "nothing set: the global default", plain, { enable_web_search = true }, true },
         { "nothing set, no global: off", plain, {}, false },
+        { "a Never holds over the setting and the window's button", never, { enable_web_search = true, _web_search_active = true }, false },
+        { "With Web Search takes it in for the one run", never, { _run_variant = { web = true } }, true },
+        { "and holds under Quick", { id = "x", accept_quick_answer = true, enable_web_search = false },
+            { _quick_answer_active = true, _run_variant = { web = true } }, true },
+        { "an Always is one, whatever was picked for the run", { id = "x", enable_web_search = true }, { _run_variant = { web = false } }, true },
+        { "Automatic is a never, but where the dispatch lifted it", { id = "x", enable_web_search = "automatic" }, { enable_web_search = true }, false },
+        { "a result that is kept is made as its action says", { id = "s", use_response_caching = true, enable_web_search = false },
+            { _run_variant = { web = true } }, false },
     }
     for _idx, c in ipairs(cases) do
         local label, action, features, want = c[1], c[2], c[3], c[4]

@@ -440,7 +440,7 @@ local function webSearchPreview(action, features, provider, model, ui)
     if quick and action and (action.accept_quick_answer ~= true or RunOptions.isModelOnly(action)) then
         quick = nil
     end
-    if ws == nil and run_web ~= nil then ws = run_web == true end
+    if ws ~= true and run_web ~= nil then ws = run_web == true end
     if ws == nil then ws = features._web_search_active end
     if ws == nil then ws = bookWebSearchOverride(features, ui) end
     if run_web == nil and quickPresetForces("web", quick, features, action) then ws = false end
@@ -743,17 +743,18 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
 
     -- Web search: layered override baked into config.enable_web_search — handlers read it
     -- override-first, else features.enable_web_search (the global default).
-    -- Priority: action flag (true = force on, false = force off, nil = follow) >
+    -- Priority: an action's Always > a run option's web pick (B345) > the action's own
+    -- value (nil = follow, anything else = never: an Automatic that follows here was
+    -- lifted to nil by handlePredefinedPrompt) >
     -- per-chat toggle (freeform Send AND dialog-launched actions) > per-book override >
     -- nil = follow global at the wire layer. Always assigned, so a stale value on a
     -- shared/reused config can't leak into this request; the per-chat flag is consumed
     -- once baked (replies read the baked value off the viewer's configuration).
     -- Baked BEFORE the system prompt so the prose nudge below can see the decision.
-    if action and action.enable_web_search ~= nil then
-        config.enable_web_search = action.enable_web_search
-    elseif run_web ~= nil then
-        -- A run option's web pick takes the per-chat toggle's place (B345)
+    if run_web ~= nil and not (action and action.enable_web_search == true) then
         config.enable_web_search = run_web == true
+    elseif action and action.enable_web_search ~= nil then
+        config.enable_web_search = action.enable_web_search == true
     elseif features._web_search_active ~= nil then
         config.enable_web_search = features._web_search_active
     else
@@ -783,16 +784,14 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         -- note about this book, injected into the system prompt next to
         -- behavior/domain. This one chokepoint is why Background reaches EVERY entry
         -- point (direct actions, gestures, artifact chat), unlike the dialog-scoped
-        -- Attach note. Per-action gating is a read-through: skip_background nil =
-        -- follow skip_domain, true = never, false = always (book_reviews opts back in).
+        -- Attach note. An action leaves it out by its own skip_background, whatever it
+        -- does with the domain (B1181).
         -- Resolves from lang_file/eff_ds: since the unified per-book identity rule
         -- above (open-book fallback for highlight, explicit target for book context),
         -- Background, language and effort dials all read the SAME book by
         -- construction. General/library are excluded here (Background is a
         -- single-book note; library's first-book metadata must not leak in).
-        local skip_background = action and action.skip_background
-        if skip_background == nil then skip_background = action and action.skip_domain and not run_domain end
-        if not skip_background and eff_ds
+        if not (action and action.skip_background) and eff_ds
                 and not features.is_general_context and not features.is_library_context then
             book_background = BookSettings.getBackground(eff_ds)
         end
@@ -1409,7 +1408,6 @@ end
 -- marked), "Show all" reveals the rest, disarmed while no real key exists.
 -- opts = { plugin, current = {provider, model}|nil,
 --          top_row = { text, callback }|nil (prepended row, closes first),
---          top_rows = several of them|nil,
 --          no_favorites = true|nil: the caller has them on its own list,
 --          any_model = true|nil: a provider's models begin with its default
 --            one (on_pick gets no model then) and end with one typed by name,
@@ -1491,7 +1489,7 @@ local function pickProviderModel(opts)
             local its = ModelConstraints.dispatchModel({ provider = provider_id, features = features })
             local is_current = current and current.provider == provider_id and not current.model
             table.insert(buttons, {{
-                text = (is_current and "● " or "○ ") .. (its and T(_("Its default model (%1)"), its) or _("Its default model")),
+                text = (is_current and "● " or "○ ") .. (its and T(_("Default model (%1)"), its) or _("Default model")),
                 callback = function()
                     UIManager:close(sub)
                     opts.on_pick(provider_id, nil)
@@ -1560,12 +1558,12 @@ local function pickProviderModel(opts)
     pickProvider = function()
         local sub
         local buttons = {}
-        for _idx, row in ipairs(opts.top_rows or { opts.top_row }) do
+        if opts.top_row then
             table.insert(buttons, {{
-                text = row.text,
+                text = opts.top_row.text,
                 callback = function()
                     UIManager:close(sub)
-                    row.callback()
+                    opts.top_row.callback()
                 end,
             }})
         end
@@ -5333,15 +5331,16 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
-    -- An action that never searches (enable_web_search = false) follows the
+    -- An action that ships with Automatic never searches, but follows the
     -- reader's web search value in two kinds of run: in Research Mode where it
     -- says so (papers benefit from web enrichment), and answering from AI
     -- knowledge (without document text the web is useful for verification).
-    -- ActionService.webRule decides; the marks on the buttons ask it too.
+    -- ActionService.webRule decides; the marks on the buttons ask it too. (A Never
+    -- the reader picked is another value, and holds in every run: B1198.)
     -- Copy-on-write like every other prompt mutation here: without it this writes through
     -- to the LIVE ActionService cache entry, permanently stripping the action's web-off
     -- for every book until the cache is invalidated (injection_gating_audit).
-    if prompt.enable_web_search == false
+    if prompt.enable_web_search ~= nil
             and require("koassistant.prompts.action_service").webRule(prompt,
                 { research = research_mode_active, source = source_mode }) == "follows" then
         if not prompt._is_copy then
@@ -9018,7 +9017,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if run_variant and run_label
                 and (action.use_response_caching or ActionServiceModule.picksSource(action)) then
             UIManager:show(require("koassistant.ui.notice"):new{
-                text = T(_("Runs once with %1"), run_label), timeout = 3,
+                text = T(_("This run only: %1"), run_label), timeout = 3,
             })
         end
 
@@ -15208,12 +15207,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- book/global layer. An action's own enable_web_search pin wins over the session
     -- layer (governance matrix), so a pinned action (fact_check) is never offered a
     -- web-off retry it could not honor.
-    -- A run option's web pick (B345) is this request's web layer when it applies.
+    -- A run option's web pick (B345) is this request's web layer when it applies, on an
+    -- action set to Never too.
     local run_web = opts and opts.run_variant and opts.run_variant.web
     if run_web ~= nil and require("koassistant.request.run_options").isModelOnly(action) then
         run_web = nil
     end
-    if action.enable_web_search == nil and not web_off then
+    if (action.enable_web_search == nil or run_web == true and action.enable_web_search ~= true) and not web_off then
         local ws = bookWebSearchOverride(configuration and configuration.features, ui)
         if run_web ~= nil then
             retry_web_was_on = run_web == true
