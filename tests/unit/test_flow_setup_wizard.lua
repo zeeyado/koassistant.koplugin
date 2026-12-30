@@ -1448,7 +1448,7 @@ TestRunner:test("the icons question: Show icons is marked until the reader has s
         return ui, stored
     end
     local ui, stored = step({}, { update = true })
-    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nKOAssistant marks its menus, buttons and panels with small icons like these.\nThey need an emoji font (860 KB) and a restart of KOReader: both come next.", 1, true) == 1,
+    TestRunner:assertTrue(ui:top() ~= nil and ui:top().title:find("Icons\nKOAssistant marks its menus, buttons and panels with small icons like these.\nKOReader has no font for them yet: Show icons installs the one KOAssistant brings (860 KB).", 1, true) == 1,
         "the question is shown, with what it costs: " .. ui:top().title)
     TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
     ui:tap("○ No icons")
@@ -1491,7 +1491,7 @@ TestRunner:test("the icons question: Show icons is marked until the reader has s
     -- icons that are on without a font are asked about in the same window, which says what is wrong
     font = "missing"
     ui = step({ enable_emoji_icons = true }, { update = true, force = true })
-    TestRunner:assertTrue(ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. The font (860 KB) and a restart of KOReader come next.", 1, true) ~= nil,
+    TestRunner:assertTrue(ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Show icons installs the one KOAssistant brings (860 KB).", 1, true) ~= nil,
         ui:top().title)
     TestRunner:assertEqual(rowsOf(ui), "● Show icons | ○ No icons | Skip | Next")
     ui:restore()
@@ -1534,7 +1534,9 @@ end)
 -- there took itself for answered: "Run the wizard" showed the welcome and then
 -- the last window. The reset's own function runs here (cut from main.lua), and
 -- the wizard's real steps with their real probes. gestures = KOReader's own, as they are.
-local function freshStart(features, gestures)
+-- opts.full = KOReader's list of fonts has no room for one more; opts.fonts = that list
+local function freshStart(features, gestures, opts)
+    opts = opts or {}
     local src = read("main.lua")
     local function cut(name)
         local s = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
@@ -1577,7 +1579,22 @@ local function freshStart(features, gestures)
     package.loaded["ui/event"] = { new = function(_cls, name) return name end }
     package.loaded["koassistant.storage.backup_manager"] = { new = function() return { listBackups = function() return run.backups end } end }
     Device.isDesktop, Device.canRestart = function() return true end, function() return true end
-    Font.fallbacks = {}
+    -- KOReader's fonts: one with "Emoji" in its name draws the icons, no other does. A text
+    -- goes through its own font and then through the list
+    local MarkFont = require("koassistant.ui.mark_font")
+    put_back.getFace = Font.getFace
+    local function face(name)
+        return { ftsize = { hasGlyph = function() return tostring(name):find("Emoji", 1, true) ~= nil end },
+            getFallbackFont = function(n) return Font.fallbacks[n] and face(Font.fallbacks[n]) or false end }
+    end
+    Font.getFace = function(_font, name) return face(name) end
+    local function fonts(list)
+        Font.fallbacks = {}
+        for _i, name in ipairs(list or {}) do Font.fallbacks[_i] = name end
+        for i = 1, opts.full and 15 or 0 do Font.fallbacks[#Font.fallbacks + 1] = "a font of KOReader's " .. i end
+        MarkFont.reset()
+    end
+    fonts(opts.fonts)
     local koreader = run.koreader
     _G.G_reader_settings = { readSetting = function(_self, key, default) return koreader[key] == nil and default or koreader[key] end,
         saveSetting = function(_self, key, value) koreader[key] = value end,
@@ -1617,8 +1634,7 @@ local function freshStart(features, gestures)
     -- KOReader's next start: it reads its list of fonts then
     run.restarted = function()
         restarts, ui.stack = 0, {}
-        Font.fallbacks = {}
-        for _i, path in ipairs(koreader.font_ui_fallbacks or {}) do Font.fallbacks[_i] = path end
+        fonts(koreader.font_ui_fallbacks)
     end
     run.restore = function()
         ui:restore()
@@ -1626,7 +1642,8 @@ local function freshStart(features, gestures)
         UIManager.nextTick, UIManager.broadcastEvent = put_back.nextTick, put_back.broadcast
         package.loaded["ui/event"], package.loaded["koassistant.storage.backup_manager"] = put_back.event, put_back.backups
         Device.isDesktop, Device.canRestart = put_back.desktop, put_back.restart
-        Font.fallbacks = put_back.fallbacks
+        Font.fallbacks, Font.getFace = put_back.fallbacks, put_back.getFace
+        MarkFont.reset()
         _G.G_reader_settings = put_back.reader
     end
     return run
@@ -1667,8 +1684,73 @@ TestRunner:test("after a Fresh start, Run the wizard asks every question, and wh
     run.restore()
 end)
 
-TestRunner:test("a wizard that asks everything goes on asking after the font's restart", function()
+-- What a reader meets (the maintainer, 2026-12-30: "i chose to use icons, but the setting stayed off ... i just
+-- turned on the setting and didnt need the restart"): the icons are on with the answer, and nothing restarts
+TestRunner:test("Show icons turns them on at once: with a font of the reader's own, with ours put in, with one checked in KOReader a moment ago", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local OURS = "NotoEmoji-Regular.ttf"
+    local function on(run, why)
+        local f = run.stored.features
+        TestRunner:assertTrue(f.enable_emoji_icons and f.enable_emoji_panel_icons and f.enable_data_access_indicators, why .. ": the three switches are on")
+        TestRunner:assertEqual(f._wizard_font_pending_confirm, nil, why .. ": nothing waits for the next start")
+        TestRunner:assertEqual(f._wizard_resume, nil, why)
+        TestRunner:assertEqual(run.restarts(), 0, why)
+        TestRunner:assertEqual(SetupWizard.stateOf(run.plugin, "icons"), "on", why)
+        TestRunner:assertEqual((SetupWizard.readFontState()), "installed", why)
+        run.restarted()
+        TestRunner:assertFalse(SetupWizard.resumePending(run.plugin), why .. ": and the next start asks nothing")
+    end
+    local PLAIN = "Icons\n📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖\nKOAssistant marks its menus, buttons and panels with small icons like these.\nLater: "
+
+    -- the whole setup in a KOReader without a font for them
     local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
+    run.plugin:quickResetFreshStart()
+    run.answer({ "Run the wizard" })
+    TestRunner:assertEqual(run.walk(withFont("Next")), ASKED .. " > Setup complete", "no window between Show icons and the last one")
+    local last = run.ui:top().title
+    TestRunner:assertTrue(last:find("• Icons: on\n", 1, true) ~= nil and last:find("estart", 1, true) == nil, last)
+    local list = run.koreader.font_ui_fallbacks
+    TestRunner:assertTrue(#list == 1 and list[1]:sub(-#OURS) == OURS, "KOReader has it for its next starts")
+    TestRunner:assertEqual(run.stored.features._wizard_font_install.path, list[1], "and what was written is on record")
+    -- Back from there: the font is there now, and the question says nothing of one
+    run.ui:tap("Back")
+    TestRunner:assertTrue(run.ui:top().title:find(PLAIN, 1, true) == 1, run.ui:top().title)
+    run.ui:tap("Next")
+    on(run, "put in")
+    run.restore()
+
+    -- an emoji font of the reader's own, under another name: only the switches
+    run = freshStart({}, nil, { fonts = { "/fonts/NotoEmoji-VariableFont_wght.ttf" } })
+    local went_on = 0
+    SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() went_on = went_on + 1 end)
+    TestRunner:assertTrue(run.ui:top().title:find(PLAIN, 1, true) == 1, run.ui:top().title)
+    run.ui:tap("Save")
+    TestRunner:assertEqual(went_on, 1, "the topic menu comes back")
+    TestRunner:assertEqual(run.koreader.font_ui_fallbacks, nil, "nothing is installed")
+    TestRunner:assertEqual(run.stored.features._wizard_font_install, nil)
+    run.koreader.font_ui_fallbacks = { "/fonts/NotoEmoji-VariableFont_wght.ttf" }   -- (KOReader's own record of it)
+    on(run, "the reader's own")
+    run.restore()
+
+    -- ours, checked in KOReader's own menu since it started
+    run = freshStart({})
+    run.koreader.font_ui_fallbacks = { "/elsewhere/" .. OURS }
+    TestRunner:assertEqual((SetupWizard.readFontState()), "restart")
+    SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() end)
+    TestRunner:assertTrue(run.ui:top().title:find(PLAIN, 1, true) == 1, run.ui:top().title)
+    run.ui:tap("Save")
+    TestRunner:assertEqual(run.stored.features._wizard_font_install, nil, "not a second copy")
+    on(run, "checked by hand")
+    -- on, and they show as boxes all the same: the file is copied once more, and that takes a restart
+    SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() end)
+    run.ui:tap("○ Empty boxes? Install the font again")
+    run.ui:tap("Save")
+    TestRunner:assertEqual(rowsOf(run.ui), "Back | Restart later | Restart now")
+    run.restore()
+end)
+
+TestRunner:test("no room for the font in the running KOReader: a wizard that asks everything goes on asking after its restart", function()
+    local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } }, nil, { full = true })
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
     TestRunner:assertEqual(run.walk(withFont("Restart now", "Next")), ASKED .. " > Icons", "one window about the font, and it is the last question")
@@ -1691,10 +1773,10 @@ TestRunner:test("a wizard that asks everything goes on asking after the font's r
     run.restore()
 end)
 
-TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a Mac), and from its topic alone", function()
+TestRunner:test("no room for it, where KOReader cannot restart itself (Android, a Mac), and from its topic alone", function()
     local Device = require("device")
     -- the setup: its last window follows Show icons, and asks for the restart
-    local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
+    local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } }, nil, { full = true })
     Device.canRestart = function() return false end
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
@@ -1703,7 +1785,7 @@ TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a
         and run.ui:top().title:find("\nRestart KOReader to finish.\n", 1, true) ~= nil, run.ui:top().title)
     run.restore()
     -- where it can, Restart later goes on now and the last window asks for it too
-    run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } })
+    run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English" } }, nil, { full = true })
     run.plugin:quickResetFreshStart()
     run.answer({ "Run the wizard" })
     TestRunner:assertEqual(run.walk(withFont("Restart later", "Next")), ASKED .. " > Icons > Setup complete")
@@ -1723,7 +1805,7 @@ TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a
     for _i, case in ipairs({ { can = false, rows = "Back | OK", tap = "OK", words = "Restart KOReader to use it." },
         { can = true, rows = "Back | Restart later | Restart now", tap = "Restart later", words = "KOReader has to restart to use it." },
         { can = true, rows = "Back | Restart later | Restart now", tap = "Restart now", restarts = true } }) do
-        run = freshStart({})
+        run = freshStart({}, nil, { full = true })
         Device.canRestart = function() return case.can end
         local went_on = 0
         require("koassistant.ui.setup_wizard").stepIcons(run.plugin, { force = true, single = true },
@@ -1759,7 +1841,7 @@ TestRunner:test("a panel that stands under the setup is drawn again: when the se
     end }
     local ok, err = pcall(function()
         -- the look at the icons alone, with the first thing opened after the font's restart
-        run = freshStart({})
+        run = freshStart({}, nil, { full = true })
         SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() end)
         run.ui:tap("Save")
         run.ui:tap("Restart later")
@@ -1801,13 +1883,32 @@ TestRunner:test("a panel that stands under the setup is drawn again: when the se
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the look; never a setup that was not started", function()
+TestRunner:test("the Emoji Font row in Settings: the offer, the look; the restart where there is no room; never a setup that was not started", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
-    -- no font: the offer, with the words for icons that are off
+    -- no font: the offer, with the words for icons that are off, and the look right after it
     local run = freshStart({})
     SetupWizard.showFontRow(run.plugin)
-    TestRunner:assertTrue(run.ui:top().title:find("Emoji font\nKOAssistant's icons need an emoji font, and KOReader has none.", 1, true) == 1, run.ui:top().title)
+    TestRunner:assertTrue(run.ui:top().title:find("Emoji font\nKOAssistant's icons need an emoji font, and KOReader has none. Install the one KOAssistant brings (860 KB)?", 1, true) == 1,
+        run.ui:top().title)
     TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Install the font | Not now")
+    run.ui:tap("Install the font")
+    TestRunner:assertEqual(rowsOf(run.ui), "● Yes, turn the icons on | ○ No | Cancel | Save")
+    run.ui:tap("Save")
+    TestRunner:assertEqual(run.stored.features.enable_emoji_icons, true)
+    TestRunner:assertEqual(#run.ui.stack, 0)
+    run.restore()
+    -- icons that are on without a font: installed, said, and nothing is asked
+    run = freshStart({ enable_emoji_icons = true })
+    SetupWizard.showFontRow(run.plugin)
+    run.ui:tap("Install the font")
+    TestRunner:assertEqual(#run.ui.stack, 1)
+    TestRunner:assertEqual(run.ui:top().text, "The emoji font is installed.")
+    TestRunner:assertEqual((SetupWizard.readFontState()), "installed")
+    run.restore()
+
+    -- no room for it: the restart
+    run = freshStart({}, nil, { full = true })
+    SetupWizard.showFontRow(run.plugin)
     run.ui:tap("Install the font")
     TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restart later | Restart now")
     TestRunner:assertTrue(run.ui:top().title:find("Emoji font\nThe emoji font is installed.", 1, true) == 1, run.ui:top().title)
@@ -2045,7 +2146,8 @@ TestRunner:test("Next all the way writes what was marked, and Back shows every q
     end
     local ok, err = pcall(function()
         local SetupWizard = require("koassistant.ui.setup_wizard")
-        local run = freshStart({ api_keys = { anthropic = "stand-in" } }, { gesture_reader = {}, gesture_fm = {} })
+        -- (no room for the icons' font: the restart it takes then stands in the middle)
+        local run = freshStart({ api_keys = { anthropic = "stand-in" } }, { gesture_reader = {}, gesture_fm = {} }, { full = true })
         run.stored.features._wizard_new_install = true
         withLooks(function(looks)
             SetupWizard.runChain(run.plugin, { mark_complete = true })

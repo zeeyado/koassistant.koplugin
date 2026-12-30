@@ -8,7 +8,7 @@ tools (Settings > Advanced, visible with Console Debug on).
 
 The welcome asks seven questions (B1063): the provider, privacy, the language,
 what a long press on a word brings up, the panels' gestures, the automatic
-backup, the icons (last: their font restarts KOReader). NOT_IN_WELCOME's two
+backup, the icons (last: their font can need a restart). NOT_IN_WELCOME's two
 wait for the topic menu, Run everything or a later update check.
 
 Steps are FUNCTIONS with per-step "configured?" PROBES, so one implementation
@@ -133,18 +133,18 @@ function SetupWizard.findEmojiFallback(list)
     return nil
 end
 
--- The emoji font's state for the Emoji Font row in Settings (B397):
--- "missing" (not registered, or the registered file is gone), "restart"
--- (registered, but KOReader reads the list at startup and has not loaded
--- it), "installed".
+-- The emoji font's state for the icons' question and the Emoji Font row in
+-- Settings (B397): "installed" (KOReader draws the icons), "missing" (ours is
+-- not registered, or the registered file is gone), "restart" (registered, but
+-- KOReader reads the list at startup and has not loaded it).
 function SetupWizard.fontState(registered_path, file_exists, loaded)
+    if loaded then
+        return "installed"
+    end
     if not registered_path or not file_exists then
         return "missing"
     end
-    if not loaded then
-        return "restart"
-    end
-    return "installed"
+    return "restart"
 end
 
 function SetupWizard.fontRowLabel(state)
@@ -468,9 +468,14 @@ local function iconsOn(features)
         or features.enable_data_access_indicators) and true or false
 end
 
--- The emoji font as KOReader sees it now: registered in font_ui_fallbacks,
--- its file present, and loaded into Font.fallbacks (read once at startup, so
--- a fresh install waits for the restart). Returns the state and the path.
+-- The icons the wizard shows. Where KOReader can draw these it has a font for ours
+local SAMPLE = "📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖"
+
+-- The emoji font as KOReader sees it now. What counts is whether KOReader can draw
+-- the icons (its fonts are asked), never which file they come from: a reader may have
+-- given it an emoji font of their own. A KOReader that cannot be asked: ours is
+-- registered in font_ui_fallbacks, its file present, and loaded into Font.fallbacks.
+-- Returns the state and the registered path.
 function SetupWizard.readFontState()
     local registered = G_reader_settings
         and SetupWizard.findEmojiFallback(G_reader_settings:readSetting("font_ui_fallbacks"))
@@ -487,7 +492,17 @@ function SetupWizard.readFontState()
             end
         end
     end
+    local drawn = require("koassistant.ui.mark_font").draws(SAMPLE)
+    if drawn ~= nil then loaded = drawn end
     return SetupWizard.fontState(registered, exists, loaded), registered
+end
+
+-- KOReader reads its list of fonts when it starts. One that came after that is put into
+-- the running KOReader by us (KOAssistant's own copy of it), so that nothing waits for a
+-- restart. False where KOReader's list has no room for one more.
+local function drawIcons()
+    local MarkFont = require("koassistant.ui.mark_font")
+    return MarkFont.add("fonts/" .. SetupWizard.FONT_FILE) and MarkFont.draws(SAMPLE) ~= false
 end
 
 local function fontInstallDir()
@@ -827,7 +842,6 @@ end
 -- The icons themselves. In the menus' own font they show what every menu
 -- shows; from the bundled file they show what it would bring, before it is
 -- installed (nil where KOReader cannot open the file).
-local SAMPLE = "📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖"
 -- (that font's space is as wide as an icon)
 local function iconSample(installed)
     if installed then return { text = SAMPLE } end
@@ -854,8 +868,8 @@ local function fontTitle(ctx)
     return ctx and not ctx.font_row and _("Icons") or _("Emoji font")
 end
 
--- KOReader reads its fonts when it starts. In a chain Restart now keeps what
--- is left of it (_wizard_resume): after the restart the icons are looked at
+-- Only where the font could not be put into the running KOReader (drawIcons), or
+-- was copied again. In a chain Restart now keeps what is left of it (_wizard_resume): after the restart the icons are looked at
 -- and the last window ends the setup. Restart later goes on now, and that look
 -- comes at a later start (resumePending). A device that cannot restart itself
 -- (Android, a Mac): a chain says nothing here, its last window asks for it.
@@ -896,9 +910,13 @@ end
 
 -- Install the bundled font into KOReader's fonts folder and enable it as a UI
 -- fallback: ONE installer, run by the wizard's Icons step and by the Emoji
--- Font row in Settings (B397). opts.wizard = the wizard's session (its restart
--- flag, the look at the icons after the restart); opts.done(installed) runs
--- when the flow's last window closes; opts.back = askRestart's.
+-- Font row in Settings (B397). The font is drawn from at once: the wizard's
+-- Show icons is on with it, the row goes on to the look at the icons. Where that
+-- cannot be, KOReader has to restart (askRestart).
+-- opts.wizard = the wizard's session (its restart flag, the look at the icons
+-- after a restart); opts.done(installed) runs when the flow's last window
+-- closes; opts.back = askRestart's; opts.again = the file is copied once more
+-- because the icons do not show: read at the next start.
 function SetupWizard.installFont(plugin, opts)
     opts = opts or {}
     local ctx = opts.wizard
@@ -950,6 +968,17 @@ function SetupWizard.installFont(plugin, opts)
     local f = feats(plugin)
     f._wizard_font_install = { path = dest, fallback_added = fallback_added }
     logger.info("KOAssistant: emoji font installed at", dest, fallback_added and "and registered" or "(the fallback list is full)")
+    if fallback_added and not opts.again and drawIcons() then
+        saveFeats(plugin, f)
+        if ctx then
+            setIcons(plugin, true)
+        elseif iconsOn(f) then
+            UIManager:show(require("koassistant.ui.notice"):new{ text = _("The emoji font is installed.") })
+        else
+            SetupWizard.showFontRow(plugin)
+        end
+        return done(true)
+    end
     -- The look at the icons after the restart: for the wizard, and for whoever
     -- has them off (it turns them on)
     if ctx or not iconsOn(f) then
@@ -976,8 +1005,8 @@ function SetupWizard.offerFontInstall(plugin, note)
     ask(nil, {
         title = fontTitle(),
         text = iconsOn(feats(plugin))
-            and _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Install the one KOAssistant brings (860 KB)? KOReader has to restart for it.")
-            or _("KOAssistant's icons need an emoji font, and KOReader has none. Install the one KOAssistant brings (860 KB)? KOReader has to restart for it."),
+            and _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Install the one KOAssistant brings (860 KB)?")
+            or _("KOAssistant's icons need an emoji font, and KOReader has none. Install the one KOAssistant brings (860 KB)?"),
         note = note,
         rows = { {
             { text = _("Install the font"), run = function() SetupWizard.installFont(plugin) end },
@@ -990,7 +1019,7 @@ end
 -- The bundled font copied again over a file that does not work
 local function reinstallFont(plugin, ctx, done, back)
     os.remove(fontInstallDir() .. "/" .. SetupWizard.FONT_FILE)
-    SetupWizard.installFont(plugin, { wizard = ctx, done = done, back = back })
+    SetupWizard.installFont(plugin, { wizard = ctx, done = done, back = back, again = true })
 end
 
 -- The look at the icons once the font is there. Icons off: a yes turns them
@@ -1026,10 +1055,11 @@ local function showGlyphTest(plugin, ctx, next_step)
 end
 
 -- The Emoji Font row of the settings (B397): the install
--- offer while the font is missing, the restart ask while KOReader has not
--- loaded it, the look at the icons (which turns them on) once it has.
+-- offer while the font is missing, the look at the icons (which turns them on)
+-- once KOReader draws them, the restart ask where it could not load the font.
 function SetupWizard.showFontRow(plugin)
     local state = SetupWizard.readFontState()
+    if state == "restart" and drawIcons() then state = "installed" end
     if state == "installed" then
         return showGlyphTest(plugin, { font_row = true, single = true }, function() end)
     end
@@ -1367,10 +1397,10 @@ function SetupWizard.stepLanguage(plugin, ctx, next_step)
     end })
 end
 
---- The icons, the last question: their font restarts KOReader. "Show icons" is
---- marked from the start, unless the reader has said No (the maintainer, 2026-12-29:
---- "basically we are informing the user that we use these icons, and they can say no");
---- Next brings what they still need, the font and the restart.
+--- The icons, the last question. "Show icons" is marked from the start, unless the
+--- reader has said No (the maintainer, 2026-12-29: "basically we are informing the user
+--- that we use these icons, and they can say no"). Next turns them on at once, and brings
+--- the font where KOReader has none that draws them.
 function SetupWizard.stepIcons(plugin, ctx, next_step)
     local f = feats(plugin)
     local font_state = SetupWizard.readFontState()
@@ -1386,6 +1416,8 @@ function SetupWizard.stepIcons(plugin, ctx, next_step)
         f._emoji_font_offered = true
         saveFeats(plugin, f)
     end
+    -- (registered since KOReader started, by hand for one: it is drawn from now on)
+    if font_state == "restart" and drawIcons() then font_state = "installed" end
     local on, decided = iconsOn(f), (probeRaw(plugin, "icons"))
     -- (icons are off until their font is there; a stored No stays)
     local draft = { value = (on or f._wizard_font_pending_confirm or not decided) and "on" or "off" }
@@ -1414,8 +1446,8 @@ function SetupWizard.stepIcons(plugin, ctx, next_step)
     end
     local text = { _("KOAssistant marks its menus, buttons and panels with small icons like these.") }
     if font_state == "missing" then
-        text = on and { _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. The font (860 KB) and a restart of KOReader come next.") }
-            or { text[1], _("They need an emoji font (860 KB) and a restart of KOReader: both come next.") }
+        text = on and { _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Show icons installs the one KOAssistant brings (860 KB).") }
+            or { text[1], _("KOReader has no font for them yet: Show icons installs the one KOAssistant brings (860 KB).") }
     elseif font_state == "restart" then
         text[2] = _("Their font is installed. KOReader has to restart to use it.")
     end
@@ -1809,8 +1841,8 @@ end
 --  Runners
 --========================================================================--
 
--- The icons come last: installing their font restarts KOReader, which then
--- ends the setup instead of cutting it (B1063).
+-- The icons come last: a KOReader that has no room for their font while it runs has
+-- to restart, which then ends the setup instead of cutting it (B1063).
 local CHAIN = {
     { key = "welcome",  fn = function(...) return SetupWizard.stepWelcome(...) end },
     { key = "provider", fn = function(...) return SetupWizard.stepProvider(...) end },

@@ -481,6 +481,11 @@ TestRunner:test("registered, present, loaded: installed", function()
     TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", true, true), "installed")
 end)
 
+TestRunner:test("the icons are drawn and ours is not registered: installed too (a font of the reader's own)", function()
+    TestRunner:assertEqual(SetupWizard.fontState(nil, false, true), "installed")
+    TestRunner:assertEqual(SetupWizard.fontState("/fonts/NotoEmoji-Regular.ttf", false, true), "installed")
+end)
+
 TestRunner:test("every state has its own label, all under the static head", function()
     local seen = {}
     for _idx, state in ipairs({ "missing", "restart", "installed" }) do

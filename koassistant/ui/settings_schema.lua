@@ -427,7 +427,7 @@ local SettingsSchema = {
                                 local SetupWizard = require("koassistant.ui.setup_wizard")
                                 return SetupWizard.fontRowLabel(SetupWizard.readFontState())
                             end,
-                            help_text = _("KOReader ships no emoji font, so the icons below show as empty boxes without one. This row installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font (KOReader restarts afterwards). Once it is there, the row shows the icons and asks whether you see them: a yes turns them on."),
+                            help_text = _("KOReader ships no emoji font, so the icons below show as empty boxes without one. This row installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font, for now and for KOReader's next starts. Once KOReader has a font for them, this one or one of your own, the row shows the icons and asks whether you see them: a yes turns them on."),
                             callback = "showEmojiFontSetup",
                             keep_menu_open = true,
                         },
@@ -438,7 +438,7 @@ local SettingsSchema = {
                             path = "features.enable_emoji_icons",
                             default = false,
                             reset_unsets = true,  -- (a stored No is an answer to the Setup Wizard)
-                            help_text = _("Show emoji icons (🔍, 📖) in UI buttons and status indicators. Needs the emoji font (the Emoji Font row above installs it). If icons still appear as boxes or question marks after a restart, turn this off."),
+                            help_text = _("Show emoji icons (🔍, 📖) in UI buttons and status indicators. Needs the emoji font (the Emoji Font row above installs it). If icons still appear as boxes or question marks, turn this off."),
                         },
                         {
                             id = "enable_emoji_panel_icons",

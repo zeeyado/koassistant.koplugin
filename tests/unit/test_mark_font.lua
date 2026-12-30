@@ -121,6 +121,65 @@ TestRunner:test("KOReader's text engine takes 15 fonts after the text's own: no 
     TestRunner:assertEqual(MarkFont.ensure(), false, "13 fallbacks, two of them with a bold file")
 end)
 
+-- a KOReader whose fonts can be asked: name -> the characters it holds. old = KOReader before 2023.08
+local function askable(main, fallbacks, old)
+    local Font = { fallbacks = {}, faces = {}, asked = 0 }
+    for _i, one in ipairs(fallbacks) do Font.fallbacks[_i] = one.name end
+    local holds = { cfont = main, [PATH] = "📖" }
+    for _i, one in ipairs(fallbacks) do holds[one.name] = one.holds end
+    local function face(name)
+        if not holds[name] then return nil end
+        local function has(_self, code)
+            Font.asked = Font.asked + 1
+            for char in holds[name]:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                if utf8.codepoint(char) == code then return not old and true or 7 end
+            end
+            return not old and false or 0
+        end
+        local got = { getFallbackFont = function(n) return Font.fallbacks[n] and face(Font.fallbacks[n]) or false end }
+        if old then got.ftface = { checkGlyph = has } else got.ftsize = { hasGlyph = has } end
+        return got
+    end
+    function Font:getFace(name) return face(name) end
+    function Font:hasBoldVariant() return false end
+    MarkFont.reset()
+    MarkFont._fontModule = function() return Font end
+    MarkFont._path = function() return PATH end
+    return Font
+end
+
+TestRunner:test("whether KOReader can draw a text: every font it goes through is asked, by any KOReader", function()
+    for _i, old in ipairs({ false, true }) do
+        local why = old and "before 2023.08" or "since 2023.08"
+        askable("abc", { { name = "one", holds = "🔍" }, { name = "their own", holds = "📖é" } }, old)
+        TestRunner:assertEqual(MarkFont.draws("a 🔍 📖 é"), true, why)
+        TestRunner:assertEqual(MarkFont.draws("a 🔍 ⚡"), false, why .. ": one is missing")
+        askable("abc", {}, old)
+        TestRunner:assertEqual(MarkFont.draws("📖"), false, why .. ": no font but the menus' own")
+    end
+end)
+
+TestRunner:test("the answer is kept, and asked for again once a font of ours came in", function()
+    local Font = askable("abc", { { name = "one", holds = "🔍" } })
+    TestRunner:assertEqual(MarkFont.draws("📖"), false)
+    local asked = Font.asked
+    TestRunner:assertEqual(MarkFont.draws("📖"), false)
+    TestRunner:assertEqual(Font.asked, asked, "a menu's label asks at every drawing")
+    TestRunner:assertEqual(MarkFont.add("fonts/NotoEmoji-Regular.ttf"), true)
+    TestRunner:assertEqual(Font.fallbacks[2], PATH)
+    TestRunner:assertEqual(MarkFont.draws("📖"), true)
+end)
+
+TestRunner:test("a KOReader that cannot be asked gives no answer, never a no", function()
+    MarkFont.reset()
+    MarkFont._fontModule = function() return nil end
+    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "no font module")
+    MarkFont._fontModule = function() return { getFace = function() return {} end } end
+    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "a face without the question")
+    MarkFont._fontModule = function() return { getFace = function() error("no such font") end } end
+    TestRunner:assertEqual(MarkFont.draws("📖"), nil, "no face")
+end)
+
 TestRunner:test("a name KOReader has no crossed copy for gives none", function()
     koreader({ "a.ttf" })
     TestRunner:assertEqual(MarkFont.crossed("nothing_of_ours"), nil)

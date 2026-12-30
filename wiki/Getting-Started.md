@@ -43,7 +43,7 @@ KOReader loads plugins when it starts, so restart it once. KOAssistant's menu is
 
 The first time you open KOAssistant (its menu, or one of its actions), the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks seven short questions: your provider and its key, what may be sent to it, your language, what a long press on a word brings up, a gesture for its two panels, whether your data is backed up automatically, and its icons. You can skip each one or go back to the one before, and the window for the key says where to get one. After an update it checks only what changed.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif" width="360" alt="KOAssistant is tapped in KOReader's Tools menu and the Setup Wizard asks its seven questions: the provider and its key, privacy, the language, a long press on a word, a gesture for the two panels, the automatic backup, the icons. After the restart a tap on the corner opens Quick Actions"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif" width="360" alt="KOAssistant is tapped in KOReader's Tools menu and the Setup Wizard asks its seven questions: the provider and its key, privacy, the language, a long press on a word, a gesture for the two panels, the automatic backup, the icons. Then a tap on the corner opens Quick Actions"></a><br>
 <sub>The Setup Wizard, from KOReader's menu to the panel on a corner. KOAssistant 0.27.0</sub>
 
 ## 3. Get an API Key
