@@ -46,7 +46,7 @@ local ModelSwitch = {}
 --- A model as the row or button names it.
 function ModelSwitch.labelFor(features, model)
     model = model or "?"
-    if features and features.enable_emoji_icons == true then
+    if features and features.enable_emoji_icons ~= false then
         return "\u{1F916} " .. model
     end
     return T(_("Model: %1"), model)
@@ -220,7 +220,7 @@ function ModelSwitch.show(plugin, on_switched, opts)
         }})
     end
     table.insert(buttons, {{
-        text = (features.enable_emoji_icons == true and "\u{1F916} " or "") .. _("More models…"),
+        text = (features.enable_emoji_icons ~= false and "\u{1F916} " or "") .. _("More models…"),
         callback = function()
             UIManager:close(dialog)
             more()

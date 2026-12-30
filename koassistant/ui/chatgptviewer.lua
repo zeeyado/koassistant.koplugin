@@ -1539,8 +1539,8 @@ local ChatGPTViewer = InputContainer:extend {
 -- text font for the Arabic face; the fixed faces for
 -- Hebrew, Devanagari, Bengali and emoji; B558, B621), read from the window's
 -- own configuration so a chat opened before a change keeps its look. Second
--- value: the folder the renderer reads those fonts from, for the widget's
--- html_resource_directory (nil when the rules name no file in it)
+-- value: the folder the renderer finds those fonts from, for the widget's
+-- html_resource_directory (nil without a rule)
 function ChatGPTViewer:_scriptFontCSS(html_body)
   local features = self.configuration and self.configuration.features
   return ScriptFonts.css(features, html_body)
@@ -1674,7 +1674,7 @@ local function goOnAtTheEnds(widget, page)
 end
 
 -- The content widget of the HTML view, one copy: the CSS with the script
--- fonts' rules and the folder MuPDF reads those fonts from (since 1.28 it
+-- fonts' rules and the folder MuPDF finds those fonts from (since 1.28 it
 -- loads a font a page's style sheet names from the page's resource folder
 -- only), the font size, the link handler. `dialog` = the window that shows
 -- the widget when that is not this viewer (the minimal popup)
@@ -1816,7 +1816,7 @@ end
 --               (one that leads to another entry; any other is a link as in any answer) }
 function ChatGPTViewer:entryWidget(html, width, height, dialog, opts)
   opts = opts or {}
-  local html_body = flushTop(ScriptFonts.markRuns(html))
+  local html_body = flushTop(ScriptFonts.markRuns(html, opts.folder ~= nil))
   return self:_htmlWidget(html_body, width, height, dialog, opts.font_size,
     { css = opts.css or "", folder = opts.folder, on_link = opts.on_link })
 end
@@ -2086,7 +2086,7 @@ function ChatGPTViewer:init()
 
   -- buttons - organize into multiple rows for better layout
   local enable_emoji = self.configuration and self.configuration.features
-                       and self.configuration.features.enable_emoji_icons
+                       and self.configuration.features.enable_emoji_icons ~= false
   -- First row: Main actions
   -- Row 1 = actions on the response (2026-07 layout pass). Save moved to row 2,
   -- Tag to the end of row 1, the web toggle removed (it lives in the reply chip row).
@@ -2866,7 +2866,7 @@ function ChatGPTViewer:init()
                   title = self._artifact_book_title,
                   author = self._artifact_book_author,
                   enable_emoji = self.configuration and self.configuration.features
-                      and self.configuration.features.enable_emoji_icons == true,
+                      and self.configuration.features.enable_emoji_icons ~= false,
                 })
               end
             end,
@@ -2954,7 +2954,7 @@ function ChatGPTViewer:init()
       callback = function()
         local artifact_viewer = self
         local artifact_emoji = self.configuration and self.configuration.features
-          and self.configuration.features.enable_emoji_icons == true
+          and self.configuration.features.enable_emoji_icons ~= false
         local chat_input
         -- The first message starts the chat; a pick from Send's long-press
         -- (B345 step 3) rides it and the chat's replies
@@ -3555,7 +3555,7 @@ function ChatGPTViewer:askAnotherQuestion()
   -- Labels, glyphs, and N/A reasons mirror the input dialog's chips.
   local cfg = self.configuration or {}
   local cfg_features = cfg.features or {}
-  local enable_emoji = cfg_features.enable_emoji_icons == true
+  local enable_emoji = cfg_features.enable_emoji_icons ~= false
   local function reopenWithDraft()
     local draft = input_dialog:getInputText()
     if draft and draft ~= "" then
@@ -8532,7 +8532,7 @@ function ChatGPTViewer.thinkingHtml(blocks, text, set_in)
   end
   return '<div class="koa-thinking"' .. style .. ">" .. blocks .. "</div>"
 end
--- Returns the style sheet and the folder its fonts are read from: a window
+-- Returns the style sheet and the folder its fonts are found from: a window
 -- built on this style sheet passes the folder as html_resource_directory
 function ChatGPTViewer.viewerCSS(text_align, features, html_body)
   local font_css, font_dir = ScriptFonts.css(features, html_body)

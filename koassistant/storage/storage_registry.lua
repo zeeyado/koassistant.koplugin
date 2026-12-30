@@ -196,6 +196,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_old_text_limits_migrated",  -- a limit on a book's text stored as an earlier release's default cleared once for today's (B1058, migrations.lua)
         "_minimal_popup_simplify_migrated",  -- Simplify joined, once, a list of the Minimal Popup's actions stored before it existed (B301, migrations.lua)
         "_text_search_on_migrated",  -- a stored "off" of Text Search cleared once: it is on by default now (B1073, migrations.lua)
+        "_emojis_on_migrated",  -- the emojis are on by default now: a reader who had set one of the three switches keeps all three as they were (B1196, migrations.lua)
     },
 }
 
@@ -670,9 +671,9 @@ Registry.entries = {
     {
         id = "fonts_dir", label = "Fonts of the Markdown view",
         location = "data_dir", ref = "koassistant_fonts",
-        category = "internal", backup = false, rebuildable = true,
+        category = "internal", backup = false, rebuildable = true, legacy = true,
         reset_in = { "wipe_all" }, uninstall = true,
-        notes = "Copies of the font files the Markdown view draws Arabic, Hebrew, Devanagari and emoji with (koassistant/ui/script_fonts.lua, resource()): MuPDF 1.28 loads a font that a page's style sheet names only from the page's resource folder, so each face in use is copied here once and the window hands this folder to the renderer. Safe to delete: a missing file is copied again when an answer needs it.",
+        notes = "Copies of the fonts the Markdown view draws Arabic, Hebrew, Devanagari and emoji with, made by versions from 0.25 to 0.26. Each font is read where it lies since (koassistant/ui/script_fonts.lua), and removeCopies() there takes the copies and the folder away a while after a start.",
     },
     {
         id = "picture_file", label = "Picture on its way to a model",

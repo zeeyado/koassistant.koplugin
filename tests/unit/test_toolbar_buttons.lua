@@ -65,7 +65,7 @@ local PromptsManager = require("koassistant.ui.prompts_manager")
 local SHIPPED = "domain web_search book_tools quick scope attach spoiler send"
 
 local function world(features)
-    local data = { features = features or {} }
+    local data = { features = require("plain_words")(features) }
     local flushed, handed_on = 0, 0
     local plugin = {
         settings = {

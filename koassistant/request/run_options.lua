@@ -540,7 +540,7 @@ function RunOptions.stateFor(plugin, action, opts)
             return ModelConstraints.readsPictures(p, m) ~= false
         end or nil,
         resolveTier = ModelLists.resolveTierTarget,
-        emoji = features.enable_emoji_icons == true,
+        emoji = features.enable_emoji_icons ~= false,
     }
 end
 

@@ -8889,7 +8889,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
 
     -- Emoji helper for this dialog (scoped to dialog lifecycle)
     local enable_emoji = configuration and configuration.features
-        and configuration.features.enable_emoji_icons == true
+        and configuration.features.enable_emoji_icons ~= false
 
     -- @return string the Web button's words, boolean whether Quick changed them
     local function getWebToggleText()
@@ -12691,7 +12691,7 @@ local function openXrayBrowserFromCache(ui, data, cached, config, plugin, book_m
         used_book_text = cached.used_book_text,
         used_highlights = cached.used_highlights,
         used_annotations = cached.used_annotations,
-        enable_emoji = config_features.enable_emoji_icons == true,
+        enable_emoji = config_features.enable_emoji_icons ~= false,
         configuration = config,
         plugin = plugin,
         source_label = source_label,
@@ -14311,7 +14311,7 @@ local function pictureRun(ui, document_path, book_metadata, config, plugin, opts
         spec.attach = function(providers, on_change)
             showAttachMenu({
                 configuration = config, plugin = plugin, ui = ui, document_path = spec.book,
-                enable_emoji = features.enable_emoji_icons == true, chips_book_or_highlight = spec.book ~= nil,
+                enable_emoji = features.enable_emoji_icons ~= false, chips_book_or_highlight = spec.book ~= nil,
                 list = state.attached, providers = providers, on_change = on_change,
             }).open()
         end
@@ -14732,7 +14732,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             used_highlights = section_cache.used_highlights,
                             used_annotations = section_cache.used_annotations,
                             book_file = ui.document.file,
-                            enable_emoji = config_features.enable_emoji_icons == true,
+                            enable_emoji = config_features.enable_emoji_icons ~= false,
                             configuration = configuration,
                             plugin = plugin,
                             source_label = source_label,
@@ -14818,7 +14818,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             used_highlights = xray_cache.used_highlights,
                             used_annotations = xray_cache.used_annotations,
                             book_file = ui.document.file,
-                            enable_emoji = config_features.enable_emoji_icons == true,
+                            enable_emoji = config_features.enable_emoji_icons ~= false,
                             configuration = configuration,
                             plugin = plugin,
                             source_label = source_label,

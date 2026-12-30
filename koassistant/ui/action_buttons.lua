@@ -62,7 +62,7 @@ function ActionButtons:text(action)
     if action.local_handler == "quick_switch" then
         text = Constants.getEmojiText("\u{26A1}",
             require("koassistant.books.book_settings").quickAnswerLabel(self.plugin:_openBookDS(), features),
-            features.enable_emoji_icons == true)
+            features.enable_emoji_icons ~= false)
     elseif action.menu_button then
         text = action.text
     else

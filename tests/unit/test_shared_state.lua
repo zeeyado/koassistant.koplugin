@@ -742,7 +742,7 @@ TestRunner:test("Global in a chat's gear switches the reader's model; the chat f
     local mine = { provider = "anthropic", model = "mine" }
     local switched = {}
     local plugin = {
-        settings = { readSetting = function() return {} end },
+        settings = { readSetting = function() return require("plain_words")() end },
         getCurrentProvider = function() return mine.provider end,
         getCurrentModel = function() return mine.model end,
         switchModel = function(_self, provider, model)

@@ -179,6 +179,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
         "_koa_mark_same_name_migrated", "_old_text_limits_migrated",
         "_minimal_popup_simplify_migrated", "_text_search_on_migrated",
+        "_emojis_on_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -1047,8 +1048,8 @@ TestRunner:test("a settings reset leaves it as it ships: the default is not writ
         TestRunner:assertEqual(chosen, false)
     end
     -- one of five rows of that kind (the Setup Wizard asks about the automatic backup, B1128,
-    -- and shows "Show emojis" marked, B1196, while nothing is stored): every other default is
-    -- written as before
+    -- and about the emojis, B1196, while nothing is stored): every other default is written as
+    -- before
     local defaults, unset = Schema.getDefaults()
     local left = {}
     for key in pairs(unset) do left[#left + 1] = key end
@@ -1071,6 +1072,73 @@ TestRunner:test("what it ships as is written once; the fresh install and the reg
         "the settings screen reads the same value")
     TestRunner:assertTrue(source("main.lua"):find("_text_search_on_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
     TestRunner:assertTrue(source("koassistant/storage/storage_registry.lua"):find('"_text_search_on_migrated"', 1, true) ~= nil, "registered")
+end)
+
+TestRunner:suite("The emojis are on by default (B1196)")
+
+local EMOJI_KEYS = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
+local function switches(f)
+    local out = {}
+    for i, key in ipairs(EMOJI_KEYS) do out[i] = tostring(f[key]) end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("whoever never touched the switches has them on; whoever set one keeps all three as they were", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { behavior_migrated = true }
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    TestRunner:assertEqual(switches(f), "nil nil nil", "nothing written")
+    TestRunner:assertTrue(Constants.anyEmojis(f), "so the default holds")
+    -- the wizard's No, the panels' alone, and all of them
+    for _idx, case in ipairs({ { "false false false", false }, { "false true false", true }, { "true true true", true } }) do
+        local want, any = case[1], case[2]
+        f = { behavior_migrated = true }
+        local i = 0
+        for word in want:gmatch("%S+") do
+            i = i + 1
+            -- (one that was never stored was off)
+            if word == "true" or want == "false false false" then f[EMOJI_KEYS[i]] = word == "true" end
+        end
+        Migrations.run(f)
+        TestRunner:assertEqual(switches(f), want)
+        TestRunner:assertEqual(Constants.anyEmojis(f), any, want)
+    end
+    -- once: what is unset afterwards (a settings reset) follows the default
+    f.enable_emoji_icons = nil
+    Migrations.run(f)
+    TestRunner:assertEqual(switches(f), "nil true true")
+end)
+
+TestRunner:test("the settings screen says on, and a fresh install and the registry carry the stamp", function()
+    local Schema = require("koassistant.ui.settings_schema")
+    for _idx, key in ipairs(EMOJI_KEYS) do TestRunner:assertEqual(Schema:getItemById(key).default, true, key) end
+    for path, words in pairs({ ["main.lua"] = "_emojis_on_migrated = true,",
+        ["koassistant/storage/storage_registry.lua"] = '"_emojis_on_migrated"' }) do
+        local fh = assert(io.open(path, "r"))
+        local text = fh:read("*a")
+        fh:close()
+        TestRunner:assertTrue(text:find(words, 1, true) ~= nil, path)
+    end
+    -- a place that takes an unset switch for off would hide the emojis of everybody who never touched it.
+    -- (The streaming window is handed a yes or a no: gpt_query.lua's stream_settings)
+    local MAY = { "^%s*[~=]= false", "^%s*~= nil" }
+    local p = assert(io.popen("git grep -nE '[.]enable_(emoji_icons|emoji_panel_icons|data_access_indicators)' -- main.lua koassistant"))
+    local seen, wrong = 0, {}
+    for line in p:lines() do
+        for _idx, key in ipairs(EMOJI_KEYS) do
+            for after in line:gmatch("%." .. key .. "(.*)$") do
+                local fine = line:find("settings and settings." .. key, 1, true)
+                    or line:find(key .. " = saved_features." .. key .. ",", 1, true)
+                    or line:find(" = on, on, on$") or line:find('path = "features.', 1, true)
+                for _j, pattern in ipairs(MAY) do fine = fine or after:find(pattern) end
+                seen = seen + 1
+                if not fine then wrong[#wrong + 1] = line end
+            end
+        end
+    end
+    p:close()
+    TestRunner:assertTrue(seen > 30, "the places are found: " .. seen)
+    TestRunner:assertEqual(table.concat(wrong, "\n"), "", "every reader of the switches takes an unset one for on")
 end)
 
 -- (the home the headless scenarios start in is written by hand, in tests/scenarios/boot.lua: with one

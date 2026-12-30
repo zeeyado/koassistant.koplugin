@@ -69,7 +69,7 @@ local function E(emoji, text, enable) return Constants.getEmojiText(emoji, text,
 local function emojiSetting(plugin, given)
     if given ~= nil then return given end
     local f = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
-    return f.enable_emoji_icons == true
+    return f.enable_emoji_icons ~= false
 end
 
 -- One emoji per kind on the list (maintainer): a stack of books for a

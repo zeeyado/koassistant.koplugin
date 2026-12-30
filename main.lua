@@ -393,7 +393,7 @@ function AskGPT:init()
             title = props and (props.display_title or props.title),
             author = props and props.authors,
             enable_emoji = configuration and configuration.features
-                and configuration.features.enable_emoji_icons == true,
+                and configuration.features.enable_emoji_icons ~= false,
           })
         end)
       end
@@ -527,6 +527,7 @@ function AskGPT:init()
   UIManager:scheduleIn(20, function()
     self:_backupByItself()
     require("koassistant.storage.auto_sync").soon(0)
+    require("koassistant.ui.script_fonts").removeCopies()
   end)
 end
 
@@ -692,7 +693,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
               title = title,
               author = authors,
               enable_emoji = configuration and configuration.features
-                  and configuration.features.enable_emoji_icons == true,
+                  and configuration.features.enable_emoji_icons ~= false,
             })
           end,
         }})
@@ -730,7 +731,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
           title = title,
           author = authors,
           enable_emoji = configuration and configuration.features
-              and configuration.features.enable_emoji_icons == true,
+              and configuration.features.enable_emoji_icons ~= false,
         })
       end,
     })
@@ -1470,6 +1471,8 @@ function AskGPT:initSettings()
       _minimal_popup_simplify_migrated = true,
       -- Text Search's new default, on (B1073), the same way
       _text_search_on_migrated = true,
+      -- The emojis, on by default (B1196), the same way
+      _emojis_on_migrated = true,
       -- No wizard has run here yet: the welcome comes also where a key stands
       -- in apikeys.lua already (SetupWizard.faceFor; its last step clears it)
       _wizard_new_install = true,
@@ -1777,8 +1780,12 @@ function AskGPT:updateConfigFromSettings(opts)
     features.chat_window_size == "expanded")
 
   -- KOReader has no emoji font: ours is lent to it while it runs
-  require("koassistant.ui.mark_font").lendEmoji(features.enable_emoji_icons
-    or features.enable_emoji_panel_icons or features.enable_data_access_indicators)
+  local MarkFont = require("koassistant.ui.mark_font")
+  MarkFont.lendEmoji(Constants.anyEmojis(features))
+  local problem = Constants.anyEmojis(features) and MarkFont.emojiProblem(true)
+  if problem then
+    UIManager:scheduleIn(1, function() UIManager:show(InfoMessage:new{ text = problem }) end)
+  end
 
   -- Console Debug raises KOReader's log level so the plugin's logger.dbg
   -- tracing prints (issue #104). Applied here rather than only in the schema's
@@ -5997,7 +6004,7 @@ function AskGPT:viewCache(parent_dialog)
         title = props and (props.display_title or props.title),
         author = props and props.authors,
         enable_emoji = configuration and configuration.features
-            and configuration.features.enable_emoji_icons == true,
+            and configuration.features.enable_emoji_icons ~= false,
       })
     end,
   }})
@@ -6119,7 +6126,7 @@ function AskGPT:onKOAssistantBookOverview()
     title = props and (props.display_title or props.title),
     author = props and props.authors,
     enable_emoji = configuration and configuration.features
-        and configuration.features.enable_emoji_icons == true,
+        and configuration.features.enable_emoji_icons ~= false,
   })
   return true
 end
@@ -6141,7 +6148,7 @@ function AskGPT:openGroupHubFor(file, opts)
   local enable_emoji = opts.enable_emoji
   if enable_emoji == nil then
     enable_emoji = configuration and configuration.features
-      and configuration.features.enable_emoji_icons == true
+      and configuration.features.enable_emoji_icons ~= false
   end
   local self_ref = self
   local function open(group)
@@ -6785,7 +6792,7 @@ function AskGPT:showCacheViewer(cache_info)
           title = book_title,
           book_author = book_author,
           book_file = cache_info.file or (self.ui and self.ui.document and self.ui.document.file),
-          enable_emoji = features.enable_emoji_icons == true,
+          enable_emoji = features.enable_emoji_icons ~= false,
           cache_metadata = cache_metadata,
           configuration = configuration,
           plugin = self,
@@ -17772,7 +17779,7 @@ end
 function AskGPT:onKOAssistantBrowseNotebooks()
   local NotebookManager = require("koassistant.chat.notebook_manager")
   local features = self.settings:readSetting("features") or {}
-  NotebookManager:showNotebookBrowser({ enable_emoji = features.enable_emoji_icons == true })
+  NotebookManager:showNotebookBrowser({ enable_emoji = features.enable_emoji_icons ~= false })
   return true
 end
 
@@ -17785,7 +17792,7 @@ end
 function AskGPT:showNotebookBrowser()
   local NotebookManager = require("koassistant.chat.notebook_manager")
   local features = self.settings:readSetting("features") or {}
-  NotebookManager:showNotebookBrowser({ enable_emoji = features.enable_emoji_icons == true })
+  NotebookManager:showNotebookBrowser({ enable_emoji = features.enable_emoji_icons ~= false })
 end
 
 --- Browse artifacts gesture handler
@@ -17798,7 +17805,7 @@ end
 function AskGPT:showArtifactBrowser()
   local ArtifactBrowser = require("koassistant.artifacts.artifact_browser")
   local features = self.settings:readSetting("features") or {}
-  ArtifactBrowser:showArtifactBrowser({ enable_emoji = features.enable_emoji_icons == true })
+  ArtifactBrowser:showArtifactBrowser({ enable_emoji = features.enable_emoji_icons ~= false })
 end
 
 --- Library actions gesture handler

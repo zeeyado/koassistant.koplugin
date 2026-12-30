@@ -106,7 +106,7 @@ BookGroups.addBook(g.id, "/v1.epub")
 BookGroups.addBook(g.id, "/v2.epub")
 BookGroups.addBook(g.id, "/v3.epub")
 held_from["/v1.epub"] = { ["/v3.epub"] = "v3" }
-local plugin = { settings = { readSetting = function() return {} end } }
+local plugin = { settings = { readSetting = function() return require("plain_words")() end } }
 
 local function rowFor(menu, head)
     for _idx, it in ipairs(menu.item_table or {}) do

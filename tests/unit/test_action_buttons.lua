@@ -105,7 +105,7 @@ local AskGPT = assert(load(table.concat({
 local function reader(data, opts)
     opts = opts or {}
     data = data or {}
-    data.features = data.features or {}
+    data.features = require("plain_words")(data.features)
     local service = ActionService:new({
         readSetting = function(_s, key) return data[key] end,
         saveSetting = function(_s, key, value) data[key] = value end,

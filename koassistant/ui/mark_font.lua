@@ -3,10 +3,12 @@ The two fonts KOAssistant lends KOReader while it runs: the emojis of our menus,
 and panels (`lendEmoji`), and the crossed-out marks beside an action's name (B920). The
 one place that makes KOReader able to draw them.
 
-KOReader ships no emoji font. Ours is lent, never installed: no file goes into a font
-folder, no setting of KOReader's is written, nothing waits for a restart, and there is no
-device where our emojis cannot be shown. A reader who checked an emoji font of their own
-in KOReader keeps that one.
+KOReader ships no emoji font. Ours is lent, never installed: it is read from the plugin's
+own folder, no file goes into a font folder, no setting of KOReader's is written and
+nothing waits for a restart. It is lent to every reader, so there is no device where our
+emojis cannot be shown; an emoji font the reader checked in KOReader goes before it. What
+can go wrong is one thing, a font file that is gone from the plugin's folder, and a reader
+whose emojis are on is told so (emojiProblem).
 
 A mark after an action's name says what a tap will use; the same mark crossed
 out says the action needs it and cannot have it here (ActionService decides
@@ -131,7 +133,8 @@ local function lend(Font, path, place)
 end
 
 local marks    -- whether KOReader draws the crossed marks (nil = not asked for yet in this run of KOReader)
-local emojis   -- how the emoji font was lent in this run: "icons", "end" (lendEmoji)
+local emojis   -- how the emoji font was lent in this run: "icons", "end"; false = there is none (lendEmoji)
+local told     -- whether the reader knows that there is none (emojiProblem)
 
 --- Put the marks' font at the end of KOReader's fallback fonts, once.
 --- @return boolean whether KOReader can draw the crossed marks
@@ -152,39 +155,59 @@ function MarkFont.ensure()
     return marks
 end
 
--- Whether KOReader has an emoji font by itself: one the reader checked under Additional UI
--- fallback fonts, or one that KOAssistant installed before v0.27. One whose file is gone
--- is none.
-local function hasEmojis(Font, ours)
-    for _idx, name in ipairs(Font.fallbacks) do
+-- Where an emoji font of the reader's own stands in KOReader's list: one checked under
+-- Additional UI fallback fonts, or one that KOAssistant installed before v0.27. nil without
+-- one; one whose file is gone is none.
+local function placeOfTheirs(Font, ours)
+    for i, name in ipairs(Font.fallbacks) do
         if name ~= ours and name:match("[^/]*$"):find("Emoji", 1, true) then
             local ok, face = pcall(Font.getFace, Font, name, 20)
-            if ok and face then return true end
+            if ok and face then return i end
         end
     end
-    return false
+    return nil
 end
 
 --- Lend KOReader the emoji font (main.lua: at the start and after every change of a
 --- setting). With our icons on it stands where KOReader puts a reader's own additional
---- fonts, before its symbol fonts, so that all icons come from this one font. With them off
+--- fonts, before its symbol fonts, so that all icons come from this one font; right after an
+--- emoji font of the reader's own, where it draws only what that one lacks. With them off
 --- it stands at the end: KOReader's own symbols stay as they are, and an emoji in an
 --- answer or in a chat's name can be read all the same.
 --- @param icons boolean whether any of our icons are on
 function MarkFont.lendEmoji(icons)
+    if not icons then told = nil end
     if emojis == "icons" or emojis and not icons then return end
     local Font = MarkFont._fontModule()
-    local path = Font and type(Font.fallbacks) == "table" and MarkFont._path(MarkFont.EMOJI)
-    if not path then return end
-    local first = Font.additional_fallback_insert_indice or 3
-    local at = placeOf(Font, path)
-    if at and at <= first or hasEmojis(Font, path) then
-        emojis = "icons"
-    elseif icons then
-        if lend(Font, path, math.min(first, #Font.fallbacks + 1)) then emojis = "icons" end
-    elseif at or lend(Font, path, #Font.fallbacks + 1) then
-        emojis = "end"
+    if not Font or type(Font.fallbacks) ~= "table" then return end
+    local path = MarkFont._path(MarkFont.EMOJI)
+    local theirs = placeOfTheirs(Font, path)
+    local place = theirs and theirs + 1
+        or icons and math.min(Font.additional_fallback_insert_indice or 3, #Font.fallbacks + 1)
+        or #Font.fallbacks + 1
+    local at = path and placeOf(Font, path)
+    if path and (at and at <= place or lend(Font, path, place)) then
+        emojis = (icons or theirs) and "icons" or "end"
+    else
+        emojis = theirs and "icons" or false
     end
+end
+
+--- What to tell a reader whose KOReader cannot draw our emojis, nil where it can. There is
+--- one reason for it: our font file is gone from the plugin's folder, or cannot be read.
+--- @param once boolean|nil what comes by itself: with the way to do without them, and nil
+---   when the reader has been told, until the emojis were off
+--- @return string|nil
+function MarkFont.emojiProblem(once)
+    if emojis ~= false or once and told then return nil end
+    told = true
+    local _ = require("koassistant.core.gettext")
+    local T = require("ffi/util").template
+    local folder = require("koassistant.core.paths").ROOT:match("([^/]+)/*$") or "koassistant.koplugin"
+    local words = T(_("KOAssistant cannot show its emojis: their font file is missing.\n\nIt belongs here: %1\n\nInstalling KOAssistant again brings it back."),
+        folder .. "/" .. MarkFont.EMOJI)
+    if not once then return words end
+    return words .. "\n\n" .. T(_("To do without emojis: %1."), require("koassistant.ui.settings_schema").pathOf("emoji_settings"))
 end
 
 --- A mark crossed out.
@@ -198,7 +221,7 @@ end
 
 --- For the tests: as after a restart.
 function MarkFont.reset()
-    marks, emojis = nil, nil
+    marks, emojis, told = nil, nil, nil
 end
 
 return MarkFont

@@ -652,6 +652,23 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (B1196; the maintainer, 2026-12-30: "emojis should be on
+  -- by default"): the three switches of Emoji & Icons came to be on by default.
+  -- An install that never touched them follows the new default. Where one of them
+  -- is stored, the reader has been at them: all three stay as they were, and one
+  -- without a value was off. The stamp means that a pick made afterwards stays
+  -- what it is.
+  if not features._emojis_on_migrated then
+    local keys = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
+    local touched = false
+    for _idx, key in ipairs(keys) do touched = touched or features[key] ~= nil end
+    if touched then
+      for _idx, key in ipairs(keys) do features[key] = features[key] == true end
+    end
+    features._emojis_on_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 

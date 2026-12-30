@@ -22,6 +22,8 @@ local function setupPaths()
 end
 setupPaths()
 require("mock_koreader")
+-- (the rows are read by their words)
+local CONFIG = { features = require("plain_words")() }
 local TestRunner = require("test_runner"):new()
 
 local ChatFilter = require("koassistant.chat.chat_filter")
@@ -250,7 +252,7 @@ end
 
 TestRunner:test("from a book's list: the page says what it shows, and the way back to all of them is in the menu", function()
     flow(function(CHD, pages, rec, m, plugin, ui, came)
-        CHD:showChatsForDocument(ui, HARBOUR_DOC, m, {}, nil)
+        CHD:showChatsForDocument(ui, HARBOUR_DOC, m, CONFIG, nil)
         eq(pages[1].title .. " / " .. pages[1].subtitle, "Chats (3) / The Harbour", "whose chats they are")
         pages[1].onLeftButtonTap()
         eq(table.concat(rec:texts(), " | "), "Search chats\u{2026} | Filter chats\u{2026} | Delete all chats for this book")
@@ -292,7 +294,7 @@ end)
 
 TestRunner:test("the last chat a filter shows is deleted: all the others are there, and it is said", function()
     flow(function(CHD, pages, rec, m, plugin, ui, came)
-        CHD:showChatsForDocument(ui, HARBOUR_DOC, m, {}, nil)
+        CHD:showChatsForDocument(ui, HARBOUR_DOC, m, CONFIG, nil)
         pages[1].onLeftButtonTap()
         rec:tap("Filter chats\u{2026}")
         rec:tap("Date: Any \u{25BE}")
@@ -312,7 +314,7 @@ end)
 
 TestRunner:test("from the first page: every chat there is, read in a child process, and back", function()
     flow(function(CHD, pages, rec, m, plugin, ui, came, walk)
-        CHD:showChatHistoryBrowser(ui, nil, m, {}, nil)
+        CHD:showChatHistoryBrowser(ui, nil, m, CONFIG, nil)
         rec:top().onLeftButtonTap()
         rec:tap("Filter chats\u{2026}")
         eq(walk.runs .. " " .. walk.text, "1 Reading your chats\u{2026} (tap to cancel)")
@@ -354,7 +356,7 @@ end)
 
 TestRunner:test("a wait that is ended, and a window that is cancelled, leave the first page as it is", function()
     flow(function(CHD, pages, rec, m, _plugin, ui, _came, walk)
-        CHD:showChatHistoryBrowser(ui, nil, m, {}, nil)
+        CHD:showChatHistoryBrowser(ui, nil, m, CONFIG, nil)
         local first = rec:top()
         walk.completed = false
         first.onLeftButtonTap()
@@ -374,7 +376,7 @@ TestRunner:test("what a search found can be filtered; the books on top are no ch
         m.store[HARBOUR][2].messages[3].content = "The harbour is low."
         m.store[LANTERN][1].messages[3].content = "By the harbour."
         m.store[LANTERN][1].starred = true
-        CHD:showSearch(ui, m, {}, nil, { up = function() end })
+        CHD:showSearch(ui, m, CONFIG, nil, { up = function() end })
         rec:type("harbour")
         rec:tap("Search")
         eq(pages[1].title .. " / " .. pages[1].subtitle .. ": " .. rowsOf(pages[1]),
@@ -395,7 +397,7 @@ end)
 TestRunner:test("a chat that was deleted meanwhile: a tap on its row says so, and the list is there without it", function()
     Lists.flow(function(CHD, pages, rec, m)
         local ui = { koassistant = pluginOf() }
-        CHD:showChatHistoryBrowser(ui, nil, m, {}, nil)
+        CHD:showChatHistoryBrowser(ui, nil, m, CONFIG, nil)
         rec:top().onLeftButtonTap()
         rec:tap("Filter chats\u{2026}")
         rec:tap("Show 4 chats")
@@ -412,7 +414,7 @@ end)
 
 TestRunner:test("a list of one chat has nothing to filter", function()
     flow(function(CHD, pages, rec, m, _plugin, ui)
-        CHD:showChatsForDocument(ui, { path = LANTERN, title = "The Lantern Road" }, m, {}, nil)
+        CHD:showChatsForDocument(ui, { path = LANTERN, title = "The Lantern Road" }, m, CONFIG, nil)
         pages[1].onLeftButtonTap()
         eq(rec:top().buttons[2][1].text, "Filter chats\u{2026}")
         eq(rec:top().buttons[2][1].enabled, false)

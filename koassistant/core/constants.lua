@@ -415,8 +415,16 @@ Constants.SIGNS = {
 -- (0.166) on both sides it stands where an emoji would, and so do its words.
 local THIN_SPACE = "\u{2009}"
 
+--- Whether any of our emojis show (Emoji & Icons): in the menus and buttons, on the
+--- panels, beside an action's name. Each is on unless the reader turned it off.
+--- @param features table
+function Constants.anyEmojis(features)
+    return features.enable_emoji_icons ~= false or features.enable_emoji_panel_icons ~= false
+        or features.enable_data_access_indicators ~= false
+end
+
 --- Get text with optional emoji prefix
---- Returns emoji version if enable_emoji_icons is true, otherwise text-only version
+--- Returns emoji version if enable_emoji_icons is on, otherwise text-only version
 --- @param emoji string: The emoji to show when enabled (e.g., "🔍")
 --- @param text string: The text to show (e.g., "Web ON")
 --- @param enable_emoji boolean: Whether emoji icons are enabled

@@ -141,7 +141,7 @@ end
 local function plugin(o)
     o = o or {}
     shown, koreader = {}, o.koreader or {}
-    local store = { features = o.features or {} }
+    local store = { features = require("plain_words")(o.features) }
     for k, v in pairs(o.settings or {}) do store[k] = v end
     local p = { calls = {}, args = {} }
     p.settings = {

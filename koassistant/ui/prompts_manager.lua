@@ -1679,7 +1679,7 @@ function PromptsManager:showToolbarButtonsManager(on_close_callback, not_here)
         words = function(id)
             local name, what = toolbarButtonWords(id)
             local sign = Constants.SESSION_CHIP_SIGNS[id]
-            if sign then name = Constants.getEmojiText(sign, name, features().enable_emoji_icons == true) end
+            if sign then name = Constants.getEmojiText(sign, name, features().enable_emoji_icons ~= false) end
             if not_here and not_here[id] then what = _("not in this window") end
             return name, what
         end,

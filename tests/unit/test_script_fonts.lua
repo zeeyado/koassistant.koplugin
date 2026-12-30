@@ -6,10 +6,11 @@
 -- KOReader's folder, emoji from the plugin's), the memo, the Settings row's
 -- label and rows, the run pass (script runs and emoji in spans), the
 -- direction pass writing direction alone, the viewer's one pipeline, the
--- files in the installed KOReader when it is there, and the folder the
--- renderer reads the faces from (MuPDF 1.28 loads a font a page's style sheet
--- names only from the page's resource folder: the maintainer's Android
--- readers, 2026-11-17).
+-- files in the installed KOReader when it is there, and how the rules name a
+-- file (MuPDF 1.28 loads a font a page's style sheet names only from the page's
+-- resource folder: the maintainer's Android readers, 2026-11-17): each is read
+-- where it lies, by the way to it from the top folder (B1196). That MuPDF finds
+-- it so is the headless scenario's: tests/scenarios/s99_fonts_where_they_lie.lua.
 
 local function setupPaths()
     local info = debug.getinfo(1, "S")
@@ -53,14 +54,14 @@ local FAKE_DIR = "/fake/fonts"
 local FAKE_PLUGIN = "/fake/plugin"
 local files = {}
 local saved = { dir = SF._fontsDir, plugin = SF._pluginDir, exists = SF._fileExists, cre = SF._cre,
-    resource = SF._resourceDir, size = SF._fileSize, mkdir = SF._makeDir, copy = SF._copyFile }
+    top = SF._topFolder, here = SF._here }
 SF._fontsDir = function() return FAKE_DIR end
 SF._pluginDir = function() return FAKE_PLUGIN end
 SF._fileExists = function(path) return files[path] == true end
 SF._cre = function() return nil end
--- No resource folder in the tests of the rules themselves: each file is named
--- by its path there. The folder has its own tests below.
-SF._resourceDir = function() return nil end
+-- No top folder in the tests of the rules themselves: each file is named by its
+-- path there. How a rule names it otherwise has its own tests below.
+SF._topFolder = function() return nil end
 local function have(...)
     files = {}
     for _idx, rel in ipairs({ ... }) do
@@ -350,140 +351,71 @@ TestRunner:test("the installed KOReader ships the faces and they resolve by file
     end
 end)
 
--- ── The folder the renderer reads the faces from ───────────────────────────
--- A fake disk: sizes per path; a copy gives its target the source's size
-local RES = "/data/koassistant_fonts"
-local sizes, copies, made, copy_fails = {}, {}, {}, {}
-local function disk(list)
-    files, sizes, copies, made, copy_fails = {}, {}, {}, {}, {}
-    for path, size in pairs(list) do
-        files[path] = true
-        sizes[path] = size
-    end
-    SF.reset()
-end
+-- ── How the rules name a file ──────────────────────────────────────────────
 SF._fontsDir = function() return FAKE_DIR end
 SF._pluginDir = function() return FAKE_PLUGIN end
 SF._fileExists = function(path) return files[path] == true end
-SF._resourceDir = function() return RES end
-SF._fileSize = function(path) return sizes[path] end
-SF._makeDir = function(dir)
-    made[#made + 1] = dir
-    return true
-end
-SF._copyFile = function(from, to)
-    copies[#copies + 1] = { from, to }
-    if copy_fails[from] then return false end
-    files[to], sizes[to] = true, sizes[from]
-    return true
-end
+SF._topFolder = function() return "/" end
+SF._here = function() return "/mnt/onboard/.adds/koreader" end
 local REG = FAKE_DIR .. "/noto/NotoNaskhArabic-Regular.ttf"
 local BOLD = FAKE_DIR .. "/noto/NotoNaskhArabic-Bold.ttf"
 local EMOJI = FAKE_PLUGIN .. "/fonts/NotoEmoji-Regular.ttf"
-
-TestRunner:test("the faces are copied once into the plugin's own folder, named there by file name and size, and the folder is handed over", function()
-    disk({ [REG] = 133024, [BOLD] = 132732, [EMOJI] = 879832 })
-    local css, dir = SF.css({})
-    TestRunner:assertEqual(dir, RES, "the folder for the window's html_resource_directory")
-    TestRunner:assertTrue(css:find("@font-face { font-family: 'KOA RTL'; src: url('NotoNaskhArabic-Regular-133024.ttf'); }", 1, true) ~= nil,
-        "the regular file by its name in the folder")
-    TestRunner:assertTrue(css:find("src: url('NotoNaskhArabic-Bold-132732.ttf'); font-weight: bold; }", 1, true) ~= nil, "the bold file")
-    TestRunner:assertTrue(css:find("src: url('NotoEmoji-Regular-879832.ttf')", 1, true) ~= nil, "the emoji file")
-    TestRunner:assertTrue(css:find("url('/", 1, true) == nil, "no rule names a path on disk (MuPDF 1.28 refuses one)")
-    TestRunner:assertEqual(#copies, 3, "three files copied")
-    TestRunner:assertEqual(copies[1][1], REG, "from where KOReader keeps it")
-    TestRunner:assertEqual(copies[1][2], RES .. "/NotoNaskhArabic-Regular-133024.ttf", "into the folder")
-    TestRunner:assertEqual(made[1], RES, "the folder made first")
-    -- built once: the next window copies nothing; nor does the next KOReader start
-    SF.css({})
-    TestRunner:assertEqual(#copies, 3, "memoized: no copy for the next window")
+local function disk(...)
+    files = {}
+    for _idx, path in ipairs({ ... }) do files[path] = true end
     SF.reset()
-    local again, dir2 = SF.css({})
-    TestRunner:assertEqual(#copies, 3, "after a restart the copies are found by name and size")
-    TestRunner:assertEqual(again, css, "the same rules")
-    TestRunner:assertEqual(dir2, RES, "and the folder")
+end
+
+TestRunner:test("each file is named by the way to it from the top folder, which the window hands over", function()
+    disk(REG, BOLD, EMOJI)
+    local css, dir = SF.css({})
+    TestRunner:assertEqual(dir, "/", "the folder for the window's html_resource_directory")
+    TestRunner:assertTrue(css:find("@font-face { font-family: 'KOA RTL'; src: url('fake/fonts/noto/NotoNaskhArabic-Regular.ttf'); }", 1, true) ~= nil,
+        "KOReader's file, in KOReader's folder")
+    TestRunner:assertTrue(css:find("src: url('fake/fonts/noto/NotoNaskhArabic-Bold.ttf'); font-weight: bold; }", 1, true) ~= nil, "its bold one")
+    TestRunner:assertTrue(css:find("src: url('fake/plugin/fonts/NotoEmoji-Regular.ttf')", 1, true) ~= nil, "the emojis', in the plugin's")
+    TestRunner:assertTrue(css:find("url('/", 1, true) == nil, "no rule names a path on disk (MuPDF 1.28 refuses one)")
     -- a document declares only the faces its spans name, and gets the folder only with a rule
     local none, none_dir = SF.css({}, "<p>plain english</p>")
     TestRunner:assertEqual(none, "", "an English document declares no face")
     TestRunner:assertEqual(none_dir, nil, "and takes no folder")
     local _only, only_dir = SF.css({}, '<p><span class="koa-emoji">x</span></p>')
-    TestRunner:assertEqual(only_dir, RES, "the emoji face alone: the folder")
+    TestRunner:assertEqual(only_dir, "/", "the emoji face alone: the folder")
 end)
 
-TestRunner:test("a file that left the folder is copied again; a font KOReader replaced takes a new name", function()
-    disk({ [REG] = 133024, [BOLD] = 132732 })
-    SF.css({}, '<p><span class="koa-arab">x</span></p>')
-    TestRunner:assertEqual(#copies, 2, "copied")
-    -- the folder is safe to delete: the next window finds the file gone
-    local gone = RES .. "/NotoNaskhArabic-Regular-133024.ttf"
-    files[gone], sizes[gone] = nil, nil
-    local css, dir = SF.css({}, '<p><span class="koa-arab">x</span></p>')
-    TestRunner:assertEqual(#copies, 3, "the missing file copied again, the other left alone")
-    TestRunner:assertEqual(copies[3][2], gone, "the same name")
-    TestRunner:assertTrue(css:find("NotoNaskhArabic-Regular-133024.ttf", 1, true) ~= nil and dir == RES, "the rules as before")
-    -- a KOReader update ships another file under the same name
-    sizes[REG] = 140000
-    SF.reset()
-    local newer = SF.css({}, '<p><span class="koa-arab">x</span></p>')
-    TestRunner:assertTrue(newer:find("url('NotoNaskhArabic-Regular-140000.ttf')", 1, true) ~= nil, "the new file under a new name")
-    TestRunner:assertEqual(copies[#copies][2], RES .. "/NotoNaskhArabic-Regular-140000.ttf", "copied beside the old one, never over it")
+TestRunner:test("a folder's name is written so that an address can hold it, and a path that begins where KOReader runs is made whole", function()
+    TestRunner:assertEqual(SF.address("/Users/me/Library/Application Support/koreader/fonts/A_b-c.d~e.ttf"),
+        "Users/me/Library/Application%20Support/koreader/fonts/A_b-c.d~e.ttf")
+    TestRunner:assertEqual(SF.address("/x/Odd'Name(1) 100%#.otf"), "x/Odd%27Name%281%29%20100%25%23.otf")
+    TestRunner:assertEqual(SF.address("/b\u{FC}cher/f.ttf"), "b%C3%BCcher/f.ttf")
+    TestRunner:assertEqual(SF.address("plugins/koassistant.koplugin/fonts/f.ttf"),
+        "mnt/onboard/.adds/koreader/plugins/koassistant.koplugin/fonts/f.ttf")
 end)
 
-TestRunner:test("a name the folder and the style sheet can both hold", function()
-    disk({ ["/fonts dir/W_qalam Regular.ttf"] = 100, ["/x/Odd'Name(1).otf"] = 7, ["/x/noext"] = 5 })
-    TestRunner:assertEqual(SF.resource("/fonts dir/W_qalam Regular.ttf"), "W_qalam_Regular-100.ttf", "a space")
-    TestRunner:assertEqual(SF.resource("/x/Odd'Name(1).otf"), "Odd_Name_1_-7.otf", "a quote and brackets")
-    TestRunner:assertEqual(SF.resource("/x/noext"), "noext-5", "no extension")
-    TestRunner:assertEqual(SF.resource("/x/not-there.ttf"), nil, "a file that is not there")
-    TestRunner:assertEqual(SF.resource(nil), nil, "no path")
-end)
-
-TestRunner:test("a face that cannot be copied is named by its path (MuPDF before 1.28 loads it); no folder when no rule needs one", function()
-    disk({ [REG] = 133024, [BOLD] = 132732, [EMOJI] = 879832 })
-    copy_fails[REG], copy_fails[BOLD], copy_fails[EMOJI] = true, true, true
+TestRunner:test("a device that does not let an app look at its top folder: each file by its path, and no folder", function()
+    disk(REG, BOLD, EMOJI)
+    SF._topFolder = function() return nil end
     local css, dir = SF.css({})
-    TestRunner:assertTrue(css:find("src: url('" .. REG .. "'); }", 1, true) ~= nil, "the regular file by its path")
-    TestRunner:assertTrue(css:find("src: url('" .. EMOJI .. "')", 1, true) ~= nil, "the emoji file by its path")
-    TestRunner:assertEqual(dir, nil, "no rule names a file in the folder: none handed over")
-    -- one face in the folder, another not: the folder is handed over for the one
-    disk({ [REG] = 133024, [BOLD] = 132732, [EMOJI] = 879832 })
-    copy_fails[EMOJI] = true
-    local mixed, mixed_dir = SF.css({})
-    TestRunner:assertTrue(mixed:find("url('NotoNaskhArabic-Regular-133024.ttf')", 1, true) ~= nil, "the Arabic face from the folder")
-    TestRunner:assertTrue(mixed:find("src: url('" .. EMOJI .. "')", 1, true) ~= nil, "the emoji face by its path")
-    TestRunner:assertEqual(mixed_dir, RES, "the folder for the Arabic face")
-    -- no data folder at all (a runtime without KOReader's): every file by its path
-    disk({ [REG] = 133024, [BOLD] = 132732 })
-    SF._resourceDir = function() return nil end
-    local bare, bare_dir = SF.css({}, '<p><span class="koa-arab">x</span></p>')
-    TestRunner:assertTrue(bare:find("src: url('" .. REG .. "'); }", 1, true) ~= nil and bare_dir == nil, "by path, no folder")
-    TestRunner:assertEqual(#copies, 0, "nothing copied")
-    SF._resourceDir = function() return RES end
+    TestRunner:assertTrue(css:find("src: url('" .. REG .. "'); }", 1, true) ~= nil and css:find("src: url('" .. EMOJI .. "')", 1, true) ~= nil,
+        "MuPDF before 1.28 loads them so")
+    TestRunner:assertEqual(dir, nil, "a folder MuPDF cannot open would leave the window without its page")
+    SF._topFolder = function() return "/" end
+    SF.reset()
 end)
 
-TestRunner:test("the real copy: whole, byte for byte, never a cut file under the final name", function()
-    local dir = os.tmpname()
-    os.remove(dir)
-    local from, to = dir .. "_from.bin", dir .. "_to.bin"
-    local body = {}
-    for i = 1, 200000 do body[i] = string.char(i % 256) end
-    body = table.concat(body)
-    local f = assert(io.open(from, "wb"))
-    f:write(body)
-    f:close()
-    TestRunner:assertTrue(saved.copy(from, to), "copied")
-    local g = assert(io.open(to, "rb"))
-    local copied = g:read("*a")
-    g:close()
-    TestRunner:assertTrue(copied == body, "byte for byte (200000 bytes, past one chunk)")
-    TestRunner:assertTrue(io.open(to .. ".part", "rb") == nil, "nothing left beside it")
-    TestRunner:assertTrue(not saved.copy(dir .. "_missing.bin", to), "a source that is not there: false")
-    TestRunner:assertTrue(not saved.copy(from, dir .. "_nodir/x.bin"), "a folder that is not there: false")
-    os.remove(from)
-    os.remove(to)
+TestRunner:test("a picture an answer names leaves the page; a dictionary's own stay", function()
+    TestRunner:assertEqual(SF.markRuns('<p>a <img src="/x/y.png" alt="z"/> b</p>'), '<p>a [image]<wbr src="/x/y.png" alt="z"/> b</p>')
+    TestRunner:assertEqual(SF.markRuns("<svg><image href='/x'/></svg><IMG src=x>"), "<svg>[image]<wbr href='/x'/></svg>[image]<wbr src=x>")
+    TestRunner:assertEqual(SF.markRuns("<p>&lt;img&gt; <imagine></p>"), "<p>&lt;img&gt; <imagine></p>", "no other tag, no text")
+    TestRunner:assertEqual(SF.markRuns('<p><img src="y.png"/></p>', true), '<p><img src="y.png"/></p>')
+    local v = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/chatgptviewer.lua", "r"))
+    local src = v:read("*a")
+    v:close()
+    TestRunner:assertTrue(src:find("ScriptFonts.markRuns(html, opts.folder ~= nil)", 1, true) ~= nil,
+        "an entry's pictures stay only with a folder of its own in place of the fonts' one")
 end)
 
-TestRunner:test("the stream view hands the folder over too; the folder is registered", function()
+TestRunner:test("the stream view hands the folder over too", function()
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/request/stream_markdown.lua", "r"))
     local src = f:read("*a")
     f:close()
@@ -503,14 +435,10 @@ TestRunner:test("the stream view hands the folder over too; the folder is regist
         local _, handed = text:gsub("html_resource_directory = font_dir,", "")
         TestRunner:assertEqual(handed, widgets, file .. ": each HTML widget gets the folder")
     end
-    local r = assert(io.open(PLUGIN_DIR .. "/koassistant/storage/storage_registry.lua", "r"))
-    local reg = r:read("*a")
-    r:close()
-    TestRunner:assertTrue(reg:find('location = "data_dir", ref = "' .. SF.FOLDER .. '"', 1, true) ~= nil, "the folder is in the storage registry")
 end)
 
 SF._fontsDir, SF._pluginDir, SF._fileExists, SF._cre = saved.dir, saved.plugin, saved.exists, saved.cre
-SF._resourceDir, SF._fileSize, SF._makeDir, SF._copyFile = saved.resource, saved.size, saved.mkdir, saved.copy
+SF._topFolder, SF._here = saved.top, saved.here
 SF.reset()
 
 print(string.format("\nResults: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

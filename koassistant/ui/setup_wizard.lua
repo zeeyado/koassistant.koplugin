@@ -371,8 +371,7 @@ end
 
 -- Whether any of the icon switches is on
 local function iconsOn(features)
-    return (features.enable_emoji_icons or features.enable_emoji_panel_icons
-        or features.enable_data_access_indicators) and true or false
+    return require("koassistant.core.constants").anyEmojis(features)
 end
 
 local function readFileApiKeys()
@@ -483,13 +482,14 @@ end
 --- Whether a step has something to ask this install, for a chain and for the
 --- update check (update = true); the topic menu opens every step. A question
 --- whose answer nobody could see is not asked: the one about a long-pressed
---- word (dictionaryAsks), and in an update check the emojis where they are on
---- (the maintainer, 2026-10-19), and the automatic backup
+--- word (dictionaryAsks), and in an update check the emojis where the reader
+--- has them on already (the maintainer, 2026-10-19; on by default alone is not
+--- that: a reader who was never asked is), and the automatic backup
 --- where the reader has picked something already.
 --- @param provider_to_come boolean|nil the provider is still being asked about:
 ---   count the questions that need one as if it were connected
 function SetupWizard.applies(plugin, key, update, provider_to_come)
-    if key == "icons" and update then return not iconsOn(feats(plugin)) end
+    if key == "icons" and update then return not (probeRaw(plugin, "icons") and iconsOn(feats(plugin))) end
     -- After an update alone, and only of a reader whose own list of tiles was kept
     if key == "panels" then
         return update == true
@@ -983,23 +983,23 @@ function SetupWizard.stepLanguage(plugin, ctx, next_step)
     end })
 end
 
---- The emojis, the last question. "Show emojis" is marked from the start, unless the
---- reader has said No (the maintainer, 2026-12-29: "basically we are informing the user
---- that we use these icons, and they can say no"). The same on every device: there is no
---- font to look for or to install (mark_font.lua). An answer writes the three switches of
---- Emoji & Icons, in the menus and buttons, on the panels and beside an action's name.
+--- The emojis, the last question. They are on from the start, so "Show emojis" is marked,
+--- unless the reader has said No (the maintainer, 2026-12-29: "basically we are informing
+--- the user that we use these icons, and they can say no"). The same on every device: there
+--- is no font to look for or to install (mark_font.lua). An answer writes the three switches
+--- of Emoji & Icons, in the menus and buttons, on the panels and beside an action's name.
 function SetupWizard.stepIcons(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "icons") then
         return next_step()
     end
-    local decided = probeRaw(plugin, "icons")
-    local draft = { value = (iconsOn(feats(plugin)) or not decided) and "on" or "off" }
+    local draft = { value = iconsOn(feats(plugin)) and "on" or "off" }
     -- (so that they look here as they will in the menus)
-    require("koassistant.ui.mark_font").lendEmoji(true)
+    local MarkFont = require("koassistant.ui.mark_font")
+    MarkFont.lendEmoji(true)
     question(ctx, {
         title = topicLabel("icons"),
         sample = "📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖",
-        text = _("KOAssistant uses emojis as icons in its menus, buttons and panels."),
+        text = MarkFont.emojiProblem() or _("KOAssistant uses emojis as icons in its menus, buttons and panels."),
         rows = { { pick(draft, "on", _("Show emojis")), pick(draft, "off", _("No emojis")) } },
         note = later("emoji_settings"),
     }, { skip = next_step, next = function()

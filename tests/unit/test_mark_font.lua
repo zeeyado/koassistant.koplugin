@@ -7,7 +7,7 @@
 --
 -- What KOReader itself does with them (the drawing, texts already on the screen,
 -- the engine's limit) is the headless scenarios': tests/scenarios/
--- s30_crossed_marks.lua and s62_emojis_lent.lua.
+-- s30_crossed_marks.lua and s98_emojis_lent.lua.
 --
 -- Run: lua tests/unit/test_mark_font.lua  (or lua tests/run_tests.lua --unit)
 
@@ -202,12 +202,16 @@ TestRunner:test("the emojis' font: with our icons on where KOReader puts a reade
     TestRunner:assertEqual(Font.fallbacks[3], EMOJI, "turned on later in the same run")
 end)
 
-TestRunner:test("KOReader's own emoji font is kept; one that was deleted counts for none", function()
+TestRunner:test("an emoji font of the reader's own goes first and ours right behind it; one that was deleted counts for none", function()
     for _idx, name in ipairs({ "/fonts/NotoEmoji-Regular.ttf", "/fonts/NotoEmoji-VariableFont_wght.ttf" }) do
-        local Font = numbered({ "sans", "cjk", name, "symbols" })
-        MarkFont.lendEmoji(true)
-        TestRunner:assertEqual(#Font.fallbacks, 4, name .. ": nothing is added")
-        Font = numbered({ "sans", "cjk", name, "symbols" }, { [name] = true })
+        for _j, icons in ipairs({ true, false }) do
+            local Font = numbered({ "sans", "cjk", "greek", name, "symbols" })
+            MarkFont.lendEmoji(icons)
+            MarkFont.reset()
+            MarkFont.lendEmoji(true)
+            TestRunner:assertEqual(table.concat(Font.fallbacks, " "), "sans cjk greek " .. name .. " " .. EMOJI .. " symbols", name)
+        end
+        local Font = numbered({ "sans", "cjk", name, "symbols" }, { [name] = true })
         MarkFont.lendEmoji(true)
         TestRunner:assertEqual(table.concat(Font.fallbacks, " "), "sans cjk " .. EMOJI .. " " .. name .. " symbols", name)
     end
@@ -241,6 +245,41 @@ TestRunner:test("no emojis where the file is not there or KOReader cannot open i
     TestRunner:assertEqual(#Font.fallbacks, 3)
     MarkFont._fontModule = function() return {} end
     MarkFont.lendEmoji(true)
+end)
+
+TestRunner:test("a reader whose emojis cannot be drawn is told why, once while they are on", function()
+    numbered({ "sans", "cjk", "symbols" })
+    TestRunner:assertEqual(MarkFont.emojiProblem(), nil, "nothing has been tried yet")
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(MarkFont.emojiProblem(), nil, "the font is there")
+
+    local Font = numbered({ "sans", "cjk", "symbols" })
+    MarkFont._path = function() return nil end
+    MarkFont.lendEmoji(true)
+    local words = MarkFont.emojiProblem(true)
+    TestRunner:assertTrue(words:find("fonts/NotoEmoji-Regular.ttf", 1, true) ~= nil
+        and words:find("Settings → Menus & Buttons → Emoji & Icons", 1, true) ~= nil, words)
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(MarkFont.emojiProblem(true), nil, "by itself once")
+    for _idx = 1, 2 do
+        local asked = MarkFont.emojiProblem()
+        TestRunner:assertTrue(words:sub(1, #asked) == asked and asked:find("again brings it back.", 1, true) ~= nil,
+            "where it is asked for, each time, and without the way to the switch: " .. tostring(asked))
+    end
+    MarkFont.lendEmoji(false)
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(MarkFont.emojiProblem(true), words, "and when they are turned on again")
+    -- the file is back while KOReader runs: the next look finds it
+    MarkFont._path = function() return EMOJI end
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(MarkFont.emojiProblem(), nil)
+    TestRunner:assertEqual(Font.fallbacks[3], EMOJI)
+
+    -- a font of the reader's own draws them: nothing is wrong
+    numbered({ "sans", "cjk", "/fonts/NotoEmoji-Regular.ttf", "symbols" })
+    MarkFont._path = function() return nil end
+    MarkFont.lendEmoji(true)
+    TestRunner:assertEqual(MarkFont.emojiProblem(), nil)
 end)
 
 TestRunner:test("a name KOReader has no crossed copy for gives none", function()

@@ -588,7 +588,7 @@ function BookPage.show(opts)
     local enable_emoji = opts.enable_emoji
     if enable_emoji == nil then
         local f = plugin.settings and plugin.settings:readSetting("features") or {}
-        enable_emoji = f.enable_emoji_icons == true
+        enable_emoji = f.enable_emoji_icons ~= false
     end
     local ctx = { plugin = plugin, ui = ui, file = file,
         title = title, author = author, is_open_book = is_open_book,

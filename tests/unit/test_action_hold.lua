@@ -32,7 +32,7 @@ local function same(got, want, what) TestRunner:assertEqual(got, want, what) end
 -- A plugin with the real lists and actions, over settings of its own
 local function world(features, spec)
     spec = spec or {}
-    spec.features = features or {}
+    spec.features = require("plain_words")(features)
     local walk = Walk.new(ui, spec)
     walk.plugin._xrayTapOpens = function() return false end
     walk.plugin.onKOAssistantSettings = function(_p, id) walk.said[#walk.said + 1] = "Settings at " .. id end

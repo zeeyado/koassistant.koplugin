@@ -138,7 +138,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-Turn on **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of a Chat/Action window and the action manager. An action has the same marks in all of them. Only a Chat/Action window's own **Web** and **Quick** chips change them, for that window.
+With **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** on, as it is by default (independent of Emoji Menu Icons), each action's name is followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of a Chat/Action window and the action manager. An action has the same marks in all of them. Only a Chat/Action window's own **Web** and **Quick** chips change them, for that window.
 
 How the action gets the book:
 
@@ -297,7 +297,7 @@ Which flags each data type needs (relevant when you create custom actions from s
 
 \* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is what Surrounding Context says (**Settings → AI Answers → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone, with every action. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Yes**. For one action it is the row **Surrounding Context** on its page (`use_surrounding_context` in `custom_actions.lua`). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
-> **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
+> **Tip:** with **Emoji Action Indicators** on (see [Seeing What an Action Uses](#seeing-what-an-action-uses)), open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 
 ### When an Action Is Blocked
 

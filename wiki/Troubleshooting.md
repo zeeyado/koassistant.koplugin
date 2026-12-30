@@ -27,7 +27,7 @@ Actions that use document text still work without it: they do not fail, the AI i
 
 **Quick fix:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included; **Default (Ask)** brings the questions back. A preset leaves each book's own values alone, so a book set to Never stays that way.
 
-**See what an action needs:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)).
+**See what an action needs:** the marks after each action's name show what a tap on it will use (**Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators**, on by default: 📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)).
 
 ## Text extraction not working
 
@@ -54,9 +54,15 @@ Why it asks: extraction sends the book's content to the provider, raises token u
 
 The Markdown view draws Arabic, Persian and Urdu in Noto Naskh Arabic, Devanagari in KOReader's Noto UI face and emoji with the bundled Noto Emoji: its renderer (KOReader's MuPDF) cannot fall back letter by letter, but it takes a named font file for a run of text, and that is how each script gets its face wherever it appears, a word inside an English sentence included. A letter none of those faces cover (Thai, for one) goes to a fixed fallback face (the CJK font, then FreeSerif). If text renders wrongly there, switch to plain text: for one window with **View: Markdown** in its gear menu (in a dictionary window, the **MD ON / TXT ON** button), or for good with **Settings → Answer Windows → View Mode → Plain Text**; plain text uses KOReader's interface fonts letter by letter and keeps headers, bold and lists readable ([Chat Windows](Chat-Windows#markdown-and-plain-text)). For the Arabic face, **Settings → Answer Windows → Text & Fonts → Right-to-left text font** picks Noto Sans Arabic UI, any font KOReader knows, or None.
 
-The plugin keeps a copy of each of those font files in `koassistant_fonts/` under KOReader's data folder, made the first time an answer needs the face, because KOReader's renderer reads a window's fonts from a folder the window hands it (since MuPDF 1.28, in KOReader's builds from November 2026, it reads them from nowhere else). The folder is safe to delete; a missing file is copied again when an answer needs it.
+Nothing is installed or copied for this: each font is read where it lies, KOReader's own in KOReader's folder and the emoji font in the plugin's.
 
 Every window stays in your view mode whatever the language; plain text is your choice (the button, View Mode, or **Plain Text** for the dictionary windows), never automatic ([Languages](Languages#right-to-left-scripts)). Direction itself is not a font question: in the Markdown view every paragraph is laid out in its own direction ([Chat Windows](Chat-Windows#markdown-and-plain-text)).
+
+## Emojis show as empty boxes
+
+KOAssistant draws its emojis with a font of its own, `fonts/NotoEmoji-Regular.ttf` in the plugin's folder (`koassistant.koplugin`). It reads that file and no other: nothing is installed, nothing has to be set in KOReader, and the fonts in KOReader's `fonts` folder or on your computer play no part. (One exception: an emoji font you have checked yourself under KOReader's **Device → Additional UI fallback fonts** is asked first.)
+
+So one thing can be wrong: the file is missing, because the plugin's folder was copied in part or the file was deleted. KOAssistant then says so when it starts, and in the emoji question of the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard). Install KOAssistant again as in a [manual update](Backups-and-Updates#manual-update), with the version you have or a newer one; your settings, keys and chats stay. To do without emojis, turn them off under **Settings → Menus & Buttons → Emoji & Icons** ([Emoji & Icons](Actions-and-Menus#emoji--icons)).
 
 ## "No API key found"
 

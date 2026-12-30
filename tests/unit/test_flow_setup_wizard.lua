@@ -690,8 +690,8 @@ TestRunner:test("what each topic is set to, in the words of its own window", fun
     TestRunner:assertEqual(state({}, "language"), "not set")
     locale = "de"
     TestRunner:assertEqual(state({}, "language"), "Deutsch (auto)")
-    TestRunner:assertEqual(state({}, "icons"), "off")
-    TestRunner:assertEqual(state({ enable_emoji_icons = false }, "icons"), "off")
+    TestRunner:assertEqual(state({}, "icons"), "on")
+    TestRunner:assertEqual(state(require("plain_words")(), "icons"), "off")
     TestRunner:assertEqual(state({ enable_emoji_icons = true }, "icons"), "on")
 
     -- the two panels are two lines, each with its gestures; the mode is named where it is not the panel's own
@@ -1399,7 +1399,8 @@ local EMOJIS = "Emoji icons\n📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖\nKOAss
     .. "Later: Settings → Menus & Buttons → Emoji & Icons."
 local SWITCHES = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
 
-TestRunner:test("the question about emojis: Show emojis is marked until the reader has said No, and No is a stored answer", function()
+TestRunner:test("the question about emojis: they are on by default, and No is a stored answer", function()
+    local OFF = require("plain_words")()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local MarkFont = require("koassistant.ui.mark_font")
     local lend, lent = MarkFont.lendEmoji, nil
@@ -1430,7 +1431,7 @@ TestRunner:test("the question about emojis: Show emojis is marked until the read
     TestRunner:assertEqual(answers(stored), "false false false", "stored, so that no later update check asks again")
     ui:restore()
     -- asked again: what was answered is marked, and Skip leaves it
-    ui = step({ enable_emoji_icons = false }, { force = true })
+    ui = step(OFF, { force = true })
     TestRunner:assertEqual(rowsOf(ui), "○ Show emojis | ● No emojis | Skip | Next")
     ui:restore()
     ui, stored = step({ enable_emoji_icons = true, enable_emoji_panel_icons = false }, { force = true })
@@ -1446,26 +1447,33 @@ TestRunner:test("the question about emojis: Show emojis is marked until the read
     ui:restore()
     -- answered: passed by, and an update check does not count them where they are on
     went_on = 0
-    ui = step({ enable_emoji_icons = false }, {})
+    ui = step(OFF, {})
     TestRunner:assertTrue(ui:top() == nil and went_on == 1)
     ui:restore()
     local function applies(features) return SetupWizard.applies((selectionPlugin(features)), "icons", true) end
-    TestRunner:assertFalse(applies({ enable_data_access_indicators = true }), "one of the three is on")
-    TestRunner:assertTrue(applies({}), "none is")
+    TestRunner:assertFalse(applies({ enable_data_access_indicators = true }), "the reader has one of the three on")
+    TestRunner:assertTrue(applies({}), "on by default alone: a reader who was never asked is")
+    TestRunner:assertTrue(applies(OFF), "none is")
     -- a settings reset puts an answer back to none
     local Schema = require("koassistant.ui.settings_schema")
     local reset = Schema.applyDefaults({ enable_emoji_icons = true, enable_emoji_panel_icons = false }, {})
     for _i, key in ipairs(SWITCHES) do
         TestRunner:assertEqual(reset[key], nil, key)
-        TestRunner:assertEqual(Schema:getItemById(key).default, false, key .. ": off until the reader has answered")
+        TestRunner:assertEqual(Schema:getItemById(key).default, true, key .. ": on until the reader has said No")
     end
     -- what a version before v0.27 left of its own font's installation asks for nothing and changes nothing
     local OLD = { _wizard_font_pending_confirm = true, _wizard_resume = { update = true, steps = { "icons" } } }
-    TestRunner:assertEqual(SetupWizard.stateOf((selectionPlugin(OLD)), "icons"), "off")
+    TestRunner:assertEqual(SetupWizard.stateOf((selectionPlugin(OLD)), "icons"), "on")
     ui = step(OLD, { force = true })
     TestRunner:assertEqual(ui:top().title, EMOJIS)
     ui:restore()
-    MarkFont.lendEmoji = lend
+    -- the font file gone from the plugin's folder: said in the question's place, each time it is opened
+    local problem = MarkFont.emojiProblem
+    MarkFont.emojiProblem = function(once) return not once and "Their font file is missing." or nil end
+    ui = step({}, { force = true })
+    TestRunner:assertTrue(ui:top().title:find("\nTheir font file is missing.\n", 1, true) ~= nil, ui:top().title)
+    ui:restore()
+    MarkFont.lendEmoji, MarkFont.emojiProblem = lend, problem
 end)
 
 -- Quick: Fresh start and the wizard it offers (B519). The reset writes every

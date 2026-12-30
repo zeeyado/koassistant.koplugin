@@ -336,7 +336,7 @@ local function lineOf(plugin, manager, backup)
     if not backup.is_restore_point then return text end
     local features = plugin.settings:readSetting("features") or {}
     return Constants.getEmojiText(Constants.SIGNS.restore_point, T(_("%1, restore point"), text),
-        features.enable_emoji_icons == true)
+        features.enable_emoji_icons ~= false)
 end
 
 local function sizeOf(manager, backups)

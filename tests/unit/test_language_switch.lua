@@ -134,7 +134,7 @@ end)
 -- ModelSwitch.gearRows places it
 local function gear(features, language)
     local plugin = {
-        settings = { readSetting = function() return features end },
+        settings = { readSetting = function() return require("plain_words")(features) end },
         getCurrentProvider = function() return "anthropic" end,
         getCurrentModel = function() return "mine" end,
     }

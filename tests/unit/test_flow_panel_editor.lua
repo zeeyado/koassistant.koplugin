@@ -159,7 +159,7 @@ local QS, QA = "quick_settings", "quick_actions"
 local function world(features, custom)
     ui.stack, ui.shown = {}, {}
     for name in pairs(registered) do registered[name] = nil end
-    local store = { features = features or {}, custom_actions = custom }
+    local store = { features = require("plain_words")(features), custom_actions = custom }
     local p = { ui = { document = { file = BOOK }, gestures = {
         ges_mode = "gesture_reader",
         settings = { data = { gesture_reader = {}, gesture_fm = {} }, flush = function() end },

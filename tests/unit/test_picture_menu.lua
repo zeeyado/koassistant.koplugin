@@ -141,7 +141,7 @@ local plugin = {
     updateConfigFromSettings = function() end,
 }
 local function reset(features)
-    stored = features or {}
+    stored = require("plain_words")(features)
     flushed = 0
     learned = {}
     book_values = {}

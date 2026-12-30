@@ -649,6 +649,7 @@ local function translateAndShowContent(markdown_content, target_language, title,
         features = {
             enable_streaming = saved_features.enable_streaming ~= false,  -- Respect user setting (default true)
             large_stream_dialog = true,  -- Use larger dialog for better readability
+            enable_emoji_icons = saved_features.enable_emoji_icons,
             markdown_font_size = saved_features.markdown_font_size or 20,
             stream_poll_interval = saved_features.stream_poll_interval or 125,
             stream_display_interval = saved_features.stream_display_interval or 250,

@@ -58,7 +58,7 @@ end
 local function withTypeEmoji(row, path, ui, config)
     local features = config and config.features or {}
     return require("koassistant.books.book_settings").withTypeEmoji(row, path, {
-        ui = ui, features = features, enable_emoji = features.enable_emoji_icons == true })
+        ui = ui, features = features, enable_emoji = features.enable_emoji_icons ~= false })
 end
 
 -- Helper to close all tracked dialogs
@@ -712,7 +712,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         starred_count = starred_count + (d.starred or 0)
     end
     if starred_count > 0 then
-        local enable_emoji_starred = config and config.features and config.features.enable_emoji_icons == true
+        local enable_emoji_starred = config and config.features and config.features.enable_emoji_icons ~= false
         table.insert(menu_items, {
             text = Constants.getEmojiText("\u{2B50}", _("Starred"), enable_emoji_starred),
             mandatory = tostring(starred_count) .. " " .. (starred_count == 1 and _("chat") or _("chats")),
@@ -755,8 +755,8 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
             display_text = display_text .. " • " .. doc.author
         end
 
-        -- Emoji icons gated behind enable_emoji_icons setting (default off for device compatibility)
-        local enable_emoji = config and config.features and config.features.enable_emoji_icons == true
+        -- Emoji icons follow Emoji Menu Icons
+        local enable_emoji = config and config.features and config.features.enable_emoji_icons ~= false
         if doc.path == "__GENERAL_CHATS__" then
             display_text = Constants.getEmojiText("💬", display_text, enable_emoji)
         elseif doc.path == "__LIBRARY_CHATS__" then
@@ -2995,7 +2995,7 @@ function ChatHistoryDialog:showChatsByTagBrowser(ui, chat_history_manager, confi
         return
     end
 
-    local enable_emoji = config and config.features and config.features.enable_emoji_icons == true
+    local enable_emoji = config and config.features and config.features.enable_emoji_icons ~= false
     for i, tag_info in ipairs(tags) do
         local tag = tag_info.name
         local chat_count = tag_info.count

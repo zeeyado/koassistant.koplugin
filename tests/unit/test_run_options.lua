@@ -355,7 +355,7 @@ end)
 
 TestRunner:test("stateFor: web search once, whatever an action does about it by itself; an Always takes no word (B1198)", function()
     local function web(action, over, opts)
-        local features = { provider = "anthropic", model = "claude-sonnet-5" }
+        local features = require("plain_words")({ provider = "anthropic", model = "claude-sonnet-5" })
         for k, v in pairs(over or {}) do features[k] = v end
         local st = RunOptions.stateFor(fakePlugin(features), action, opts or { surface = "highlight" })
         local names = {}

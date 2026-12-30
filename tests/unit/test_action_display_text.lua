@@ -47,17 +47,16 @@ function TestRunner:hasnt(s, sub, msg)
     if s:find(sub, 1, true) then error((msg or "unexpected") .. ": " .. sub .. " in " .. s, 2) end
 end
 
-local IND = { enable_data_access_indicators = true }
+local IND, OFF = { enable_data_access_indicators = true }, { enable_data_access_indicators = false }
 
 print("")
 print(string.rep("=", 50))
 print("  Unit Tests: Action Display Text")
 print(string.rep("=", 50))
 
-TestRunner:test("indicators off: bare text, whatever the flags", function()
-    TestRunner:eq(DT({ text = "Explain", use_book_text = true, use_annotations = true }, {}), "Explain")
-    TestRunner:eq(DT({ text = "Explain", use_book_text = true },
-        { enable_data_access_indicators = false }), "Explain")
+TestRunner:test("indicators off: bare text, whatever the flags; on as shipped", function()
+    TestRunner:eq(DT({ text = "Explain", use_book_text = true, use_annotations = true }, OFF), "Explain")
+    TestRunner:eq(DT({ text = "Explain", use_book_text = true, use_annotations = true }, {}), "Explain 📄📝", "nothing set")
 end)
 
 TestRunner:test("annotations show one icon, never the highlights icon too", function()
@@ -447,7 +446,7 @@ TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no emp
     -- and with the marks off the font is not asked for at all
     local asked = 0
     MarkFont.ensure = function() asked = asked + 1 return true end
-    TestRunner:eq(DT({ text = "Reviews", enable_web_search = true }, {}, { web_supported = false }), "Reviews")
+    TestRunner:eq(DT({ text = "Reviews", enable_web_search = true }, OFF, { web_supported = false }), "Reviews")
     TestRunner:eq(DT({ text = "Explain" }, IND, { effective_web_search = true }), "Explain 🌐")
     TestRunner:eq(asked, 0, "the font is touched by a crossed-out mark alone")
     MarkFont.ensure = function() return true end
@@ -696,8 +695,7 @@ end
 
 TestRunner:test("marks off: nothing is handed in and nothing is read", function()
     resolves, tools_asked = 0, nil
-    TestRunner:eq(OPTS(plugin(OPEN), {}), nil)
-    TestRunner:eq(OPTS(plugin(OPEN), { enable_data_access_indicators = false }), nil)
+    TestRunner:eq(OPTS(plugin(OPEN), OFF), nil)
     TestRunner:eq(OPTS(plugin(OPEN), nil), nil)
     TestRunner:eq(resolves, 0, "no book settings read")
     TestRunner:eq(tools_asked, nil, "the tool runner not asked")
@@ -918,7 +916,7 @@ end)
 -- built to use. Explain in Context was 📄 there and 🔍 in the menu itself.
 TestRunner:test("a list that only names actions: the menus' own state, with no book open as in one", function()
     local LIST = ActionService.listIndicatorOpts
-    TestRunner:eq(LIST(plugin(OPEN), {}), nil, "marks off: nothing is read")
+    TestRunner:eq(LIST(plugin(OPEN), OFF), nil, "marks off: nothing is read")
     local features = on({ enable_web_search = true, enable_highlights_sharing = "never" })
     BOOKS = { [OPEN] = { koassistant_book_web_search = false, koassistant_book_quick_answer = true } }
     tools_answer = true

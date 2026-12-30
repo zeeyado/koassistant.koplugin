@@ -2,8 +2,8 @@
 The emojis on a KOReader that has no font for them (B1196), which is every
 KOReader as it comes: KOAssistant lends it its own while it runs, and installs
 nothing. On KOReader's real fonts and text widgets:
-  * with our icons off an emoji in a text shows all the same, and KOReader's own
-    symbols are drawn as before;
+  * for a reader who said No emojis, an emoji in a text shows all the same, and
+    KOReader's own symbols are drawn as before;
   * the Setup Wizard's question turns them on, asked from KOReader's menu: that menu's
     rows have them as soon as the question is answered;
   * with them on, every emoji in the plugin's own texts comes from that one font,
@@ -12,8 +12,11 @@ nothing. On KOReader's real fonts and text widgets:
   * a text that was on the screen before keeps its pixels, and a font object that
     a menu keeps for the whole run finds the emojis too;
   * no file is copied and no setting of KOReader's is written;
-  * KOReader's own emoji font is used where there is one. One that is registered
-    and was deleted since is none (before v0.27 the plugin installed one).
+  * an emoji font the reader has in KOReader goes first, and ours fills up what it
+    lacks. One that is registered and was deleted since is none (before v0.27 the
+    plugin installed one);
+  * a reader who has never touched the switches has the emojis from the start;
+  * our font file gone from the plugin's folder: said once, with the way to get it back.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local ffi = require("ffi")
@@ -117,7 +120,7 @@ local before, bold_before = paint(on_screen), paint(on_screen_bold)
 local kept = Font:getFace("cfont", 22)
 S.check(fontsOf(widget("\u{1F600}", false, kept))[1] == "missing", "KOReader has no font for an emoji")
 
--- ── With our icons off ──────────────────────────────────────────────────────
+-- ── A reader who said No emojis ─────────────────────────────────────────────
 
 S.features({ provider = "anthropic", setup_wizard_completed = true })
 S.open("Mock Series 3")
@@ -145,7 +148,8 @@ end
 local menu = S.menuPath({ "KOAssistant", "Setup Wizard" }) or S.menu()
 S.check(drawnRows(menu):find("[\240-\244]") == nil, "KOReader's menu, our rows in it, without emojis: " .. drawnRows(menu))
 S.tap({ "^Emoji icons: " })
-S.check(table.concat(S.texts(), " | ") == "● Show emojis | ○ No emojis | Cancel | Save", "the wizard's question, asked from it")
+S.check(table.concat(S.texts(), " | ") == "○ Show emojis | ● No emojis | Cancel | Save", "the wizard's question, asked from it")
+S.tap("○ Show emojis")
 S.tap("Save")
 S.tap("Close")
 S.settle()
@@ -174,20 +178,62 @@ S.check(lfs.attributes(data .. "/fonts/" .. OURS, "mode") == nil, "and none was 
 
 -- ── KOReader's own emoji font, and one that is gone ─────────────────────────
 
--- KOReader as it starts with that list
+local MarkFont = require("koassistant.ui.mark_font")
+local ours, first = MarkFont._path(MarkFont.EMOJI), Font.additional_fallback_insert_indice
+-- KOReader as it starts, with that font of the reader's in its list
 local function startWith(name)
     for i = #Font.fallbacks, 1, -1 do
         if Font.fallbacks[i]:match("([^/]+)$") == OURS then table.remove(Font.fallbacks, i) end
     end
-    table.insert(Font.fallbacks, Font.additional_fallback_insert_indice, name)
+    if name then table.insert(Font.fallbacks, first, name) end
     for hash in pairs(Font.faces) do Font.faces[hash] = nil end
-    require("koassistant.ui.mark_font").reset()
+    MarkFont.reset()
     S.plugin:updateConfigFromSettings()
 end
 -- (the plugin's file by another name is a file of the reader's)
-startWith("../" .. require("koassistant.ui.mark_font")._path("fonts/" .. OURS))
-S.check(#Font.fallbacks == own_fonts + 1 and #notOurs() == 0, "a KOReader with an emoji font of its own: that one alone")
+startWith("../" .. ours)
+S.check(Font.fallbacks[first] == "../" .. ours and Font.fallbacks[first + 1] == ours and #Font.fallbacks == own_fonts + 2,
+    "a KOReader with an emoji font of the reader's: that one first, ours right behind it")
+S.check(#notOurs() == 0, "and every emoji shows")
 startWith("/gone/" .. OURS)
-S.check(#Font.fallbacks == own_fonts + 2 and #notOurs() == 0, "one that was deleted: ours is lent, and every emoji shows")
+S.check(Font.fallbacks[first] == ours and #notOurs() == 0, "one that was deleted: ours stands before it, and every emoji shows")
+
+-- ── A reader who has never touched the switches ─────────────────────────────
+
+S.emojisAsShipped(S.plugin.settings)
+startWith(nil)
+S.check(place() == first and #notOurs() == 0, "nothing set: every emoji shows from the start")
+S.plugin:onKOAssistantAISettings()
+S.settle()
+S.check(select(2, table.concat(S.texts(), " | "):gsub("[\240-\244]", "")) > 3, "and the panel has them: " .. table.concat(S.texts(), " | "))
+S.closeAll()
+
+-- ── Our font file gone from the plugin's folder ─────────────────────────────
+
+do
+    local path = MarkFont._path
+    MarkFont._path = function(file) return file ~= MarkFont.EMOJI and path(file) or nil end
+    startWith(nil)
+    S.settle()
+    local w = S.top()
+    local said = type(w) == "table" and tostring(w.text) or ""
+    -- (the plugin's folder by its own name, which in a run is not koassistant.koplugin)
+    S.check(said:find("/fonts/NotoEmoji-Regular.ttf", 1, true) ~= nil and said:find("Installing KOAssistant again", 1, true) ~= nil,
+        "the reader is told what is missing and how to get it back: " .. said:gsub("\n+", " / "))
+    S.shot("font_missing")
+    S.closeAll()
+    S.plugin:updateConfigFromSettings()
+    S.settle()
+    S.check(S.top() == S.ui, "once, not at every change of a setting")
+    require("koassistant.ui.setup_wizard").stepIcons(S.plugin, { force = true, single = true }, function() end)
+    S.settle()
+    S.check(tostring(S.top().title or ""):find("font file is missing", 1, true) ~= nil
+        or tostring(S.top().text or ""):find("font file is missing", 1, true) ~= nil, "and where the reader asks for the emojis")
+    S.shot("question_font_missing")
+    S.closeAll()
+    MarkFont._path = path
+    S.plugin:updateConfigFromSettings()
+    S.check(place() == first and MarkFont.emojiProblem() == nil, "the file is back: the emojis show with the next change of a setting, with no restart")
+end
 
 S.finish()

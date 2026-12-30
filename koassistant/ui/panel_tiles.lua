@@ -1250,7 +1250,7 @@ function PanelTiles.context(plugin, panel_id)
     return {
         plugin = plugin, features = features, panel = panel_id,
         ui = plugin.ui and plugin.ui.document and plugin.ui or nil,
-        emoji = features.enable_emoji_panel_icons == true,
+        emoji = features.enable_emoji_panel_icons ~= false,
     }
 end
 

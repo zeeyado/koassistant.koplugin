@@ -422,7 +422,7 @@ local SettingsSchema = {
                             type = "toggle",
                             text = _("Emoji Menu Icons"),
                             path = "features.enable_emoji_icons",
-                            default = false,
+                            default = true,
                             reset_unsets = true,  -- (a stored No is an answer to the Setup Wizard)
                             help_text = _("Show emoji icons (🔍, 📖) in KOAssistant's menus and buttons."),
                         },
@@ -431,7 +431,7 @@ local SettingsSchema = {
                             type = "toggle",
                             text = _("Emoji Panel Icons"),
                             path = "features.enable_emoji_panel_icons",
-                            default = false,
+                            default = true,
                             reset_unsets = true,  -- (a stored No is an answer to the Setup Wizard)
                             help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🤖 Model, 🎭 Behavior, 🌍 Language, etc.)."),
                         },
@@ -442,7 +442,7 @@ local SettingsSchema = {
                             -- six kinds of data an action reads)
                             text = _("Emoji Action Indicators"),
                             path = "features.enable_data_access_indicators",
-                            default = false,
+                            default = true,
                             reset_unsets = true,  -- (a stored No is an answer to the Setup Wizard)
                             help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text (both marks: you pick one of the two when it starts), 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading statistics, 🌐 web search, ⚡ the Quick preset. What has no mark is not used.\n\nA crossed-out mark means that the action needs this and cannot have it now: data you set to Never, or web search when your model has none."),
                         },

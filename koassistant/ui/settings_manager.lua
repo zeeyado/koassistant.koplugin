@@ -446,13 +446,13 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             local original_func = menu_item.text_func
             menu_item.text_func = function()
                 local f = plugin.settings:readSetting("features") or {}
-                return Constants.getEmojiText(item.emoji, original_func(), f.enable_emoji_icons == true)
+                return Constants.getEmojiText(item.emoji, original_func(), f.enable_emoji_icons ~= false)
             end
         elseif menu_item.text then
             local original_text = menu_item.text
             menu_item.text_func = function()
                 local f = plugin.settings:readSetting("features") or {}
-                return Constants.getEmojiText(item.emoji, original_text, f.enable_emoji_icons == true)
+                return Constants.getEmojiText(item.emoji, original_text, f.enable_emoji_icons ~= false)
             end
             menu_item.text = nil
         end

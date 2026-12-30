@@ -114,7 +114,7 @@ You can mix them: a folder and an author in sync, some books of a collection add
 
 ## The Groups list
 
-The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it (and "N new" when books [joined by themselves](#keeping-a-group-in-sync) since you last opened its hub), and an icon per kind if you turn on Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons. Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Keep in sync…**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
+The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it (and "N new" when books [joined by themselves](#keeping-a-group-in-sync) since you last opened its hub), and an icon per kind (Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons, on by default). Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Keep in sync…**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
 
 The title-bar ☰ menu repeats the create rows and adds **Sort groups…** (**By name** or **By kind, then name**) and **Quick Settings**. A sort reorders the list once; you can still move groups by hand afterwards.
 

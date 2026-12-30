@@ -209,10 +209,12 @@ end
 
 --- The reader's settings as shipped, before the plugin loads, for a scenario
 --- that tests what they decide and loads wiki_lib.lua, whose picture profile
---- goes with it. The plugin's own marks (a leading underscore) stay.
+--- goes with it. The plugin's own marks (a leading underscore) stay, and so does what this
+--- run does with the emojis.
 function S.shippedSettings()
     local s = require("luasettings"):open(DataStorage:getSettingsDir() .. "/koassistant_settings.lua")
-    local kept = { auto_check_updates = false }
+    local kept = { auto_check_updates = false, enable_emoji_icons = S.EMOJI, enable_emoji_panel_icons = S.EMOJI,
+        enable_data_access_indicators = S.EMOJI }
     for k, v in pairs(s:readSetting("features") or {}) do
         if k:sub(1, 1) == "_" then kept[k] = v end
     end
@@ -230,7 +232,21 @@ end
 S.features({ auto_check_updates = false,
     _wizard_version = require("koassistant.core.paths").meta().version,
     _tools_posture_migrated = true, _tools_binary_migrated = true, _text_search_on_migrated = true,
-    behavior_migrated = true })
+    _emojis_on_migrated = true, behavior_migrated = true })
+-- The one thing a new reader has and this home has not: our emojis, which are on by default.
+-- A scenario reads words; one about the emojis sets them itself (s61_setup_wizard.lua,
+-- s98_emojis_lent.lua), and a run for pictures has them (KOA_EMOJI)
+S.features({ enable_emoji_icons = S.EMOJI, enable_emoji_panel_icons = S.EMOJI, enable_data_access_indicators = S.EMOJI })
+
+--- The emojis as a new reader has them: nobody has touched their switches. Before the
+--- plugin loads, or `settings` = the running plugin's own.
+function S.emojisAsShipped(settings)
+    local s = settings or require("luasettings"):open(DataStorage:getSettingsDir() .. "/koassistant_settings.lua")
+    local f = s:readSetting("features") or {}
+    f.enable_emoji_icons, f.enable_emoji_panel_icons, f.enable_data_access_indicators = nil, nil, nil
+    s:saveSetting("features", f)
+    s:flush()
+end
 
 --- Every scheduled task now (the 2 s debounces, the marks' settle)
 function S.settle(rounds)

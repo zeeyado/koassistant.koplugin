@@ -2453,7 +2453,7 @@ function BookToolRunner.run(params)
                     settings = {
                         large_stream_dialog = features.large_stream_dialog,
                         response_font_size = features.markdown_font_size,
-                        enable_emoji_icons = features.enable_emoji_icons == true,
+                        enable_emoji_icons = features.enable_emoji_icons ~= false,
                     },
                     initial_text = _("Searching the text…"),
                     on_stop = function()

@@ -2572,7 +2572,7 @@ end
 -- @return string: Display text with optional emoji suffix
 function ActionService.getActionDisplayText(action, features, opts)
     local text = action.text or action.id
-    if not features or features.enable_data_access_indicators ~= true then
+    if not features or features.enable_data_access_indicators == false then
         return text
     end
 
@@ -2712,7 +2712,7 @@ end
 ---   reader's own (the menu on something picked from a page: Pictures.keptModel)
 --- @return table|nil opts for getActionDisplayText
 function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a_book, model)
-    if type(features) ~= "table" or features.enable_data_access_indicators ~= true then
+    if type(features) ~= "table" or features.enable_data_access_indicators == false then
         return nil
     end
     local ui = plugin and plugin.ui

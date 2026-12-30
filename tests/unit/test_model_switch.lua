@@ -59,7 +59,7 @@ end)
 
 TestRunner:test("relabel: the held button is built again with the new label, at its own width", function()
     local plugin = {
-        settings = { readSetting = function() return {} end },
+        settings = { readSetting = function() return require("plain_words")() end },
         getCurrentModel = function() return "gpt-6" end,
     }
     local calls = {}
@@ -106,7 +106,7 @@ local function gearHarness(chat, own)
     local state = { provider = "anthropic", model = "mine", switched = {}, picked = {}, followed = 0, closed = 0, after = 0,
         own = own ~= false }
     local plugin = {
-        settings = { readSetting = function() return {} end },
+        settings = { readSetting = function() return require("plain_words")() end },
         getCurrentProvider = function() return state.provider end,
         getCurrentModel = function() return state.model end,
         switchModel = function(_self, provider, model)
@@ -233,7 +233,7 @@ end)
 -- A model of its own for what is picked from a page (B1100): the settings live in a
 -- table here, the list is stood in
 local function pickHarness(features)
-    local state = { features = features or {}, provider = "anthropic", model = "mine", switched = {}, synced = 0, flushed = 0 }
+    local state = { features = require("plain_words")(features), provider = "anthropic", model = "mine", switched = {}, synced = 0, flushed = 0 }
     local plugin
     plugin = {
         settings = {

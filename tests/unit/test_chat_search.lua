@@ -23,6 +23,8 @@ local function setupPaths()
 end
 setupPaths()
 require("mock_koreader")
+-- (the rows are read by their words)
+local CONFIG = { features = require("plain_words")() }
 local TestRunner = require("test_runner"):new()
 
 local ChatSearch = require("koassistant.chat.chat_search")
@@ -172,7 +174,7 @@ print("\n  -- The way --")
 
 TestRunner:test("from the first page: the box asks for words, and what is found is a list of chats like the others", function()
     flow(function(CHD, pages, rec, m, walk)
-        CHD:showChatHistoryBrowser(nil, nil, m, {}, nil)
+        CHD:showChatHistoryBrowser(nil, nil, m, CONFIG, nil)
         local first = rec:top()
         eq(first.title_bar_left_icon, "appbar.menu")
         first.onLeftButtonTap()
@@ -205,7 +207,7 @@ TestRunner:test("a book of that name stands first, and its list leads back to wh
     flow(function(CHD, pages, rec, m)
         m.store[HARBOUR][2].messages[3].content = "The harbour is low."
         local ups = 0
-        CHD:showSearch(nil, m, {}, nil, { up = function() ups = ups + 1 end })
+        CHD:showSearch(nil, m, CONFIG, nil, { up = function() ups = ups + 1 end })
         rec:type("harbour")
         rec:tap("Search")
         eq(heading(pages[1]) .. ": " .. rowsOf(pages[1]), "Search results (2) / Query: harbour: The Harbour | Tides",
@@ -230,7 +232,7 @@ end)
 
 TestRunner:test("from a book's list: this book or all chats, and Enter keeps to the list", function()
     flow(function(CHD, pages, rec, m)
-        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, {}, nil)
+        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, CONFIG, nil)
         pages[1].page = 3
         pages[1].onLeftButtonTap()
         eq(rec:texts()[1], "Search chats\u{2026}")
@@ -255,7 +257,7 @@ end)
 TestRunner:test("a narrowed list is searched as it stands: the starred chats, never the rest of their books", function()
     flow(function(CHD, pages, rec, m)
         function m.getStarredChats() return { { chat = m.store[HARBOUR][2], document_path = HARBOUR } } end
-        CHD:showStarredChats(nil, m, {}, nil)
+        CHD:showStarredChats(nil, m, CONFIG, nil)
         pages[1].onLeftButtonTap()
         yes(rec:has("Search chats\u{2026}") and rec:has("View by Domain \u{2192}") and rec:has("View by Tag \u{2192}"))
         rec:tap("Search chats\u{2026}")
@@ -271,7 +273,7 @@ end)
 
 TestRunner:test("nothing found: it says so in words, and the box comes back with what was typed", function()
     flow(function(CHD, pages, rec, m)
-        CHD:showSearch(nil, m, {}, nil, { up = function() end })
+        CHD:showSearch(nil, m, CONFIG, nil, { up = function() end })
         rec:type("drum")
         rec:tap("Search")
         eq(rec:top().title, "No saved chat has \"drum\".")
@@ -290,7 +292,7 @@ end)
 TestRunner:test("a cancelled search leaves the page as it is", function()
     flow(function(CHD, pages, rec, m, walk)
         walk.completed = false
-        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, {}, nil)
+        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, CONFIG, nil)
         pages[1].onLeftButtonTap()
         rec:tap("Search chats\u{2026}")
         rec:type("bell")
@@ -308,7 +310,7 @@ TestRunner:test("a found chat's menu is the one every list opens; a change of it
             came = { path = path, id = c.id, book = book.title, changed = changed, words = words }
         end
         local ups = 0
-        CHD:showSearch(nil, m, {}, nil, { up = function() ups = ups + 1 end })
+        CHD:showSearch(nil, m, CONFIG, nil, { up = function() ups = ups + 1 end })
         rec:type("bell")
         rec:tap("Search")
         pages[1].page = 2
@@ -337,7 +339,7 @@ TestRunner:test("while a chat is picked to attach, the magnifier opens the box a
     flow(function(CHD, pages, rec, m)
         local got
         local nav = { select_mode = { on_select = function(attachment) got = attachment end } }
-        CHD:showChatHistoryBrowser(nil, nil, m, {}, nav)
+        CHD:showChatHistoryBrowser(nil, nil, m, CONFIG, nav)
         eq(rec:top().title_bar_left_icon, "appbar.search")
         rec:top().onLeftButtonTap()
         rec:type("bell")
@@ -369,7 +371,7 @@ TestRunner:test("a group's chats: its books', the ones started from it or about 
         local places = m.chatPlaces()
         places[#places + 1] = "__LIBRARY_CHATS__"
         function m.chatPlaces() return places end
-        CHD:showChatsForGroup(nil, 7, m, {})
+        CHD:showChatsForGroup(nil, 7, m, CONFIG)
         eq(heading(pages[1]) .. ": " .. rowsOf(pages[1]), "Chats (4) / The Coast: Who rings | started here | its book | Tides")
         pages[1].onLeftButtonTap()
         eq(table.concat(rec:texts(), " | "), "Search chats\u{2026} | Filter chats\u{2026}")
@@ -382,9 +384,9 @@ TestRunner:test("a group's chats: its books', the ones started from it or about 
         pages[3].onReturn()
         eq(rec:top(), nil, "the hub lies under the list")
         m.store = {}
-        CHD:showChatsForGroup(nil, 7, m, {})
+        CHD:showChatsForGroup(nil, 7, m, CONFIG)
         eq(rec:top().text, "No saved chats about these books yet.")
-        CHD:showChatsForGroup(nil, 8, m, {})
+        CHD:showChatsForGroup(nil, 8, m, CONFIG)
         eq(#pages, 3, "a group that is gone")
     end)
     BookGroups.byId = byId
@@ -394,7 +396,7 @@ end)
 TestRunner:test("the X-Ray browser's own list is searched as it stands, and its menu deletes nothing", function()
     flow(function(CHD, pages, rec, m)
         m.store[HARBOUR][1].launched_from = "xray_chat"
-        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, {}, { filter_launched_from = "xray_chat", list_title = "X-Ray chats", close_on_up = true })
+        CHD:showChatsForDocument(nil, HARBOUR_DOC, m, CONFIG, { filter_launched_from = "xray_chat", list_title = "X-Ray chats", close_on_up = true })
         pages[1].onLeftButtonTap()
         eq(table.concat(rec:texts(), " | "), "Search chats\u{2026} | Filter chats\u{2026}")
         rec:tap("Search chats\u{2026}")

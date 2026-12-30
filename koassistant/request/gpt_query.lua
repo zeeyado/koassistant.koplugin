@@ -384,7 +384,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
                 settings = {
                     large_stream_dialog = false,
                     response_font_size = f.markdown_font_size,
-                    enable_emoji_icons = f.enable_emoji_icons == true,
+                    enable_emoji_icons = f.enable_emoji_icons ~= false,
                 },
                 title = f.loading_action_name,
                 initial_text = statusText(),
@@ -1296,7 +1296,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             response_font_size = config.features and config.features.markdown_font_size or 20,
             poll_interval_ms = config.features and config.features.stream_poll_interval or 125,
             display_interval_ms = config.features and config.features.stream_display_interval or 250,
-            enable_emoji_icons = config.features and config.features.enable_emoji_icons == true,
+            enable_emoji_icons = config.features and config.features.enable_emoji_icons ~= false,
             debug = config.features and config.features.debug,
             hidden_streaming = config.features and config.features.hidden_streaming,
             -- Input-truncation detection: ollama reports how many prompt tokens

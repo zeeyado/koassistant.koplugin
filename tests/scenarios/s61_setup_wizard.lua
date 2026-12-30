@@ -32,6 +32,7 @@ do
     gs:saveSetting("gesture_reader", defaults.gesture_reader)
     gs:flush()
 end
+S.emojisAsShipped()
 S.open("Mock Series 3")
 local SetupWizard = require("koassistant.ui.setup_wizard")
 -- (a home of the tests holds no dictionary of KOReader's: it is told that there is one)
