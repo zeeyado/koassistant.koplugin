@@ -1650,6 +1650,51 @@ TestRunner:test("a panel that stands under the setup is drawn again: when the se
     if not ok then error(err, 0) end
 end)
 
+-- KOReader's menu, or our Settings window, is a list in a container, and keeps the words its rows were drawn
+-- with (found on 2026-12-30: Show emojis, Done, and the menu the setup was opened from had none)
+TestRunner:test("a menu that stands under the setup is drawn again as a panel is, and no other window is touched", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local UIManager = require("ui/uimanager")
+    local kept_panels, kept_stack, run, drawn = package.loaded["koassistant.ui.panels"], UIManager._window_stack, nil, {}
+    package.loaded["koassistant.ui.panels"] = { refresh = function() end }
+    local function list(name, fields)
+        fields.updateItems = function(self, page)
+            drawn[#drawn + 1] = name .. " " .. tostring(self == fields and page == nil) .. " " .. tostring(run.stored.features.enable_emoji_icons)
+        end
+        return fields
+    end
+    local function under()
+        UIManager._window_stack = {
+            { widget = { name = "ReaderUI" } },
+            { widget = { list("the menu", { tab_item_table = {}, item_table = {} }) } },
+            { widget = list("a full page", { item_table = {} }) },       -- (KOReader's other list, no menu of tabs)
+            { widget = { list("a page in a container", { item_table = {} }) } },
+            { widget = { "text" } },
+        }
+    end
+    local ok, err = pcall(function()
+        run = freshStart({ enable_emoji_icons = true })
+        under()
+        SetupWizard.stepFinish(run.plugin, { topics = {}, page = aPage() })
+        TestRunner:assertEqual(#drawn, 0)
+        run.ui:tap("Done")
+        TestRunner:assertEqual(table.concat(drawn, "; "), "the menu true true", "at the end of a setup, on the page it is on")
+        run.restore()
+
+        run, drawn = freshStart({}), {}
+        under()
+        SetupWizard.showTopicMenu(run.plugin)
+        for _i, text in ipairs(run.ui:texts()) do
+            if text:find("^Emoji icons: ") then run.ui:tap(text) break end
+        end
+        run.ui:tap("Save")
+        TestRunner:assertEqual(table.concat(drawn, "; "), "the menu true true", "after an answer from the list of topics")
+        run.restore()
+    end)
+    package.loaded["koassistant.ui.panels"], UIManager._window_stack = kept_panels, kept_stack
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the language question: a box for each, as many as the reader likes, and which of them the answers come in", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local FR = "Fran\u{E7}ais"

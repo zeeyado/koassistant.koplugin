@@ -4,8 +4,11 @@ KOReader as it comes: KOAssistant lends it its own while it runs, and installs
 nothing. On KOReader's real fonts and text widgets:
   * with our icons off an emoji in a text shows all the same, and KOReader's own
     symbols are drawn as before;
+  * the Setup Wizard's question turns them on, asked from KOReader's menu: that menu's
+    rows have them as soon as the question is answered;
   * with them on, every emoji in the plugin's own texts comes from that one font,
-    regular and bold;
+    regular and bold (but for a cloud, which KOReader's Chinese font has too: that one
+    stands before any font a reader or a plugin adds);
   * a text that was on the screen before keeps its pixels, and a font object that
     a menu keeps for the whole run finds the emojis too;
   * no file is copied and no setting of KOReader's is written;
@@ -52,6 +55,8 @@ local function place()
     end
 end
 
+local function utf8char(n) return require("util").unicodeCodepointToUtf8(n) end
+
 -- every emoji in the plugin's own texts
 local function ourEmojis()
     local seen, out = {}, {}
@@ -73,6 +78,11 @@ local function ourEmojis()
                 -- (the pictographs, and the older symbols that are written with an emoji's sign after them)
                 for char in line:gmatch("\240\159[\128-\191][\128-\191]") do add(char) end
                 for char in line:gmatch("(\226[\128-\191][\128-\191])\239\184\143") do add(char) end
+                -- (and either of them written as a code)
+                for code, after in line:gmatch("\\u{(%x+)}(\\?u?{?%x*)") do
+                    local n = tonumber(code, 16)
+                    if n >= 0x1F000 and n < 0x20000 or n < 0x3000 and after:upper() == "\\U{FE0F" then add(utf8char(n)) end
+                end
             end
             f:close()
         end
@@ -84,12 +94,13 @@ local function ourEmojis()
 end
 
 -- which of them come from another font than ours, or from none
+local KOREADERS = { ["\u{2601}"] = "NotoSansCJKsc-Regular.otf" }   -- (Sync Now's sign, a line drawing as ours are)
 local function notOurs()
     local wrong = {}
     for _idx, char in ipairs(ourEmojis()) do
         for _j, bold in ipairs({ false, true }) do
             local from = fontsOf(widget(char, bold))[1]
-            if from ~= OURS then wrong[#wrong + 1] = char .. " (" .. tostring(from) .. ")" break end
+            if from ~= (KOREADERS[char] or OURS) then wrong[#wrong + 1] = char .. " (" .. tostring(from) .. ")" break end
         end
     end
     return wrong
@@ -119,18 +130,28 @@ local with_emoji_before = paint(with_emoji)
 
 -- ── With them on ────────────────────────────────────────────────────────────
 
-local function switch(on)
-    local f = S.plugin.settings:readSetting("features")
-    for _i, key in ipairs({ "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }) do f[key] = on end
-    S.plugin.settings:saveSetting("features", f)
-    S.plugin.settings:flush()
-    S.plugin:updateConfigFromSettings()
-end
 S.plugin:onKOAssistantAISettings()
 S.settle()
 S.shot("panel_without")
 S.closeAll()
-switch(true)
+-- a menu's rows as they are drawn: each keeps the words it was made with
+local function drawnRows(menu)
+    local out = {}
+    for _idx, row in ipairs(menu.item_group) do
+        if row.item_frame then out[#out + 1] = row.item_frame[1][2].text end
+    end
+    return table.concat(out, " | ")
+end
+local menu = S.menuPath({ "KOAssistant", "Setup Wizard" }) or S.menu()
+S.check(drawnRows(menu):find("[\240-\244]") == nil, "KOReader's menu, our rows in it, without emojis: " .. drawnRows(menu))
+S.tap({ "^Emoji icons: " })
+S.check(table.concat(S.texts(), " | ") == "● Show emojis | ○ No emojis | Cancel | Save", "the wizard's question, asked from it")
+S.tap("Save")
+S.tap("Close")
+S.settle()
+S.check(S.menu() == menu and select(2, drawnRows(menu):gsub("[\240-\244]", "")) > 3, "answered, that menu has them, with nothing opened again: " .. drawnRows(menu))
+S.shot("menu_with")
+S.closeMenu()
 S.check(place() == Font.additional_fallback_insert_indice, "turned on: it stands where KOReader puts a reader's own fonts")
 do
     local wrong = notOurs()

@@ -575,9 +575,17 @@ local function addPairs(rows, items)
     return require("koassistant.ui.question_window").addPairs(rows, items)
 end
 
--- A panel can stand under the setup, which comes up with the first thing of ours that is
--- opened: it shows what has been set by now (its icons, the provider, the language)
-local function refreshPanel() require("koassistant.ui.panels").refresh() end
+-- The setup comes up with the first thing of ours that is opened. What stands under it
+-- shows what has been set by now (the emojis, the provider, the language): a panel, and
+-- the menu it was opened from, KOReader's own or our Settings window, whose rows keep the
+-- words they were drawn with
+local function refreshUnder()
+    require("koassistant.ui.panels").refresh()
+    for _idx, shown in ipairs(require("ui/uimanager")._window_stack or {}) do
+        local menu = type(shown.widget) == "table" and shown.widget[1]
+        if type(menu) == "table" and menu.tab_item_table and menu.updateItems then menu:updateItems() end
+    end
+end
 
 -- A chain stands on a page of its own (runChain): it goes when the chain ends
 -- (or went at a tap that reached it)
@@ -585,7 +593,7 @@ local function leave(ctx)
     local UIManager = require("ui/uimanager")
     if ctx.page and UIManager:isWidgetShown(ctx.page) then UIManager:close(ctx.page) end
     ctx.page = nil
-    refreshPanel()
+    refreshUnder()
 end
 
 -- A topic's name: in the topic menu, the update note and the last window
@@ -1501,7 +1509,7 @@ function SetupWizard.showTopicMenu(plugin)
                 align = "left", quiet = true,
                 run = function()
                     step.fn(plugin, { force = true, single = true }, function()
-                        refreshPanel()
+                        refreshUnder()
                         SetupWizard.showTopicMenu(plugin)
                     end)
                 end,
