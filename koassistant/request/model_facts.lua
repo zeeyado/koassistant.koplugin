@@ -551,6 +551,7 @@ local ONE_MODEL = {
     cerebras = underTheList,
     featherless = underTheList,
     novita = underTheList,
+    quicksilverpro = underTheList,
     sambanova = underTheList,
     vercel = underTheList,
     chutes = false,

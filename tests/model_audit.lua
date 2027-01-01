@@ -1606,7 +1606,7 @@ end
 -- a key, and where it and our tables part is where to look, or to probe. It has faults of
 -- its own: no row of ours is changed on its word alone.
 ModelAudit.CATALOGUE_URL = "https://models.dev/api.json"
--- our name of a provider -> its name there (A2Agent, Featherless and Hyperbolic are not in it)
+-- our name of a provider -> its name there (A2Agent, Featherless, Hyperbolic and QuickSilver Pro are not in it)
 ModelAudit.CATALOGUE = {
     anthropic = "anthropic", bedrock = "amazon-bedrock", cerebras = "cerebras", chutes = "chutes",
     cohere = "cohere", deepinfra = "deepinfra", deepseek = "deepseek", doubao = "volcengine",
