@@ -703,6 +703,11 @@ local ModelLists = {
         "deepseek/deepseek-v4.1-flash",             -- default since the day it was added
         "anthropic/claude-sonnet-5.6",
     },
+    quicksilverpro = {
+        -- ids without a maker; its list wants a key
+        "deepseek-v4.1-flash-1214",                 -- default since the day it was added
+        "glm-5.4",
+    },
     nanogpt = {
         -- CURATED since 2026-12-24 (B888): each id GREEN on the full model_audit
         -- battery that day, its reasoning settings measured, and its answers steady
@@ -844,7 +849,7 @@ local ModelLists = {
         cerebras = true, minimax = true, deepinfra = true, novita = true,
         hyperbolic = true, nebius = true, chutes = true, featherless = true,
         vercel = true,
-        trustedrouter = true,
+        trustedrouter = true, quicksilverpro = true,
         -- opencode: CURATED from day one (2026-09-05, #107): keyed + battery
         -- green on every seed id; a meta router, so no tier placements.
         -- a2agent: CURATED from day one (2026-09-27, #108), same terms.
@@ -866,7 +871,7 @@ local ModelLists = {
         kimi = "maker", zai = "maker", minimax = "maker", doubao = "maker",
         openrouter = "router", requesty = "router", vercel = "router", opencode = "router",
         opencode_go = "router", a2agent = "router", nanogpt = "router", perplexity = "router",
-        bedrock = "router", trustedrouter = "router",
+        bedrock = "router", trustedrouter = "router", quicksilverpro = "router",
         groq = "host", cerebras = "host", fireworks = "host", together = "host", deepinfra = "host",
         novita = "host", nebius = "host", hyperbolic = "host", chutes = "host", featherless = "host",
         sambanova = "host", nvidia = "host", ollama = "host",
@@ -892,6 +897,7 @@ local ModelLists = {
         nebius = "Nebius Token Factory",
         vercel = "Vercel AI Gateway",
         trustedrouter = "TrustedRouter",
+        quicksilverpro = "QuickSilver Pro",
         nanogpt = "NanoGPT",
         opencode = "OpenCode Zen",
         opencode_go = "OpenCode Go",
@@ -959,6 +965,7 @@ local ModelLists = {
         nanogpt    = { "z-ai/glm-5.4" },
         opencode_go = { "kimi-k3" },
         trustedrouter = { "deepseek/deepseek-v4.1-flash" },
+        quicksilverpro = { "deepseek-v4.1-flash-1214" },
         nebius     = { "deepseek-ai/DeepSeek-V4.1-Flash-1017", "meta-llama/Llama-3.3-70B-Instruct" },
         nvidia     = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-super-120b-a12b" },
     },
@@ -1484,6 +1491,11 @@ local ModelLists = {
             keys = "https://trustedrouter.com/console/api-keys",
             api_list = "https://api.trustedrouter.com/v1/models",   -- public
             docs = "https://trustedrouter.com/docs",
+        },
+        quicksilverpro = {
+            keys = "https://quicksilverpro.io/dashboard/",
+            api_list = "https://api.quicksilverpro.io/v1/models",
+            docs = "https://quicksilverpro.io/docs/",
         },
         nanogpt = {
             keys = "https://nano-gpt.com/api",

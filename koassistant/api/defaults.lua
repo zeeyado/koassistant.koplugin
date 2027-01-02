@@ -336,6 +336,12 @@ local ProviderDefaults = {
         base_url = "https://api.trustedrouter.com/v1/chat/completions",
         additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
+    quicksilverpro = {
+        provider = "quicksilverpro",
+        model = getDefaultModel("quicksilverpro"),
+        base_url = "https://api.quicksilverpro.io/v1/chat/completions",
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
+    },
     -- NanoGPT (B888, 2026-12-24): the api. host, which takes long requests (the
     -- website's own host answers 413 above about 4.5 MB). Its catalog states a
     -- longest answer under 16384 for 35 of 590 models, and its docs say a larger

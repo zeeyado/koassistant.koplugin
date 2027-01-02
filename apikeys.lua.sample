@@ -182,6 +182,10 @@ return {
     -- Get from: https://trustedrouter.com/console/api-keys
     trustedrouter = "YOUR_TRUSTEDROUTER_API_KEY",
 
+    -- QuickSilver Pro (gateway to many makers' models behind one key)
+    -- Get from: https://quicksilverpro.io/dashboard/
+    quicksilverpro = "YOUR_QUICKSILVERPRO_API_KEY",
+
     ----------------------------------------------------------------------
     -- Image generation only (not a chat provider)
     ----------------------------------------------------------------------
