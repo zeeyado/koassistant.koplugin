@@ -553,6 +553,7 @@ local ONE_MODEL = {
     novita = underTheList,
     sambanova = underTheList,
     vercel = underTheList,
+    aiapi_network = underTheList,
     chutes = false,
     deepinfra = false,
     requesty = false,
